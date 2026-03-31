@@ -3,19 +3,75 @@
 These tools are invoked by the agent when it needs to visually present
 structured data in the frontend workspace panel. Each tool returns a
 JSON payload that the streaming layer converts into a WidgetDisplayEvent.
+
+Concrete WidgetData subclasses are defined here alongside the tools that
+produce them, keeping the payload schema and the tool logic co-located.
 """
 
 import json
-from typing import Any
+from typing import Annotated, Any, Literal
 
-from agent_core.models.events import (
-    CalendarWidgetData,
-    CourseCardsWidgetData,
-    DocumentWidgetData,
-    SourcesWidgetData,
-    WebPreviewWidgetData,
-)
+from pydantic import Field
+
+from agent_core.models.events import WidgetData, WidgetType
 from agent_core.tools.registry import ToolRegistry
+
+# ---------------------------------------------------------------------------
+# Typed widget payload models
+# ---------------------------------------------------------------------------
+
+
+class CalendarWidgetData(WidgetData):
+    """Payload for the calendar widget."""
+
+    widget_type: Literal[WidgetType.CALENDAR] = WidgetType.CALENDAR
+    events: list[dict[str, Any]] = []
+
+
+class DocumentWidgetData(WidgetData):
+    """Payload for the document viewer widget."""
+
+    widget_type: Literal[WidgetType.DOCUMENT] = WidgetType.DOCUMENT
+    title: str = ""
+    content: str = ""
+    doc_type: str = "text"
+
+
+class CourseCardsWidgetData(WidgetData):
+    """Payload for the course comparison widget."""
+
+    widget_type: Literal[WidgetType.COURSE_CARDS] = WidgetType.COURSE_CARDS
+    courses: list[dict[str, Any]] = []
+
+
+class WebPreviewWidgetData(WidgetData):
+    """Payload for the web preview widget."""
+
+    widget_type: Literal[WidgetType.WEB_PREVIEW] = WidgetType.WEB_PREVIEW
+    url: str = ""
+    title: str = ""
+
+
+class SourcesWidgetData(WidgetData):
+    """Payload for the sources/references widget."""
+
+    widget_type: Literal[WidgetType.SOURCES] = WidgetType.SOURCES
+    sources: list[dict[str, Any]] = []
+
+
+# Discriminated union used by TypeAdapter in the agent for isinstance checks.
+AnyWidgetData = Annotated[
+    CalendarWidgetData
+    | DocumentWidgetData
+    | CourseCardsWidgetData
+    | WebPreviewWidgetData
+    | SourcesWidgetData,
+    Field(discriminator="widget_type"),
+]
+
+# ---------------------------------------------------------------------------
+# Tool functions
+# ---------------------------------------------------------------------------
 
 
 def show_calendar(events: str) -> str:

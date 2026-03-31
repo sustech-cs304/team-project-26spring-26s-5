@@ -5,7 +5,9 @@ import json
 import pytest
 from pydantic import TypeAdapter
 
-from agent_core.models.events import (
+from agent_core.models.events import WidgetType
+from agent_core.tools.registry import ToolRegistry
+from agent_core.tools.widgets import (
     AnyWidgetData,
     CalendarWidgetData,
     CourseCardsWidgetData,
@@ -13,10 +15,6 @@ from agent_core.models.events import (
     SourcesWidgetData,
     WebPreviewWidgetData,
     WidgetData,
-    WidgetType,
-)
-from agent_core.tools.registry import ToolRegistry
-from agent_core.tools.widgets import (
     register_widget_tools,
     show_calendar,
     show_courses,

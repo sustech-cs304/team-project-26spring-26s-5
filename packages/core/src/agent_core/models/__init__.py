@@ -1,19 +1,13 @@
 """Structured data models for the agent framework."""
 
 from agent_core.models.events import (
-    AnyWidgetData,
-    CalendarWidgetData,
-    CourseCardsWidgetData,
     CustomEventName,
-    DocumentWidgetData,
     ErrorEvent,
     EventType,
     LangGraphEventKind,
-    SourcesWidgetData,
     TokenEvent,
     ToolEndEvent,
     ToolStartEvent,
-    WebPreviewWidgetData,
     WidgetData,
     WidgetType,
 )
@@ -23,6 +17,14 @@ from agent_core.models.session import (
     SessionDetail,
     SessionRecord,
     SessionSummary,
+)
+from agent_core.tools.widgets import (
+    AnyWidgetData,
+    CalendarWidgetData,
+    CourseCardsWidgetData,
+    DocumentWidgetData,
+    SourcesWidgetData,
+    WebPreviewWidgetData,
 )
 
 __all__ = [
