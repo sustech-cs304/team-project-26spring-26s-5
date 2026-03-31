@@ -311,6 +311,10 @@ export const useChatStore = defineStore('chat', () => {
     }
     session.messages.push(assistantMsg)
 
+    // IMPORTANT: After push, Vue wraps the object in a reactive Proxy inside
+    // the array.  We must mutate through that proxy so changes are tracked.
+    const reactiveMsg = session.messages[session.messages.length - 1]!
+
     isLoading.value = true
 
     try {
@@ -319,11 +323,11 @@ export const useChatStore = defineStore('chat', () => {
         currentSessionId ?? undefined,
         session.skill,
       )) {
-        handleStreamEvent(event, assistantMsg)
+        handleStreamEvent(event, reactiveMsg)
       }
     } catch (e) {
       error.value = e instanceof Error ? e.message : 'Unknown error'
-      assistantMsg.content = assistantMsg.content || 'Failed to get response.'
+      reactiveMsg.content = reactiveMsg.content || 'Failed to get response.'
     } finally {
       isLoading.value = false
       session.updatedAt = new Date()
