@@ -8,7 +8,7 @@ JSON payload that the streaming layer converts into a WidgetDisplayEvent.
 import json
 from typing import Any
 
-from agent_core.models.events import WidgetType
+from agent_core.models.events import WIDGET_KEY, WidgetType
 from agent_core.tools.registry import ToolRegistry
 
 
@@ -30,7 +30,7 @@ def show_calendar(events: str) -> str:
 
     return json.dumps(
         {
-            "__widget__": WidgetType.CALENDAR,
+            WIDGET_KEY: WidgetType.CALENDAR,
             "events": parsed if isinstance(parsed, list) else [parsed],
         }
     )
@@ -49,7 +49,7 @@ def show_document(title: str, content: str, doc_type: str = "text") -> str:
     """
     return json.dumps(
         {
-            "__widget__": WidgetType.DOCUMENT,
+            WIDGET_KEY: WidgetType.DOCUMENT,
             "title": title,
             "content": content,
             "doc_type": doc_type,
@@ -75,7 +75,7 @@ def show_courses(courses: str) -> str:
 
     return json.dumps(
         {
-            "__widget__": WidgetType.COURSE_CARDS,
+            WIDGET_KEY: WidgetType.COURSE_CARDS,
             "courses": parsed if isinstance(parsed, list) else [parsed],
         }
     )
@@ -99,7 +99,7 @@ def show_web_preview(url: str, title: str = "") -> str:
 
     return json.dumps(
         {
-            "__widget__": WidgetType.WEB_PREVIEW,
+            WIDGET_KEY: WidgetType.WEB_PREVIEW,
             "url": url,
             "title": title or url,
         }
@@ -124,7 +124,7 @@ def show_sources(sources: str) -> str:
 
     return json.dumps(
         {
-            "__widget__": WidgetType.SOURCES,
+            WIDGET_KEY: WidgetType.SOURCES,
             "sources": parsed if isinstance(parsed, list) else [parsed],
         }
     )

@@ -43,6 +43,34 @@ class WidgetType(StrEnum):
     EMPTY = "empty"
 
 
+class CustomEventName(StrEnum):
+    """Names of custom LangGraph events dispatched by the agent engine.
+
+    Used as the ``name`` field in ``adispatch_custom_event`` calls so
+    that the streaming layer can match events without magic strings.
+    """
+
+    TOOL_CALL_START = "tool_call_start"
+    TOOL_CALL_END = "tool_call_end"
+    APPROVAL_REQUEST = "approval_request"
+
+
+class LangGraphEventKind(StrEnum):
+    """LangGraph ``astream_events`` ``event`` field values consumed by the stream loop.
+
+    Centralises the LangGraph-internal event kind strings so they are
+    not scattered as magic strings throughout the agent code.
+    """
+
+    CHAT_MODEL_STREAM = "on_chat_model_stream"
+    CHAT_MODEL_END = "on_chat_model_end"
+    CUSTOM_EVENT = "on_custom_event"
+
+
+# Key injected into widget tool output dicts to identify them as widgets.
+WIDGET_KEY = "__widget__"
+
+
 class TokenEvent(BaseModel):
     """A streamed text token from the LLM.
 
@@ -51,7 +79,7 @@ class TokenEvent(BaseModel):
         content: The text fragment.
     """
 
-    type: str = EventType.TOKEN
+    type: EventType = EventType.TOKEN
     content: str
 
 
@@ -64,7 +92,7 @@ class ToolStartEvent(BaseModel):
         input: The arguments passed to the tool.
     """
 
-    type: str = EventType.TOOL_START
+    type: EventType = EventType.TOOL_START
     name: str
     input: dict[str, Any]
 
@@ -78,7 +106,7 @@ class ToolEndEvent(BaseModel):
         output: The string result of the tool execution.
     """
 
-    type: str = EventType.TOOL_END
+    type: EventType = EventType.TOOL_END
     name: str
     output: str
 
@@ -91,7 +119,7 @@ class ThinkingEvent(BaseModel):
         content: The reasoning/analysis text.
     """
 
-    type: str = EventType.THINKING
+    type: EventType = EventType.THINKING
     content: str
 
 
@@ -102,7 +130,7 @@ class LoopStartEvent(BaseModel):
         type: Always EventType.LOOP_START.
     """
 
-    type: str = EventType.LOOP_START
+    type: EventType = EventType.LOOP_START
 
 
 class LoopEndEvent(BaseModel):
@@ -112,7 +140,7 @@ class LoopEndEvent(BaseModel):
         type: Always EventType.LOOP_END.
     """
 
-    type: str = EventType.LOOP_END
+    type: EventType = EventType.LOOP_END
 
 
 class ApprovalRequestEvent(BaseModel):
@@ -128,7 +156,7 @@ class ApprovalRequestEvent(BaseModel):
         tool_call_id: The tool call ID for matching approval.
     """
 
-    type: str = EventType.APPROVAL_REQUEST
+    type: EventType = EventType.APPROVAL_REQUEST
     tool_name: str
     tool_args: dict[str, Any]
     tool_call_id: str
@@ -146,8 +174,8 @@ class WidgetDisplayEvent(BaseModel):
         data: Arbitrary payload for the widget component.
     """
 
-    type: str = EventType.WIDGET_DISPLAY
-    widget_type: str
+    type: EventType = EventType.WIDGET_DISPLAY
+    widget_type: WidgetType
     data: dict[str, Any] = {}
 
 
@@ -159,5 +187,5 @@ class ErrorEvent(BaseModel):
         content: Error message text.
     """
 
-    type: str = EventType.ERROR
+    type: EventType = EventType.ERROR
     content: str
