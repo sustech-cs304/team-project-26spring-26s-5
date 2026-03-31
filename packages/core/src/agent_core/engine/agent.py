@@ -1,6 +1,5 @@
 """ReAct Agent - Core agent loop using LangGraph."""
 
-import json
 import uuid
 from collections.abc import AsyncGenerator, Callable
 from typing import TYPE_CHECKING, Any
@@ -8,11 +7,12 @@ from typing import TYPE_CHECKING, Any
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, ToolMessage
 from langchain_core.runnables.config import RunnableConfig
 from langgraph.graph import END, StateGraph
+from pydantic import TypeAdapter, ValidationError
 
 from agent_core.engine.state import AgentState
 from agent_core.logging_utils import get_logger
 from agent_core.models.events import (
-    WIDGET_KEY,
+    AnyWidgetData,
     ApprovalRequestEvent,
     CustomEventName,
     LangGraphEventKind,
@@ -22,8 +22,8 @@ from agent_core.models.events import (
     TokenEvent,
     ToolEndEvent,
     ToolStartEvent,
+    WidgetData,
     WidgetDisplayEvent,
-    WidgetType,
 )
 from agent_core.tools.registry import ToolRegistry
 
@@ -452,19 +452,14 @@ class ReactAgent:
                     output = event["data"].get("output", "")
                     yield ToolEndEvent(name=tool_name, output=output).model_dump()
 
-                    # Check if tool output contains a widget display directive
+                    # Check if tool output is a typed widget payload
                     try:
-                        parsed = json.loads(output)
-                        if isinstance(parsed, dict) and WIDGET_KEY in parsed:
-                            widget_type = WidgetType(parsed[WIDGET_KEY])
-                            widget_data = {
-                                k: v for k, v in parsed.items() if k != WIDGET_KEY
-                            }
-                            yield WidgetDisplayEvent(
-                                widget_type=widget_type,
-                                data=widget_data,
+                        widget_obj = TypeAdapter(AnyWidgetData).validate_json(output)
+                        if isinstance(widget_obj, WidgetData):
+                            yield WidgetDisplayEvent.from_widget_data(
+                                widget_obj
                             ).model_dump()
-                    except (json.JSONDecodeError, TypeError, ValueError):
+                    except (ValidationError, ValueError):
                         pass
 
                     # Capture tool message for persistence

@@ -8,7 +8,13 @@ JSON payload that the streaming layer converts into a WidgetDisplayEvent.
 import json
 from typing import Any
 
-from agent_core.models.events import WIDGET_KEY, WidgetType
+from agent_core.models.events import (
+    CalendarWidgetData,
+    CourseCardsWidgetData,
+    DocumentWidgetData,
+    SourcesWidgetData,
+    WebPreviewWidgetData,
+)
 from agent_core.tools.registry import ToolRegistry
 
 
@@ -28,12 +34,8 @@ def show_calendar(events: str) -> str:
     except (json.JSONDecodeError, TypeError):
         parsed = [{"title": events, "date": "TBD", "priority": "medium"}]
 
-    return json.dumps(
-        {
-            WIDGET_KEY: WidgetType.CALENDAR,
-            "events": parsed if isinstance(parsed, list) else [parsed],
-        }
-    )
+    events_list = parsed if isinstance(parsed, list) else [parsed]
+    return CalendarWidgetData(events=events_list).model_dump_json()
 
 
 def show_document(title: str, content: str, doc_type: str = "text") -> str:
@@ -47,14 +49,9 @@ def show_document(title: str, content: str, doc_type: str = "text") -> str:
     Returns:
         Confirmation message with widget display instruction.
     """
-    return json.dumps(
-        {
-            WIDGET_KEY: WidgetType.DOCUMENT,
-            "title": title,
-            "content": content,
-            "doc_type": doc_type,
-        }
-    )
+    return DocumentWidgetData(
+        title=title, content=content, doc_type=doc_type
+    ).model_dump_json()
 
 
 def show_courses(courses: str) -> str:
@@ -73,12 +70,8 @@ def show_courses(courses: str) -> str:
     except (json.JSONDecodeError, TypeError):
         parsed = [{"code": "N/A", "name": courses, "credits": 0}]
 
-    return json.dumps(
-        {
-            WIDGET_KEY: WidgetType.COURSE_CARDS,
-            "courses": parsed if isinstance(parsed, list) else [parsed],
-        }
-    )
+    courses_list = parsed if isinstance(parsed, list) else [parsed]
+    return CourseCardsWidgetData(courses=courses_list).model_dump_json()
 
 
 _ALLOWED_URL_SCHEMES = ("http://", "https://")
@@ -97,13 +90,7 @@ def show_web_preview(url: str, title: str = "") -> str:
     if not url.lower().startswith(_ALLOWED_URL_SCHEMES):
         return json.dumps({"error": "Only http/https URLs are allowed."})
 
-    return json.dumps(
-        {
-            WIDGET_KEY: WidgetType.WEB_PREVIEW,
-            "url": url,
-            "title": title or url,
-        }
-    )
+    return WebPreviewWidgetData(url=url, title=title or url).model_dump_json()
 
 
 def show_sources(sources: str) -> str:
@@ -122,12 +109,8 @@ def show_sources(sources: str) -> str:
     except (json.JSONDecodeError, TypeError):
         parsed = [{"title": "Reference", "content": sources, "type": "article"}]
 
-    return json.dumps(
-        {
-            WIDGET_KEY: WidgetType.SOURCES,
-            "sources": parsed if isinstance(parsed, list) else [parsed],
-        }
-    )
+    sources_list = parsed if isinstance(parsed, list) else [parsed]
+    return SourcesWidgetData(sources=sources_list).model_dump_json()
 
 
 def register_widget_tools(registry: ToolRegistry) -> None:

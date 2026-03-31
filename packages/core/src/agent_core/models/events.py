@@ -5,9 +5,9 @@ between the agent engine and frontends (API, Chainlit, Vue).
 """
 
 from enum import StrEnum
-from typing import Any
+from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 
 class EventType(StrEnum):
@@ -67,8 +67,70 @@ class LangGraphEventKind(StrEnum):
     CUSTOM_EVENT = "on_custom_event"
 
 
-# Key injected into widget tool output dicts to identify them as widgets.
-WIDGET_KEY = "__widget__"
+# ---------------------------------------------------------------------------
+# Widget data models — returned (as JSON) by widget tools.
+# The agent detects them via isinstance(obj, WidgetData) after Pydantic parsing,
+# eliminating the need for a magic dict key.
+# ---------------------------------------------------------------------------
+
+
+class WidgetData(BaseModel):
+    """Base class for all widget data payloads returned by widget tools.
+
+    Subclasses are discriminated on ``widget_type`` so Pydantic can
+    round-trip them automatically without any magic key.
+    """
+
+    widget_type: WidgetType
+
+
+class CalendarWidgetData(WidgetData):
+    """Payload for the calendar widget."""
+
+    widget_type: Literal[WidgetType.CALENDAR] = WidgetType.CALENDAR
+    events: list[dict[str, Any]] = []
+
+
+class DocumentWidgetData(WidgetData):
+    """Payload for the document viewer widget."""
+
+    widget_type: Literal[WidgetType.DOCUMENT] = WidgetType.DOCUMENT
+    title: str = ""
+    content: str = ""
+    doc_type: str = "text"
+
+
+class CourseCardsWidgetData(WidgetData):
+    """Payload for the course comparison widget."""
+
+    widget_type: Literal[WidgetType.COURSE_CARDS] = WidgetType.COURSE_CARDS
+    courses: list[dict[str, Any]] = []
+
+
+class WebPreviewWidgetData(WidgetData):
+    """Payload for the web preview widget."""
+
+    widget_type: Literal[WidgetType.WEB_PREVIEW] = WidgetType.WEB_PREVIEW
+    url: str = ""
+    title: str = ""
+
+
+class SourcesWidgetData(WidgetData):
+    """Payload for the sources/references widget."""
+
+    widget_type: Literal[WidgetType.SOURCES] = WidgetType.SOURCES
+    sources: list[dict[str, Any]] = []
+
+
+# Discriminated union — used by TypeAdapter in the agent for isinstance checks.
+AnyWidgetData = Annotated[
+    CalendarWidgetData
+    | DocumentWidgetData
+    | CourseCardsWidgetData
+    | WebPreviewWidgetData
+    | SourcesWidgetData,
+    Field(discriminator="widget_type"),
+]
 
 
 class TokenEvent(BaseModel):
@@ -177,6 +239,16 @@ class WidgetDisplayEvent(BaseModel):
     type: EventType = EventType.WIDGET_DISPLAY
     widget_type: WidgetType
     data: dict[str, Any] = {}
+
+    @classmethod
+    def from_widget_data(cls, widget: WidgetData) -> "WidgetDisplayEvent":
+        """Construct a WidgetDisplayEvent from a typed WidgetData instance.
+
+        Extracts ``widget_type`` from the model and collects the remaining
+        fields into ``data``, so callers never need to touch raw dicts.
+        """
+        payload = widget.model_dump(exclude={"widget_type"})
+        return cls(widget_type=widget.widget_type, data=payload)
 
 
 class ErrorEvent(BaseModel):
