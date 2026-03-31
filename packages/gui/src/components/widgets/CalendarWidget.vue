@@ -1,22 +1,23 @@
 <script setup lang="ts">
-import { computed } from 'vue'
-import { Calendar, Clock, AlertCircle } from 'lucide-vue-next'
+import { ref, onMounted } from 'vue'
+import { Calendar, Clock, AlertCircle, Loader2, RefreshCw } from 'lucide-vue-next'
+import { fetchDeadlines, type DeadlineInfo } from '@/api/agent'
 
-interface CalendarEvent {
-  title: string
-  date?: string
-  time?: string
-  priority?: 'high' | 'medium' | 'low'
-  course?: string
+const deadlines = ref<DeadlineInfo[]>([])
+const isLoading = ref(false)
+const errorMsg = ref('')
+
+async function loadDeadlines(): Promise<void> {
+  isLoading.value = true
+  errorMsg.value = ''
+  try {
+    deadlines.value = await fetchDeadlines()
+  } catch (e) {
+    errorMsg.value = e instanceof Error ? e.message : 'Failed to load deadlines'
+  } finally {
+    isLoading.value = false
+  }
 }
-
-const props = defineProps<{
-  data: Record<string, unknown>
-}>()
-
-const events = computed<CalendarEvent[]>(() =>
-  Array.isArray(props.data.events) ? (props.data.events as CalendarEvent[]) : [],
-)
 
 function priorityDot(priority?: string): string {
   switch (priority) {
@@ -28,6 +29,8 @@ function priorityDot(priority?: string): string {
       return 'bg-green-500'
   }
 }
+
+onMounted(loadDeadlines)
 </script>
 
 <template>
@@ -35,47 +38,71 @@ function priorityDot(priority?: string): string {
     <div class="flex items-center gap-2 mb-4">
       <Calendar class="w-5 h-5 text-blue-600" />
       <h3 class="font-semibold text-slate-800">Upcoming Deadlines</h3>
+      <button
+        class="ml-auto p-1 rounded hover:bg-slate-200 text-slate-400 hover:text-slate-600 transition-colors"
+        title="Refresh"
+        @click="loadDeadlines"
+      >
+        <RefreshCw class="w-4 h-4" />
+      </button>
     </div>
 
-    <div v-if="events.length === 0" class="text-center py-8 text-slate-400">
+    <!-- Loading state -->
+    <div v-if="isLoading" class="flex items-center justify-center py-8 text-slate-400">
+      <Loader2 class="w-6 h-6 animate-spin" />
+      <span class="ml-2 text-sm">Loading deadlines…</span>
+    </div>
+
+    <!-- Error state -->
+    <div v-else-if="errorMsg" class="text-center py-8">
+      <AlertCircle class="w-8 h-8 mx-auto mb-2 text-red-400" />
+      <p class="text-sm text-red-500">{{ errorMsg }}</p>
+      <button class="mt-2 text-xs text-blue-500 hover:underline" @click="loadDeadlines">
+        Retry
+      </button>
+    </div>
+
+    <!-- Empty state -->
+    <div v-else-if="deadlines.length === 0" class="text-center py-8 text-slate-400">
       <Calendar class="w-10 h-10 mx-auto mb-2 opacity-50" />
-      <p class="text-sm">No upcoming events</p>
+      <p class="text-sm">No upcoming deadlines</p>
     </div>
 
+    <!-- Deadline list -->
     <div v-else class="space-y-3">
       <div
-        v-for="(evt, i) in events"
-        :key="i"
+        v-for="(dl, i) in deadlines"
+        :key="dl.id"
         class="flex items-start gap-3 p-3 bg-white rounded-lg border border-slate-100 shadow-sm hover:shadow-md transition-shadow"
       >
         <!-- Priority indicator -->
         <div class="flex flex-col items-center pt-1">
-          <span class="w-2.5 h-2.5 rounded-full" :class="priorityDot(evt.priority)" />
-          <div v-if="i < events.length - 1" class="w-px h-6 bg-slate-200 mt-1" />
+          <span class="w-2.5 h-2.5 rounded-full" :class="priorityDot(dl.priority)" />
+          <div v-if="i < deadlines.length - 1" class="w-px h-6 bg-slate-200 mt-1" />
         </div>
 
         <div class="flex-1 min-w-0">
-          <p class="text-sm font-medium text-slate-800 truncate">{{ evt.title }}</p>
+          <p class="text-sm font-medium text-slate-800 truncate">{{ dl.title }}</p>
           <div class="flex items-center gap-3 mt-1 text-xs text-slate-500">
-            <span v-if="evt.date" class="flex items-center gap-1">
+            <span v-if="dl.due_date" class="flex items-center gap-1">
               <Calendar class="w-3 h-3" />
-              {{ evt.date }}
+              {{ dl.due_date }}
             </span>
-            <span v-if="evt.time" class="flex items-center gap-1">
+            <span v-if="dl.description" class="flex items-center gap-1">
               <Clock class="w-3 h-3" />
-              {{ evt.time }}
+              {{ dl.description }}
             </span>
           </div>
           <span
-            v-if="evt.course"
+            v-if="dl.course"
             class="inline-block mt-1 px-2 py-0.5 bg-blue-50 text-blue-600 text-xs rounded-full"
           >
-            {{ evt.course }}
+            {{ dl.course }}
           </span>
         </div>
 
         <AlertCircle
-          v-if="evt.priority === 'high'"
+          v-if="dl.priority === 'high'"
           class="w-4 h-4 text-red-400 flex-shrink-0 mt-0.5"
         />
       </div>

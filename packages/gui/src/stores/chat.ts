@@ -403,10 +403,14 @@ export const useChatStore = defineStore('chat', () => {
         })
         break
 
-      case EVENT_TYPES.WIDGET_DISPLAY:
+      case EVENT_TYPES.WIDGET_DISPLAY: {
+        const wType = event.widget_type || WIDGET_TYPES.EMPTY
+        // Self-fetching widgets (e.g. calendar) ignore event data —
+        // the component fetches from the REST API on mount.
+        const SELF_FETCH_WIDGETS: ReadonlySet<string> = new Set([WIDGET_TYPES.CALENDAR])
         activeWidget.value = {
-          type: event.widget_type || WIDGET_TYPES.EMPTY,
-          data: event.data || {},
+          type: wType,
+          data: SELF_FETCH_WIDGETS.has(wType) ? {} : event.data || {},
         }
         isWorkspaceOpen.value = true
         msg.traceSteps?.push({
@@ -415,6 +419,7 @@ export const useChatStore = defineStore('chat', () => {
           widgetData: event.data || {},
         })
         break
+      }
     }
   }
 

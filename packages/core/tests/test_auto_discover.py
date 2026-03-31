@@ -35,6 +35,21 @@ class TestToolAutoDiscover:
         tool_names = {t.name for t in registry.list_tools()}
         assert "get_weather" in tool_names
 
+    def test_discovers_deadline_tools(self) -> None:
+        registry = ToolRegistry()
+        auto_discover_and_register(registry)
+        tool_names = {t.name for t in registry.list_tools()}
+        expected_deadline = {
+            "get_announcements",
+            "query_email",
+            "get_exams",
+            "save_deadlines",
+            "list_deadlines",
+            "add_deadline",
+            "show_deadline_dashboard",
+        }
+        assert expected_deadline.issubset(tool_names)
+
     def test_no_duplicate_registration(self) -> None:
         registry = ToolRegistry()
         auto_discover_and_register(registry)
