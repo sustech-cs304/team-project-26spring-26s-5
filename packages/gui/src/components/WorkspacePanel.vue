@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, onMounted, onBeforeUnmount } from 'vue'
 import { X, ChevronDown } from 'lucide-vue-next'
 import { useChatStore } from '@/stores/chat'
 import { WIDGET_COMPONENTS, WIDGET_TITLES, SELECTABLE_WIDGETS } from './widgets/index'
@@ -13,6 +13,7 @@ const emit = defineEmits<{
 }>()
 
 const dropdownOpen = ref(false)
+const dropdownRef = ref<HTMLElement | null>(null)
 
 const widgetComponent = computed(() => {
   const wt = chatStore.activeWidget.type as WidgetType
@@ -33,9 +34,19 @@ function toggleDropdown(): void {
   dropdownOpen.value = !dropdownOpen.value
 }
 
-function closeDropdown(): void {
-  dropdownOpen.value = false
+function onClickOutside(event: MouseEvent): void {
+  if (dropdownRef.value && !dropdownRef.value.contains(event.target as Node)) {
+    dropdownOpen.value = false
+  }
 }
+
+onMounted(() => {
+  document.addEventListener('click', onClickOutside, true)
+})
+
+onBeforeUnmount(() => {
+  document.removeEventListener('click', onClickOutside, true)
+})
 </script>
 
 <template>
@@ -45,7 +56,7 @@ function closeDropdown(): void {
       class="flex items-center justify-between px-4 py-3 border-b border-gray-200 bg-white flex-shrink-0"
     >
       <!-- Widget selector dropdown -->
-      <div class="relative" @mouseleave="closeDropdown">
+      <div ref="dropdownRef" class="relative">
         <button
           class="flex items-center gap-1 text-sm font-semibold text-gray-800 hover:text-blue-600 transition-colors"
           @click="toggleDropdown"
