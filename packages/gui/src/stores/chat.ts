@@ -409,8 +409,8 @@ export const useChatStore = defineStore('chat', () => {
 
       case EVENT_TYPES.WIDGET_DISPLAY: {
         const wType = event.widget_type || WIDGET_TYPES.EMPTY
-        // Self-fetching widgets (e.g. calendar) ignore event data —
-        // the component fetches from the REST API on mount.
+        // Calendar widget self-fetches deadlines from REST API.
+        // Deadline_manager skill uses show_deadline_dashboard() tool.
         const SELF_FETCH_WIDGETS: ReadonlySet<string> = new Set([WIDGET_TYPES.CALENDAR])
         activeWidget.value = {
           type: wType,

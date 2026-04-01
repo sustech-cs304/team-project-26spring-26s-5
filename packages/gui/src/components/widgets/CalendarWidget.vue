@@ -3,6 +3,10 @@ import { ref, onMounted } from 'vue'
 import { Calendar, Clock, AlertCircle, Loader2, RefreshCw } from 'lucide-vue-next'
 import { fetchDeadlines, type DeadlineInfo } from '@/api/agent'
 
+// Accept (and ignore) the generic :data prop passed by WorkspacePanel so
+// Vue does not fall back to setting a raw DOM attribute on the root element.
+defineProps<{ data?: unknown }>()
+
 const deadlines = ref<DeadlineInfo[]>([])
 const isLoading = ref(false)
 const errorMsg = ref('')

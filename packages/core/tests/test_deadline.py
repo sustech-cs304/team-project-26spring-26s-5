@@ -193,8 +193,11 @@ class TestDeadlineTools:
         store = DeadlineStore(":memory:")
         await store.initialize()
         await set_deadline_store(store)
-        yield
-        await store.close()
+        try:
+            yield
+        finally:
+            await store.close()
+            await set_deadline_store(None)
 
     @pytest.mark.asyncio
     async def test_save_deadlines(self) -> None:
@@ -217,6 +220,26 @@ class TestDeadlineTools:
     async def test_save_deadlines_invalid_json(self) -> None:
         result = json.loads(await save_deadlines("not json"))
         assert "error" in result
+
+    @pytest.mark.asyncio
+    async def test_save_deadlines_invalid_priority_defaults_to_medium(self) -> None:
+        """Non-enum priority value should be silently coerced to 'medium'."""
+        data = json.dumps(
+            [{"title": "HW", "due_date": "2026-04-10", "priority": "URGENT"}]
+        )
+        result = json.loads(await save_deadlines(data))
+        assert result["status"] == "success"
+        assert result["count"] == 1
+        assert result["deadlines"][0]["priority"] == "medium"
+
+    @pytest.mark.asyncio
+    async def test_save_deadlines_non_dict_item_skipped(self) -> None:
+        """Non-dict items (e.g. bare string) should be skipped, not crash."""
+        data = json.dumps(["not-a-dict", {"title": "Valid", "due_date": "2026-04-10"}])
+        result = json.loads(await save_deadlines(data))
+        assert result["status"] == "success"
+        assert result["count"] == 1
+        assert len(result.get("skipped", [])) == 1
 
     @pytest.mark.asyncio
     async def test_list_deadlines_empty(self) -> None:

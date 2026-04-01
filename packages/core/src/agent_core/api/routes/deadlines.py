@@ -14,6 +14,8 @@ logger = get_logger("api.deadlines")
 
 router = APIRouter(prefix="/deadlines", tags=["deadlines"])
 
+_VALID_PRIORITIES = {"high", "medium", "low"}
+
 
 class DeadlineListResponse(BaseModel):
     """Response body for the list-deadlines endpoint."""
@@ -44,13 +46,26 @@ async def list_deadlines(
 
     Args:
         course: Filter by course (case-insensitive).
-        priority: Filter by priority level.
+        priority: Filter by priority level (case-insensitive; high/medium/low).
 
     Returns:
         List of matching deadline records.
+
+    Raises:
+        HTTPException: 422 if priority is provided but not a valid value.
     """
+    normalized_priority: str | None = None
+    if priority is not None:
+        normalized_priority = priority.strip().lower()
+        if normalized_priority not in _VALID_PRIORITIES:
+            raise HTTPException(
+                status_code=422,
+                detail=(
+                    f"Invalid priority '{priority}'. Must be one of: high, medium, low."
+                ),
+            )
     store = await _get_deadline_store()
-    records = await store.list_all(course=course, priority=priority)
+    records = await store.list_all(course=course, priority=normalized_priority)
     return DeadlineListResponse(deadlines=records)
 
 

@@ -35,7 +35,9 @@ function toggleDropdown(): void {
 }
 
 function onClickOutside(event: MouseEvent): void {
-  if (dropdownRef.value && !dropdownRef.value.contains(event.target as Node)) {
+  const target = event.target
+  if (!(target instanceof Node)) return
+  if (dropdownRef.value && !dropdownRef.value.contains(target)) {
     dropdownOpen.value = false
   }
 }

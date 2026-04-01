@@ -7,12 +7,16 @@ are auto-discovered by :func:`agent_core.tools.auto_discover_and_register`.
 
 import json
 import uuid
+from pathlib import Path
 from typing import Any
 
+from agent_core.logging_utils import get_logger
 from agent_core.models.deadline import DeadlinePriority, DeadlineRecord, DeadlineSource
 from agent_core.persistence.deadline_store import DeadlineStore
 from agent_core.tools.registry import ToolRegistry, ToolSensitivity
 from agent_core.tools.widgets import CalendarWidgetData
+
+logger = get_logger("tools.deadline")
 
 # ---------------------------------------------------------------------------
 # Constants
@@ -27,16 +31,35 @@ _store: DeadlineStore | None = None
 
 
 async def _get_store() -> DeadlineStore:
-    """Return (and lazily initialise) the deadline store singleton."""
+    """Return (and lazily initialise) the deadline store singleton.
+
+    If the module-level store has been closed externally (e.g. in tests),
+    its internal ``_db`` attribute is ``None``.  In that case we recreate and
+    reinitialise a fresh store so callers always receive a usable instance.
+    """
     global _store
-    if _store is None:
-        _store = DeadlineStore(":memory:")
+    if _store is None or _store._db is None:
+        # Derive a persistent path from AgentConfig so deadlines survive
+        # process restarts.  Fall back to :memory: if config is unavailable.
+        try:
+            from agent_core.config import AgentConfig
+
+            cfg = AgentConfig.from_env()
+            # Place the deadline DB beside the session DB
+            db_path = str(Path(cfg.db_path).with_name("deadlines.db"))
+        except Exception:
+            db_path = ":memory:"
+        _store = DeadlineStore(db_path)
         await _store.initialize()
     return _store
 
 
-async def set_deadline_store(store: DeadlineStore) -> None:
-    """Replace the module-level store (used by DI / tests)."""
+async def set_deadline_store(store: DeadlineStore | None) -> None:
+    """Replace or clear the module-level store (used by DI / tests).
+
+    Passing ``None`` resets the singleton so the next :func:`_get_store`
+    call will create a fresh in-memory store.
+    """
     global _store
     _store = store
 
@@ -166,27 +189,51 @@ async def save_deadlines(deadlines_json: str) -> str:
         items = [items]
 
     saved: list[DeadlineRecord] = []
-    for item in items:
-        record = DeadlineRecord(
-            id=item.get("id", str(uuid.uuid4())),
-            title=item.get("title", _DEFAULT_TITLE),
-            course=item.get("course", ""),
-            due_date=item.get("due_date", ""),
-            priority=DeadlinePriority(item.get("priority", DeadlinePriority.MEDIUM)),
-            source=DeadlineSource(item.get("source", DeadlineSource.MANUAL)),
-            description=item.get("description", ""),
-        )
-        await store.add(record)
-        saved.append(record)
+    skipped: list[str] = []
+    for i, item in enumerate(items):
+        if not isinstance(item, dict):
+            skipped.append(f"item[{i}] is not a dict")
+            continue
+        try:
+            raw_priority = item.get("priority", DeadlinePriority.MEDIUM)
+            try:
+                priority = DeadlinePriority(raw_priority)
+            except ValueError:
+                logger.warning(
+                    "Invalid priority %r, defaulting to medium", raw_priority
+                )
+                priority = DeadlinePriority.MEDIUM
 
-    return json.dumps(
-        {
-            "status": "success",
-            "count": len(saved),
-            "deadlines": [r.model_dump() for r in saved],
-        },
-        ensure_ascii=False,
-    )
+            raw_source = item.get("source", DeadlineSource.MANUAL)
+            try:
+                source = DeadlineSource(raw_source)
+            except ValueError:
+                logger.warning("Invalid source %r, defaulting to manual", raw_source)
+                source = DeadlineSource.MANUAL
+
+            record = DeadlineRecord(
+                id=item.get("id", str(uuid.uuid4())),
+                title=item.get("title", _DEFAULT_TITLE),
+                course=item.get("course", ""),
+                due_date=item.get("due_date", ""),
+                priority=priority,
+                source=source,
+                description=item.get("description", ""),
+            )
+            await store.add(record)
+            saved.append(record)
+        except Exception as exc:  # noqa: BLE001
+            skipped.append(f"item[{i}]: {exc}")
+            logger.warning("Skipped malformed deadline item[%d]: %s", i, exc)
+
+    result: dict[str, Any] = {
+        "status": "success",
+        "count": len(saved),
+        "deadlines": [r.model_dump() for r in saved],
+    }
+    if skipped:
+        result["skipped"] = skipped
+    return json.dumps(result, ensure_ascii=False)
 
 
 async def list_deadlines(course: str = "", priority: str = "") -> str:

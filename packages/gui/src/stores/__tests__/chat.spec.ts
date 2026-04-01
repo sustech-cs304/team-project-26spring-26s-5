@@ -445,7 +445,8 @@ describe('useChatStore', () => {
       await store.sendMessage('show calendar')
 
       expect(store.activeWidget.type).toBe(WIDGET_TYPES.CALENDAR)
-      // Calendar is a self-fetch widget — event data is ignored
+      // Calendar is a self-fetch widget — event data is always ignored.
+      // The widget fetches deadlines from the REST API on mount.
       expect(store.activeWidget.data).toEqual({})
       expect(store.isWorkspaceOpen).toBe(true)
     })

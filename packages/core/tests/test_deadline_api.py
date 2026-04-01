@@ -15,8 +15,11 @@ async def deadline_store():
     store = DeadlineStore(":memory:")
     await store.initialize()
     await set_deadline_store(store)
-    yield store
-    await store.close()
+    try:
+        yield store
+    finally:
+        await store.close()
+        await set_deadline_store(None)
 
 
 @pytest.fixture
@@ -95,6 +98,34 @@ class TestDeadlineEndpoints:
         deadlines = response.json()["deadlines"]
         assert len(deadlines) == 1
         assert deadlines[0]["title"] == "Exam"
+
+    @pytest.mark.asyncio
+    async def test_list_filter_priority_case_insensitive(
+        self, client: TestClient, deadline_store
+    ) -> None:
+        """Priority filter should be case-insensitive (HIGH == high)."""
+        from agent_core.models.deadline import DeadlinePriority, DeadlineRecord
+
+        await deadline_store.add(
+            DeadlineRecord(
+                id="a",
+                title="Exam",
+                priority=DeadlinePriority.HIGH,
+                due_date="2026-04-20",
+            )
+        )
+        response = client.get("/deadlines?priority=HIGH")
+        assert response.status_code == 200
+        deadlines = response.json()["deadlines"]
+        assert len(deadlines) == 1
+
+    @pytest.mark.asyncio
+    async def test_list_filter_priority_invalid_returns_422(
+        self, client: TestClient, deadline_store
+    ) -> None:
+        """Invalid priority value should return 422."""
+        response = client.get("/deadlines?priority=urgent")
+        assert response.status_code == 422
 
     @pytest.mark.asyncio
     async def test_delete_existing(self, client: TestClient, deadline_store) -> None:
