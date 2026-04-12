@@ -20,6 +20,7 @@ export const WIDGET_COMPONENTS: Record<WidgetType, Component> = {
   [WIDGET_TYPES.WEB_PREVIEW]: defineAsyncComponent(() => import('./WebPreviewWidget.vue')),
   [WIDGET_TYPES.NEWS_DIGEST]: defineAsyncComponent(() => import('./EmptyWidget.vue')),
   [WIDGET_TYPES.INBOX]: defineAsyncComponent(() => import('./EmptyWidget.vue')),
+  [WIDGET_TYPES.QUIZ]: defineAsyncComponent(() => import('./QuizWidget.vue')),
   [WIDGET_TYPES.EMPTY]: defineAsyncComponent(() => import('./EmptyWidget.vue')),
 }
 
@@ -33,6 +34,7 @@ export const WIDGET_TITLES: Record<WidgetType, string> = {
   [WIDGET_TYPES.WEB_PREVIEW]: 'Web Preview',
   [WIDGET_TYPES.NEWS_DIGEST]: 'News Digest',
   [WIDGET_TYPES.INBOX]: 'Inbox',
+  [WIDGET_TYPES.QUIZ]: 'Quiz',
   [WIDGET_TYPES.EMPTY]: 'Workspace',
 }
 

@@ -1,12 +1,11 @@
 """Course assistant tools — document analysis, quiz generation, and study aids.
 
 These tools support the Course Assistant skill by providing structured
-analysis of course materials.
+analysis of course materials and formatting quiz data for the frontend.
 """
 
 import json
 import os
-import random
 import re
 from pathlib import Path
 from typing import Any, Literal
@@ -72,166 +71,17 @@ def _split_into_paragraphs(text: str) -> list[str]:
 
 
 def _identify_key_terms(text: str) -> list[str]:
-    """Identify potential key terms from text.
-
-    Looks for capitalized terms, quoted phrases, and technical-looking patterns.
-    """
+    """Identify potential key terms from text."""
     terms: set[str] = set()
-
-    # Find capitalized multi-word phrases
     capitalized = re.findall(r"\b[A-Z][a-z]+(?:\s+[A-Z][a-z]+)+\b", text)
     terms.update(capitalized)
-
-    # Find quoted phrases
     quoted = re.findall(r'"([^"]+)"', text)
     terms.update(quoted)
-
-    # Find terms in parentheses (often definitions)
     parens = re.findall(r"\(([^)]+)\)", text)
     for p in parens:
         if len(p.split()) <= 4 and len(p) > 3:
             terms.add(p.strip())
-
     return list(terms)[:10]
-
-
-def _estimate_difficulty(text: str) -> str:
-    """Estimate difficulty based on text characteristics."""
-    avg_sentence_length = sum(len(s.split()) for s in _extract_sentences(text)) / max(
-        len(_extract_sentences(text)), 1
-    )
-
-    technical_indicators = [
-        r"\b(?:theorem|proof|lemma|algorithm|derivation)\b",
-        r"\b(?:implement|optimize|complexity|efficiency)\b",
-        r"\b(?:hypothesis|variable|coefficient|equation)\b",
-    ]
-    technical_count = sum(
-        len(re.findall(pattern, text, re.IGNORECASE))
-        for pattern in technical_indicators
-    )
-
-    if avg_sentence_length > 25 or technical_count > 5:
-        return "advanced"
-    elif avg_sentence_length > 15 or technical_count > 2:
-        return "intermediate"
-    return "basic"
-
-
-# ---------------------------------------------------------------------------
-# Quiz generation helpers
-# ---------------------------------------------------------------------------
-
-
-def _extract_key_concepts(text: str) -> list[str]:
-    """Extract potential quiz topics from text.
-
-    Looks for definitions, important terms, processes, and facts.
-    """
-    concepts: list[str] = []
-
-    # Find numbered points and their explanations
-    numbered = re.findall(r"(?:^|\n)(?:\d+[.)]\s*)(.+?)(?:\n|$)", text, re.MULTILINE)
-    concepts.extend(numbered[:5])
-
-    # Find terms in bold/emphasis markers
-    bold_terms = re.findall(r"\*\*(.+?)\*\*|__(.+?)__", text)
-    for match in bold_terms:
-        concepts.append(match[0] or match[1])
-
-    # Find capitalized technical terms
-    tech_terms = re.findall(r"\b[A-Z][a-z]+(?:\s+[A-Z][a-z]+)+\b", text)
-    concepts.extend(tech_terms[:5])
-
-    # Find quoted definitions
-    quoted = re.findall(r'"([^"]+)"', text)
-    concepts.extend(quoted[:5])
-
-    # Look for "is/are" definitions: "X is/are Y"
-    definitions = re.findall(r'\b([A-Z][a-z]+(?:\s+[a-z]+)*)\s+(?:is|are)\s+([^.!?]+)', text)
-    for d in definitions:
-        if len(d[1].split()) <= 15:
-            concepts.append(f"{d[0]} is {d[1].strip()}")
-
-    return list(dict.fromkeys(concepts))[:20]  # deduplicate, keep first 20
-
-
-def _generate_options(correct: str, wrong_answers: list[str]) -> list[str]:
-    """Generate shuffled multiple choice options."""
-    options = [correct] + wrong_answers[:3]
-    random.shuffle(options)
-    return options
-
-
-def _make_wrong_answers(correct: str, concept: str, count: int = 3) -> list[str]:
-    """Generate plausible wrong answers."""
-    wrong = []
-    # Simple variation: add/remove words
-    words = correct.split()
-    if len(words) > 2:
-        wrong.append(" ".join(words[:-1]) if len(words) > 2 else f"not {correct}")
-        wrong.append(f"{correct} and more")
-        wrong.append(f"the opposite of {correct}")
-    else:
-        wrong.append(f"not {correct}")
-        wrong.append(f"related to {concept[:20] if concept else 'this topic'}")
-        wrong.append("none of the above")
-    return wrong[:count]
-
-
-def _build_quiz_question(
-    idx: int,
-    q_type: str,
-    concept: str,
-    context: str,
-) -> QuizQuestion:
-    """Build a single quiz question from a concept."""
-    if q_type == "true_false":
-        # Create a true/false statement (usually true)
-        is_true = random.random() > 0.4
-        if is_true:
-            statement = concept if len(concept) < 100 else concept[:80] + "..."
-            correct = "正确"
-            explanation = "根据材料，此说法正确。"
-        else:
-            # False statement - negate the concept
-            statement = f"{concept} (incorrect)"
-            if statement.endswith("incorrect)"):
-                statement = concept.replace("is", "is not").replace("are", "are not")[:80]
-            correct = "错误"
-            explanation = "根据材料，此说法不正确。"
-
-        return QuizQuestion(
-            id=idx,
-            type="true_false",
-            question=statement,
-            options=["正确", "错误"],
-            correct_answer=correct,
-            explanation=explanation,
-        )
-
-    elif q_type == "short_answer":
-        return QuizQuestion(
-            id=idx,
-            type="short_answer",
-            question=f"请简述：{concept[:80]}",
-            options=None,
-            correct_answer="（见解析）",
-            explanation=f"答案要点：{context[:100]}..." if context else "参考课程材料回答。",
-        )
-
-    else:  # multiple_choice
-        wrong = _make_wrong_answers(concept.split("。")[0][:30], concept)
-        options = _generate_options(concept.split("。")[0][:30], wrong)
-
-        return QuizQuestion(
-            id=idx,
-            type="multiple_choice",
-            question=f"关于以下概念，哪项描述正确？\n{concept[:100]}",
-            options=options,
-            correct_answer=concept.split("。")[0][:30],
-            explanation=f"答案在材料中的相关段落。",
-        )
 
 
 # ---------------------------------------------------------------------------
@@ -239,68 +89,120 @@ def _build_quiz_question(
 # ---------------------------------------------------------------------------
 
 
-def generate_quiz(content: str, num_questions: int = 5, quiz_type: str = "mixed") -> str:
-    """Generate practice quiz questions from course material.
+def generate_quiz(questions_json: str, quiz_title: str = "练习题") -> str:
+    """Format quiz questions into QuizWidgetData for frontend display.
 
-    Creates multiple choice, true/false, or short answer questions
-    based on the content.
+    Takes a JSON string containing quiz questions (generated by the LLM)
+    and wraps it in QuizWidgetData format that triggers the frontend quiz panel.
 
     Args:
-        content: The full text content of the course material.
-        num_questions: Number of questions to generate (default 5).
-        quiz_type: Type of questions to generate.
-            - "multiple_choice": Single choice questions
-            - "true_false": True/false questions
-            - "short_answer": Open-ended questions
-            - "mixed": Mix of all types (default)
+        questions_json: JSON string containing a list of quiz questions.
+            Each question should have:
+            - question (str): The question text
+            - type (str): "multiple_choice" | "true_false" | "short_answer"
+            - options (list[str], optional): For choice questions
+            - correct_answer (str): The correct answer
+            - explanation (str, optional): Explanation/answer outline
+        quiz_title: Title for the quiz panel (default "练习题")
 
     Returns:
         QuizWidgetData JSON that triggers the frontend quiz panel.
+
+    Example:
+        questions = '[{"question": "Python使用什么类型系统？", '
+                    '"type": "multiple_choice", '
+                    '"options": ["静态类型", "动态类型", "强类型", "弱类型"], '
+                    '"correct_answer": "动态类型", '
+                    '"explanation": "Python在运行时确定变量类型"}]'
+        result = generate_quiz(questions, "Python基础测验")
     """
-    if not content or not content.strip():
+    try:
+        parsed = json.loads(questions_json)
+    except (json.JSONDecodeError, TypeError):
+        return json.dumps({
+            "error": "Invalid JSON format for questions",
+            "hint": "Expected a JSON array of question objects, e.g.: "
+                    "[{\"question\": \"...\", \"type\": \"multiple_choice\", "
+                    "\"options\": [...], \"correct_answer\": \"...\"}]",
+        })
+
+    if not isinstance(parsed, list):
+        return json.dumps({
+            "error": "questions_json must be a JSON array of question objects",
+        })
+
+    if len(parsed) == 0:
         return QuizWidgetData(
-            title="练习题",
+            title=quiz_title,
             questions=[],
-            metadata={"error": "No content provided for quiz generation."},
+            metadata={"error": "No questions provided"},
         ).model_dump_json()
 
-    # Extract key concepts from content
-    concepts = _extract_key_concepts(content)
-    if not concepts:
-        # Fallback: use content chunks as concepts
-        paragraphs = [p.strip() for p in content.split("\n\n") if p.strip() and len(p) > 30]
-        concepts = paragraphs[:num_questions]
-
-    # Determine question types distribution
-    if quiz_type == "mixed":
-        types = ["multiple_choice"] * 3 + ["true_false"] * 1 + ["short_answer"] * 1
-    elif quiz_type == "multiple_choice":
-        types = ["multiple_choice"] * num_questions
-    elif quiz_type == "true_false":
-        types = ["true_false"] * num_questions
-    elif quiz_type == "short_answer":
-        types = ["short_answer"] * num_questions
-    else:
-        types = ["multiple_choice"] * num_questions
-
-    # Generate questions
     questions: list[QuizQuestion] = []
-    for i in range(min(num_questions, len(concepts))):
-        q_type = types[i % len(types)]
-        context = content  # for explanation
-        q = _build_quiz_question(i + 1, q_type, concepts[i], context)
-        questions.append(q)
+    errors: list[str] = []
+
+    for i, q in enumerate(parsed):
+        if not isinstance(q, dict):
+            errors.append(f"Question {i + 1}: expected object, got {type(q).__name__}")
+            continue
+
+        q_type = q.get("type", "multiple_choice")
+        if q_type not in ("multiple_choice", "true_false", "short_answer"):
+            errors.append(f"Question {i + 1}: unknown type '{q_type}', using 'multiple_choice'")
+            q_type = "multiple_choice"
+
+        question_text = q.get("question", "")
+        if not question_text:
+            errors.append(f"Question {i + 1}: missing 'question' field")
+            continue
+
+        options = q.get("options")
+        correct = q.get("correct_answer", "")
+        if not correct:
+            errors.append(f"Question {i + 1}: missing 'correct_answer' field")
+
+        # Normalize options for different question types
+        if q_type == "true_false" and options is None:
+            options = ["正确", "错误"]
+        elif q_type == "short_answer":
+            options = None
+
+        questions.append(QuizQuestion(
+            id=i + 1,
+            type=q_type,
+            question=question_text,
+            options=options,
+            correct_answer=correct,
+            explanation=q.get("explanation"),
+        ))
+
+    if not questions:
+        return json.dumps({
+            "error": "No valid questions found",
+            "details": errors if errors else ["All questions failed validation"],
+        })
+
+    metadata: dict[str, Any] = {
+        "total_questions": len(questions),
+        "quiz_type": _infer_quiz_type(questions),
+    }
+    if errors:
+        metadata["warnings"] = errors
 
     return QuizWidgetData(
-        title="练习题",
+        title=quiz_title,
         questions=questions,
         show_answers=False,
-        source_content_preview=content[:200] + "..." if len(content) > 200 else content,
-        metadata={
-            "quiz_type": quiz_type,
-            "total_questions": len(questions),
-        },
+        metadata=metadata,
     ).model_dump_json()
+
+
+def _infer_quiz_type(questions: list[QuizQuestion]) -> str:
+    """Infer the overall quiz type from question types."""
+    types = {q.type for q in questions}
+    if len(types) == 1:
+        return types.pop()
+    return "mixed"
 
 
 def analyze_document(content: str, doc_type: str = "text") -> str:
@@ -325,22 +227,17 @@ def analyze_document(content: str, doc_type: str = "text") -> str:
         ).model_dump_json()
 
     original_length = len(content)
-
-    # Split into paragraphs for analysis
     paragraphs = _split_into_paragraphs(content)
 
-    # Generate summary (first 2-3 significant paragraphs)
     summary_paragraphs = []
     for p in paragraphs[:3]:
-        if len(p.split()) > 10:  # Skip short paragraphs
+        if len(p.split()) > 10:
             summary_paragraphs.append(p)
     summary = "\n\n".join(summary_paragraphs) if summary_paragraphs else paragraphs[0][:500] + "..."
 
-    # Extract key points (paragraphs that seem significant)
     key_points: list[str] = []
     for p in paragraphs:
         p_stripped = p.strip()
-        # Heuristic: paragraphs with numbers, key terms, or moderate length
         if (
             10 <= len(p_stripped.split()) <= 80
             and len(re.findall(r"\d+|[A-Z]", p_stripped)) > 2
@@ -349,7 +246,6 @@ def analyze_document(content: str, doc_type: str = "text") -> str:
         if len(key_points) >= 5:
             break
 
-    # If we don't have enough key points, extract significant sentences
     if len(key_points) < 3:
         sentences = _extract_sentences(content)
         for s in sentences:
@@ -359,37 +255,20 @@ def analyze_document(content: str, doc_type: str = "text") -> str:
             if len(key_points) >= 5:
                 break
 
-    # Identify difficult concepts
     difficult_concepts = _identify_key_terms(content)
 
-    # Generate suggested topics based on content
     suggested_topics: list[str] = []
     words = content.lower().split()
     topic_indicators = [
-        "introduction",
-        "overview",
-        "fundamentals",
-        "principles",
-        "applications",
-        "examples",
-        "exercises",
-        "summary",
-        "conclusion",
+        "introduction", "overview", "fundamentals", "principles",
+        "applications", "examples", "exercises", "summary", "conclusion",
     ]
     for indicator in topic_indicators:
         if indicator in words:
             suggested_topics.append(indicator.title().replace(" ", ""))
 
-    # Add common academic topics if none found
-    common_topics = [
-        "Definitions",
-        "Core Concepts",
-        "Key Formulas",
-        "Practical Applications",
-        "Review Questions",
-    ]
     if not suggested_topics:
-        suggested_topics = common_topics[:3]
+        suggested_topics = ["Definitions", "Core Concepts", "Practical Applications"][:3]
 
     return DocumentAnalysisWidgetData(
         summary=summary,
@@ -465,25 +344,17 @@ def _read_text_file(path: str) -> str:
 
 
 def _validate_path(path: str) -> tuple[bool, str]:
-    """Validate file path for security issues.
-
-    Returns:
-        Tuple of (is_valid, error_message).
-    """
+    """Validate file path for security issues."""
     if ".." in path:
         return False, "Path traversal not allowed"
-
     abs_path = os.path.abspath(path)
     if not os.path.exists(abs_path):
         return False, f"File not found: {path}"
-
     if not os.path.isfile(abs_path):
         return False, f"Not a file: {path}"
-
     file_size = os.path.getsize(abs_path)
     if file_size > MAX_FILE_SIZE:
         return False, f"File too large (max {MAX_FILE_SIZE // (1024*1024)}MB)"
-
     return True, ""
 
 
@@ -506,18 +377,14 @@ def read_file(path: str, doc_type: str = "auto") -> str:
     Returns:
         File content as text, or error JSON if file cannot be read.
     """
-    # Validate path first
     is_valid, error_msg = _validate_path(path)
     if not is_valid:
         return json.dumps({"error": error_msg})
 
-    # Determine extension
     ext = os.path.splitext(path)[1].lower()
     if doc_type != "auto":
-        # Use provided doc_type to determine extension
         ext = f".{doc_type}"
 
-    # Check if supported
     if ext not in SUPPORTED_EXTENSIONS:
         return json.dumps({
             "error": "Unsupported file format",
@@ -525,7 +392,6 @@ def read_file(path: str, doc_type: str = "auto") -> str:
             "your_format": ext,
         })
 
-    # Read based on file type
     try:
         if ext in {".html", ".htm", ".txt", ".md", ".markdown"}:
             content = _read_text_file(path)
@@ -555,11 +421,7 @@ def read_file(path: str, doc_type: str = "auto") -> str:
 
 
 def register_course_tools(registry: ToolRegistry) -> None:
-    """Register all course assistant tools with the given registry.
-
-    Args:
-        registry: The tool registry to register with.
-    """
+    """Register all course assistant tools with the given registry."""
     registry.add_tool(
         func=analyze_document,
         description=(
@@ -583,14 +445,13 @@ def register_course_tools(registry: ToolRegistry) -> None:
     registry.add_tool(
         func=generate_quiz,
         description=(
-            "Generate practice quiz questions from course material. "
-            "Creates multiple choice, true/false, or short answer questions "
-            "based on the content. "
-            "Input: content (course material text), num_questions (default 5), "
-            "quiz_type ('multiple_choice'|'true_false'|'short_answer'|'mixed'). "
-            "Output: QuizWidgetData JSON with structured questions, options, "
-            "correct answers, and explanations. "
-            "Use when user asks to 'generate quiz', 'create test', 'practice questions', "
-            "or 'study help' based on course material."
+            "Format quiz questions into QuizWidgetData for frontend display. "
+            "Takes a JSON string containing quiz questions (generated by the LLM) "
+            "and wraps it in QuizWidgetData format. "
+            "Input: questions_json (JSON array of question objects), quiz_title (optional). "
+            "Each question object should have: question, type ('multiple_choice'|'true_false'|'short_answer'), "
+            "options (for choice questions), correct_answer, explanation (optional). "
+            "Output: QuizWidgetData JSON that triggers the frontend quiz panel. "
+            "Use this after generating quiz questions to display them interactively."
         ),
     )

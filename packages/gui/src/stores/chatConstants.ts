@@ -29,6 +29,7 @@ export const WIDGET_TYPES = {
   SOURCES: 'sources',
   NEWS_DIGEST: 'news_digest',
   INBOX: 'inbox',
+  QUIZ: 'quiz',
   EMPTY: 'empty',
 } as const
 
