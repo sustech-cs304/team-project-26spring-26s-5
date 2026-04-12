@@ -7,16 +7,16 @@ are auto-discovered by :func:`agent_core.tools.auto_discover_and_register`.
 
 import json
 import uuid
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
-from datetime import datetime, timedelta
 
 from agent_core.logging_utils import get_logger
 from agent_core.models.deadline import DeadlinePriority, DeadlineRecord, DeadlineSource
 from agent_core.persistence.deadline_store import DeadlineStore
+from agent_core.tools.blackboard import get_all_ddls
 from agent_core.tools.registry import ToolRegistry, ToolSensitivity
 from agent_core.tools.widgets import CalendarWidgetData
-from agent_core.tools.blackboard import get_all_ddls
 
 logger = get_logger("tools.deadline")
 

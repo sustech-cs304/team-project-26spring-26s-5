@@ -1,18 +1,19 @@
-import re
-import warnings
-from urllib3.exceptions import InsecureRequestWarning
-import requests
+import html
 import json
 import os
-import html
-import socket
-import threading
 import queue
-import webbrowser
+import re
 import shutil
+import socket
 import subprocess
+import threading
+import warnings
+import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs
+from urllib3.exceptions import InsecureRequestWarning
+
+import requests
 
 
 warnings.filterwarnings("ignore", category=InsecureRequestWarning)
@@ -22,10 +23,17 @@ ERROR = "[\x1b[0;31mx\x1b[0m] "
 INFO = "[\x1b[0;36m!\x1b[0m] "
 FAIL = "[\x1b[0;33m-\x1b[0m] "
 
-UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
+UA = (
+    "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
+    "(KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
+)
 HEADERS = {"user-agent": UA, "x-requested-with": "XMLHttpRequest"}
 HEADERS_BB = {
-    "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.7",
+    "Accept": (
+        "text/html,application/xhtml+xml,application/xml;q=0.9,"
+        "image/avif,image/webp,image/apng,*/*;q=0.8,"
+        "application/signed-exchange;v=b3;q=0.7"
+    ),
     "Accept-Encoding": "gzip, deflate, br, zstd",
     "Accept-Language": "zh-CN,zh;q=0.9",
     "Cache-Control": "max-age=0",
@@ -120,7 +128,7 @@ def _prompt_credentials_via_browser(attempt_index: int) -> tuple[str, str] | Non
     A minimal one-shot HTTP server serves a login form and receives POSTed
     credentials. Returns ``None`` if the user cancels or times out.
     """
-    result_queue: "queue.Queue[tuple[str, str] | None]" = queue.Queue(maxsize=1)
+    result_queue: queue.Queue[tuple[str, str] | None] = queue.Queue(maxsize=1)
     port = _find_free_port()
     title = f"Blackboard CAS Login (Attempt {attempt_index})"
 
@@ -133,41 +141,84 @@ def _prompt_credentials_via_browser(attempt_index: int) -> tuple[str, str] | Non
 
         def do_GET(self) -> None:  # noqa: N802
             if self.path == "/":
-                page = f"""<!doctype html>
+                page = """<!doctype html>
 <html>
 <head>
-  <meta charset=\"utf-8\" />
-  <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\" />
-  <title>{html.escape(title)}</title>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>{title}</title>
   <style>
-    body {{ font-family: "Segoe UI", Tahoma, sans-serif; margin: 2rem; background: #f6f8fa; }}
-    .card {{ max-width: 460px; margin: 0 auto; background: #fff; border: 1px solid #e5e7eb; border-radius: 12px; padding: 1.2rem; }}
+    body {{
+      font-family: "Segoe UI", Tahoma, sans-serif;
+      margin: 2rem;
+      background: #f6f8fa;
+    }}
+    .card {{
+      max-width: 460px;
+      margin: 0 auto;
+      background: #fff;
+      border: 1px solid #e5e7eb;
+      border-radius: 12px;
+      padding: 1.2rem;
+    }}
     h1 {{ font-size: 1.1rem; margin: 0 0 0.8rem; }}
     p {{ color: #374151; font-size: 0.9rem; }}
     label {{ display: block; margin-top: 0.8rem; font-size: 0.9rem; }}
-    input {{ width: 100%; box-sizing: border-box; margin-top: 0.35rem; padding: 0.6rem 0.7rem; border: 1px solid #d1d5db; border-radius: 8px; }}
+    input {{
+      width: 100%;
+      box-sizing: border-box;
+      margin-top: 0.35rem;
+      padding: 0.6rem 0.7rem;
+      border: 1px solid #d1d5db;
+      border-radius: 8px;
+    }}
     .row {{ display: flex; gap: 0.6rem; margin-top: 1rem; }}
-    button {{ border: 0; border-radius: 8px; padding: 0.6rem 0.9rem; cursor: pointer; }}
+    button {{
+      border: 0;
+      border-radius: 8px;
+      padding: 0.6rem 0.9rem;
+      cursor: pointer;
+    }}
     .ok {{ background: #2563eb; color: #fff; }}
     .cancel {{ background: #e5e7eb; color: #111827; }}
   </style>
 </head>
 <body>
-  <div class=\"card\">
-    <h1>{html.escape(title)}</h1>
-    <p>Please enter your student ID and CAS password. You can close this window after submission.</p>
-    <form method=\"post\" action=\"/submit\">
-      <label>Student ID<input name=\"username\" autocomplete=\"username\" required /></label>
-      <label>CAS Password<input type=\"password\" name=\"password\" autocomplete=\"current-password\" required /></label>
-      <div class=\"row\">
-        <button class=\"ok\" type=\"submit\">Submit</button>
-        <button class=\"cancel\" type=\"button\" onclick=\"location.href='/cancel'\">Cancel</button>
+  <div class="card">
+    <h1>{title}</h1>
+    <p>
+      Please enter your student ID and CAS password.
+      You can close this window after submission.
+    </p>
+    <form method="post" action="/submit">
+      <label>
+        Student ID
+        <input name="username" autocomplete="username" required />
+      </label>
+      <label>
+        CAS Password
+        <input
+          type="password"
+          name="password"
+          autocomplete="current-password"
+          required
+        />
+      </label>
+      <div class="row">
+        <button class="ok" type="submit">Submit</button>
+        <button
+          class="cancel"
+          type="button"
+          onclick="location.href='/cancel'"
+        >
+          Cancel
+        </button>
       </div>
     </form>
   </div>
 </body>
 </html>
-"""
+""".format(title=html.escape(title))
                 self._write_html(page)
                 return
 
@@ -193,7 +244,8 @@ def _prompt_credentials_via_browser(attempt_index: int) -> tuple[str, str] | Non
 
             if not username or not password:
                 self._write_html(
-                    "<h3>Username/password cannot be empty. Please go back and retry.</h3>",
+                    "<h3>Username/password cannot be empty. "
+                    "Please go back and retry.</h3>",
                     status=400,
                 )
                 return
@@ -215,7 +267,9 @@ def _prompt_credentials_via_browser(attempt_index: int) -> tuple[str, str] | Non
 
     url = f"http://127.0.0.1:{port}/"
     localhost_url = f"http://localhost:{port}/"
-    print(INFO + f"Opening browser popup for Blackboard login: {url}")
+    print(
+        INFO + f"Opening browser popup for Blackboard login: {url}"
+    )
     opened = _open_browser_url(url)
     if not opened:
         print(
@@ -249,7 +303,10 @@ def cas_login(sid, pwd):
     session.headers.update(HEADERS)
 
     try:
-        login_url = "https://cas.sustech.edu.cn/cas/login?service=https%3A%2F%2Fbb.sustech.edu.cn/"
+        login_url = (
+            "https://cas.sustech.edu.cn/cas/login?"
+            "service=https%3A%2F%2Fbb.sustech.edu.cn/"
+        )
         req = session.get(login_url)
         assert req.status_code == 200
     except Exception as ex:
@@ -398,7 +455,7 @@ def get_all_ddls():
         )
         if os.path.exists("bb_cached_ddls.json"):
             try:
-                cached_data = json.load(open("bb_cached_ddls.json", "r"))
+                cached_data = json.load(open("bb_cached_ddls.json"))
                 print(SUCCESS + "Loaded cached data successfully")
                 return cached_data
             except Exception as e:
