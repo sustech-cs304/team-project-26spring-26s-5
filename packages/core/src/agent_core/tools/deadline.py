@@ -144,31 +144,33 @@ def get_announcements() -> str:
     """
     # Get all deadlines from Blackboard
     all_ddls = get_all_ddls()
-    
+
     # Convert to announcements format
     announcements = []
     for course, ddls in all_ddls.items():
         for ddl in ddls:
             # Parse and convert dueDate to UTC+8
-            due_date_str = ddl.get('dueDate')
+            due_date_str = ddl.get("dueDate")
             if due_date_str:
                 # Parse ISO format string
-                utc_time = datetime.fromisoformat(due_date_str.replace('Z', '+00:00'))
+                utc_time = datetime.fromisoformat(due_date_str.replace("Z", "+00:00"))
                 # Convert to UTC+8
                 utc8_time = utc_time + timedelta(hours=8)
                 # Format as YYYY-MM-DD
-                date = utc8_time.strftime('%Y-%m-%d')
-                
-                title = ddl.get('title', 'Untitled')
-                content = f'{title} is due on {date}. Please submit via Blackboard.'
-                
-                announcements.append({
-                    "course": course,
-                    "title": title,
-                    "content": content,
-                    "date": date,
-                })
-    
+                date = utc8_time.strftime("%Y-%m-%d")
+
+                title = ddl.get("title", "Untitled")
+                content = f"{title} is due on {date}. Please submit via Blackboard."
+
+                announcements.append(
+                    {
+                        "course": course,
+                        "title": title,
+                        "content": content,
+                        "date": date,
+                    }
+                )
+
     return json.dumps(announcements, ensure_ascii=False)
 
 

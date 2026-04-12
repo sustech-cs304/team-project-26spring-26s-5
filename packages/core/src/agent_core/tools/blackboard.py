@@ -15,7 +15,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs
 
 
-warnings.filterwarnings('ignore', category=InsecureRequestWarning)
+warnings.filterwarnings("ignore", category=InsecureRequestWarning)
 
 SUCCESS = "[\x1b[0;32m+\x1b[0m] "
 ERROR = "[\x1b[0;31mx\x1b[0m] "
@@ -24,10 +24,7 @@ FAIL = "[\x1b[0;33m-\x1b[0m] "
 
 # UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/139.0.0.0 Safari/537.36"
 UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
-HEADERS = {
-    "user-agent": UA,
-    "x-requested-with": "XMLHttpRequest"
-}
+HEADERS = {"user-agent": UA, "x-requested-with": "XMLHttpRequest"}
 HEADERS_BB = {
     "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.7",
     "Accept-Encoding": "gzip, deflate, br, zstd",
@@ -43,7 +40,7 @@ HEADERS_BB = {
     "User-Agent": UA,
     "sec-ch-ua": '"Not;A=Brand";v="99", "Google Chrome";v="139", "Chromium";v="139"',
     "sec-ch-ua-mobile": "?0",
-    "sec-ch-ua-platform": '"Linux"'
+    "sec-ch-ua-platform": '"Linux"',
 }
 
 BB_BASE_URL = "https://bb.sustech.edu.cn"
@@ -196,12 +193,17 @@ def _prompt_credentials_via_browser(attempt_index: int) -> tuple[str, str] | Non
             password = form.get("password", [""])[0] or ""
 
             if not username or not password:
-                self._write_html("<h3>Username/password cannot be empty. Please go back and retry.</h3>", status=400)
+                self._write_html(
+                    "<h3>Username/password cannot be empty. Please go back and retry.</h3>",
+                    status=400,
+                )
                 return
 
             if result_queue.empty():
                 result_queue.put((username, password))
-            self._write_html("<h3>Submitted. You can close this window and return to the app.</h3>")
+            self._write_html(
+                "<h3>Submitted. You can close this window and return to the app.</h3>"
+            )
             threading.Thread(target=self.server.shutdown, daemon=True).start()
 
         def log_message(self, _format: str, *_args: object) -> None:
@@ -235,6 +237,7 @@ def _prompt_credentials_via_browser(attempt_index: int) -> tuple[str, str] | Non
             pass
         server.server_close()
 
+
 def cas_login(sid, pwd):
     """
     Reuse CAS login logic to obtain valid cookies for accessing Blackboard
@@ -261,11 +264,11 @@ def cas_login(sid, pwd):
         return None
 
     data = {
-        'username': sid,
-        'password': pwd,
-        'execution': execution,
-        '_eventId': 'submit',
-        'geolocation': ''
+        "username": sid,
+        "password": pwd,
+        "execution": execution,
+        "_eventId": "submit",
+        "geolocation": "",
     }
 
     try:
@@ -273,11 +276,11 @@ def cas_login(sid, pwd):
         if req.status_code == 500:
             print(ERROR + "CAS service internal error")
             return None
-        
+
         if "Location" not in req.headers:
             print(ERROR + "Invalid username or password")
             return None
-        
+
         resp = session.get(req.headers["Location"], allow_redirects=True)
         session.get(f"{BB_BASE_URL}/learn/", headers=HEADERS_BB)
         if "bb" in resp.url and resp.status_code == 200:
@@ -290,28 +293,29 @@ def cas_login(sid, pwd):
         print(ERROR + f"CAS login exception: {ex}")
         return None
 
+
 def get_bb_courses(session):
     try:
         url = f"{BB_API_ENDPOINT}/calendars"
-        resp = session.get(
-            url,
-            headers={**HEADERS_BB, "Referer": f"{BB_BASE_URL}/"}
-        )
-            
+        resp = session.get(url, headers={**HEADERS_BB, "Referer": f"{BB_BASE_URL}/"})
+
         if resp.status_code != 200:
-            print(ERROR + f"Failed to get course list: {resp.status_code} - {resp.text}")
+            print(
+                ERROR + f"Failed to get course list: {resp.status_code} - {resp.text}"
+            )
             return []
-        
+
         data = resp.json()
         if not data.get("results"):
             return []
 
-        courses = [_ for _ in data["results"] if _['id'].startswith('_')]
+        courses = [_ for _ in data["results"] if _["id"].startswith("_")]
         print(SUCCESS + f"Retrieved {len(courses)} courses")
         return courses
     except Exception as ex:
         print(ERROR + f"Exception when getting course list: {ex}")
         return []
+
 
 def get_course_ddls(session, course_id):
     """
@@ -322,37 +326,39 @@ def get_course_ddls(session, course_id):
     """
     try:
         url = f"{BB_API_ENDPOINT_V2}/courses/{course_id}/gradebook/columns"
-        resp = session.get(
-            url,
-            headers={**HEADERS_BB, "Referer": f"{BB_BASE_URL}/"}
-        )
-            
+        resp = session.get(url, headers={**HEADERS_BB, "Referer": f"{BB_BASE_URL}/"})
+
         if resp.status_code != 200:
-            print(ERROR + f"Failed to get course grades: {resp.status_code} - {resp.text}")
+            print(
+                ERROR + f"Failed to get course grades: {resp.status_code} - {resp.text}"
+            )
             return []
-        
+
         data = resp.json()
         if not data.get("results"):
             return []
-        
+
         ddls = []
         for item in data["results"]:
-            if 'name' in item and 'grading' in item and 'due' in item['grading']:
-                ddls.append({
-                    "title": item['name'],
-                    "dueDate": item['grading']['due']
-                })
+            if "name" in item and "grading" in item and "due" in item["grading"]:
+                ddls.append({"title": item["name"], "dueDate": item["grading"]["due"]})
         return ddls
     except Exception as ex:
         print(ERROR + f"Exception when getting course grades: {ex}")
         return []
 
+
 def decorate_cookies(session):
-    session.cookies.set('COOKIE_CONSENT_ACCEPTED', 'true', domain='bb.sustech.edu.cn')
-    session.cookies.set('CdnSignedValidation', 'false', domain='bb.sustech.edu.cn')
-    session.cookies.set('BbClientCalenderTimeZone', 'Asia/Shanghai', domain='bb.sustech.edu.cn')
-    session.cookies.set('BbClientDownloadExecuting', 'false', domain='bb.sustech.edu.cn')
+    session.cookies.set("COOKIE_CONSENT_ACCEPTED", "true", domain="bb.sustech.edu.cn")
+    session.cookies.set("CdnSignedValidation", "false", domain="bb.sustech.edu.cn")
+    session.cookies.set(
+        "BbClientCalenderTimeZone", "Asia/Shanghai", domain="bb.sustech.edu.cn"
+    )
+    session.cookies.set(
+        "BbClientDownloadExecuting", "false", domain="bb.sustech.edu.cn"
+    )
     return session
+
 
 def get_all_ddls():
     """
@@ -366,7 +372,7 @@ def get_all_ddls():
     session = None
     attempt_count = 0
     max_attempts = 3
-    
+
     while not session and attempt_count < max_attempts:
         credentials = _prompt_credentials_via_browser(attempt_count + 1)
         if credentials is None:
@@ -377,13 +383,19 @@ def get_all_ddls():
         user_name, pass_word = credentials
         session = cas_login(user_name, pass_word)
         attempt_count += 1
-        
+
         if not session:
-            print(FAIL + f"Login failed (attempt {attempt_count}/{max_attempts}), please try again...")
-    
+            print(
+                FAIL
+                + f"Login failed (attempt {attempt_count}/{max_attempts}), please try again..."
+            )
+
     # If login failed after all attempts, try to load from cached data
     if not session:
-        print(INFO + "CAS login failed after maximum attempts. Trying to load cached data...")
+        print(
+            INFO
+            + "CAS login failed after maximum attempts. Trying to load cached data..."
+        )
         if os.path.exists("bb_cached_ddls.json"):
             try:
                 cached_data = json.load(open("bb_cached_ddls.json", "r"))
@@ -395,14 +407,14 @@ def get_all_ddls():
         else:
             print(ERROR + "No cached data available")
             return {}
-    
+
     # If login successful, fetch data and save to cache
     session = decorate_cookies(session)
     courses = get_bb_courses(session)
     all_ddls = {}
     for course in courses:
-        all_ddls[course['name']] = get_course_ddls(session, course['id'])
-    
+        all_ddls[course["name"]] = get_course_ddls(session, course["id"])
+
     # Save to cache
     try:
         with open("bb_cached_ddls.json", "w", encoding="utf-8") as f:
@@ -410,8 +422,9 @@ def get_all_ddls():
         print(SUCCESS + "Saved data to cache successfully")
     except Exception as e:
         print(ERROR + f"Failed to save data to cache: {e}")
-    
+
     return all_ddls
+
 
 if __name__ == "__main__":
     get_all_ddls()
