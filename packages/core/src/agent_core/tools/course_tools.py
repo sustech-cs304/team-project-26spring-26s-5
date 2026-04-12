@@ -5,13 +5,34 @@ analysis of course materials.
 """
 
 import json
+import os
 import re
+from pathlib import Path
 from typing import Any, Literal
 
 from pydantic import Field
 
 from agent_core.models.events import WidgetData, WidgetType
 from agent_core.tools.registry import ToolRegistry
+
+
+# ---------------------------------------------------------------------------
+# Constants
+# ---------------------------------------------------------------------------
+
+SUPPORTED_EXTENSIONS = {
+    ".txt",
+    ".md",
+    ".markdown",
+    ".html",
+    ".htm",
+    ".pdf",
+    ".docx",
+    ".pptx",
+    ".xlsx",
+}
+
+MAX_FILE_SIZE = 10 * 1024 * 1024  # 10MB
 
 
 # ---------------------------------------------------------------------------
@@ -198,6 +219,159 @@ def analyze_document(content: str, doc_type: str = "text") -> str:
     ).model_dump_json()
 
 
+# ---------------------------------------------------------------------------
+# File reading functions
+# ---------------------------------------------------------------------------
+
+
+def _read_pdf(path: str) -> str:
+    """Read PDF file and extract text."""
+    from pypdf import PdfReader
+
+    reader = PdfReader(path)
+    text_parts = []
+    for page in reader.pages:
+        text_parts.append(page.extract_text())
+    return "\n\n".join(text_parts)
+
+
+def _read_docx(path: str) -> str:
+    """Read Word document and extract text."""
+    from docx import Document
+
+    doc = Document(path)
+    text_parts = []
+    for paragraph in doc.paragraphs:
+        if paragraph.text.strip():
+            text_parts.append(paragraph.text)
+    return "\n\n".join(text_parts)
+
+
+def _read_pptx(path: str) -> str:
+    """Read PowerPoint file and extract text."""
+    from pptx import Presentation
+
+    prs = Presentation(path)
+    text_parts = []
+    for slide in prs.slides:
+        for shape in slide.shapes:
+            if hasattr(shape, "text") and shape.text.strip():
+                text_parts.append(shape.text)
+    return "\n\n".join(text_parts)
+
+
+def _read_xlsx(path: str) -> str:
+    """Read Excel file and extract text."""
+    from openpyxl import load_workbook
+
+    wb = load_workbook(path, data_only=True)
+    text_parts = []
+    for sheet_name in wb.sheetnames:
+        sheet = wb[sheet_name]
+        text_parts.append(f"=== Sheet: {sheet_name} ===")
+        for row in sheet.iter_rows(values_only=True):
+            row_text = " | ".join(str(cell) if cell is not None else "" for cell in row)
+            if row_text.strip():
+                text_parts.append(row_text)
+    return "\n".join(text_parts)
+
+
+def _read_text_file(path: str) -> str:
+    """Read plain text file."""
+    with open(path, encoding="utf-8") as f:
+        return f.read()
+
+
+def _validate_path(path: str) -> tuple[bool, str]:
+    """Validate file path for security issues.
+
+    Returns:
+        Tuple of (is_valid, error_message).
+    """
+    if ".." in path:
+        return False, "Path traversal not allowed"
+
+    abs_path = os.path.abspath(path)
+    if not os.path.exists(abs_path):
+        return False, f"File not found: {path}"
+
+    if not os.path.isfile(abs_path):
+        return False, f"Not a file: {path}"
+
+    file_size = os.path.getsize(abs_path)
+    if file_size > MAX_FILE_SIZE:
+        return False, f"File too large (max {MAX_FILE_SIZE // (1024*1024)}MB)"
+
+    return True, ""
+
+
+# ---------------------------------------------------------------------------
+# Tool functions
+# ---------------------------------------------------------------------------
+
+
+def read_file(path: str, doc_type: str = "auto") -> str:
+    """Read a file and return its content as text.
+
+    Supports various document formats. For unsupported formats,
+    returns an error JSON with list of supported types.
+
+    Args:
+        path: File path (absolute or relative).
+        doc_type: Document type hint. If "auto", detected from extension.
+            Supported: txt, md, markdown, html, htm, pdf, docx, pptx, xlsx
+
+    Returns:
+        File content as text, or error JSON if file cannot be read.
+    """
+    # Validate path first
+    is_valid, error_msg = _validate_path(path)
+    if not is_valid:
+        return json.dumps({"error": error_msg})
+
+    # Determine extension
+    ext = os.path.splitext(path)[1].lower()
+    if doc_type != "auto":
+        # Use provided doc_type to determine extension
+        ext = f".{doc_type}"
+
+    # Check if supported
+    if ext not in SUPPORTED_EXTENSIONS:
+        return json.dumps({
+            "error": "Unsupported file format",
+            "supported_formats": sorted(SUPPORTED_EXTENSIONS),
+            "your_format": ext,
+        })
+
+    # Read based on file type
+    try:
+        if ext in {".html", ".htm", ".txt", ".md", ".markdown"}:
+            content = _read_text_file(path)
+        elif ext == ".pdf":
+            content = _read_pdf(path)
+        elif ext == ".docx":
+            content = _read_docx(path)
+        elif ext == ".pptx":
+            content = _read_pptx(path)
+        elif ext == ".xlsx":
+            content = _read_xlsx(path)
+        else:
+            return json.dumps({
+                "error": "Unsupported file format",
+                "supported_formats": sorted(SUPPORTED_EXTENSIONS),
+                "your_format": ext,
+            })
+
+        return json.dumps({
+            "content": content,
+            "format": ext,
+            "path": path,
+            "length": len(content),
+        })
+    except Exception as e:
+        return json.dumps({"error": f"Failed to read file: {str(e)}"})
+
+
 def register_course_tools(registry: ToolRegistry) -> None:
     """Register all course assistant tools with the given registry.
 
@@ -212,5 +386,15 @@ def register_course_tools(registry: ToolRegistry) -> None:
             "Output: a structured analysis with summary, key points, difficult concepts, "
             "and suggested study topics. "
             "Use this when the user wants to understand or review course material."
+        ),
+    )
+    registry.add_tool(
+        func=read_file,
+        description=(
+            "Read a file and return its content as text. "
+            "Supports: txt, md, markdown, html, pdf, docx, pptx, xlsx. "
+            "Input: file path (absolute or relative). "
+            "Output: JSON with content, format, path, and length. "
+            "Use this before analyze_document when user provides a file path."
         ),
     )
