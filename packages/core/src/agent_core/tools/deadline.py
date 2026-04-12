@@ -3,22 +3,40 @@
 External data sources (Blackboard, Email, TAS) are currently mocked.
 All tools follow the ``register_*_tools(registry)`` convention so they
 are auto-discovered by :func:`agent_core.tools.auto_discover_and_register`.
+
+Business logic lives in :mod:`agent_core.services.deadline_service`.
+This module is a thin adapter that formats service results as JSON
+strings for LLM consumption and holds tool registration metadata.
 """
 
 import json
-import re
-import uuid
-from pathlib import Path
 from typing import Any
 
 from agent_core.logging_utils import get_logger
-from agent_core.models.deadline import (
-    DateType,
-    DeadlinePriority,
-    DeadlineRecord,
-    DeadlineSource,
+from agent_core.models.deadline import DeadlineSource
+from agent_core.persistence.deadline_provider import (
+    get_deadline_store,
 )
-from agent_core.persistence.deadline_store import DeadlineStore
+from agent_core.persistence.deadline_provider import (
+    set_deadline_store as set_deadline_store,  # noqa: F401 — re-export for tests/DI
+)
+from agent_core.services.deadline_service import (
+    VALID_DATE_TYPES as _VALID_DATE_TYPES,
+)
+from agent_core.services.deadline_service import (
+    VALID_PRIORITIES as _VALID_PRIORITIES,
+)
+from agent_core.services.deadline_service import (
+    DeadlineNotFoundError,
+    DeadlineService,
+    DeadlineValidationError,
+)
+from agent_core.services.deadline_service import (
+    is_valid_iso_date as _is_valid_iso_date,  # noqa: F401 — re-export
+)
+from agent_core.services.deadline_service import (
+    sanitise_date_fields as _sanitise_date_fields,  # noqa: F401 — re-export
+)
 from agent_core.tools.registry import ToolRegistry, ToolSensitivity
 from agent_core.tools.widgets import CalendarWidgetData
 
@@ -27,110 +45,21 @@ logger = get_logger("tools.deadline")
 # ---------------------------------------------------------------------------
 # Constants
 # ---------------------------------------------------------------------------
-_DEFAULT_TITLE = "Untitled"
 _DEFAULT_SINCE_DAYS = 7
 
-# ISO-8601 date / datetime patterns accepted by the deadline store.
-# Matches: YYYY-MM-DD  or  YYYY-MM-DDTHH:MM:SS  (optional seconds)
-_ISO_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}(?::\d{2})?)?$")
-
-# Valid enum value strings (for tool description generation).
-_VALID_DATE_TYPES = ", ".join(dt.value for dt in DateType)
-_VALID_PRIORITIES = ", ".join(p.value for p in DeadlinePriority)
 
 # ---------------------------------------------------------------------------
-# Module-level store singleton (initialized lazily)
+# Helper: obtain a service instance
 # ---------------------------------------------------------------------------
-_store: DeadlineStore | None = None
+
+async def _get_service() -> DeadlineService:
+    """Build a :class:`DeadlineService` backed by the shared store."""
+    store = await get_deadline_store()
+    return DeadlineService(store)
 
 
-async def _get_store() -> DeadlineStore:
-    """Return (and lazily initialise) the deadline store singleton.
-
-    If the module-level store has been closed externally (e.g. in tests),
-    its internal ``_db`` attribute is ``None``.  In that case we recreate and
-    reinitialise a fresh store so callers always receive a usable instance.
-    """
-    global _store
-    if _store is None or not _store.is_connected:
-        # Derive a persistent path from AgentConfig so deadlines survive
-        # process restarts.  Fall back to :memory: if config is unavailable.
-        try:
-            from agent_core.config import AgentConfig
-
-            cfg = AgentConfig.from_env()
-            # Place the deadline DB beside the session DB
-            db_path = str(Path(cfg.db_path).with_name("deadlines.db"))
-        except Exception:
-            db_path = ":memory:"
-        _store = DeadlineStore(db_path)
-        await _store.initialize()
-    return _store
-
-
-async def set_deadline_store(store: DeadlineStore | None) -> None:
-    """Replace or clear the module-level store (used by DI / tests).
-
-    Passing ``None`` resets the singleton so the next :func:`_get_store`
-    call will create a fresh in-memory store.
-    """
-    global _store
-    _store = store
-
-
-def _is_valid_iso_date(value: str) -> bool:
-    """Return *True* if *value* matches a recognised ISO-8601 date/datetime."""
-    return bool(_ISO_DATE_RE.match(value))
-
-
-def _sanitise_date_fields(
-    due_date: str,
-    start_date: str,
-    date_type: DateType,
-) -> tuple[str, str, DateType, list[str]]:
-    """Validate and sanitise date strings.
-
-    Returns ``(due_date, start_date, date_type, warnings)`` where
-    *warnings* collects human-readable messages about any corrections
-    applied.  Invalid dates are cleared and the ``date_type`` is
-    downgraded to ``NO_DATE`` when both dates are absent.
-    """
-    warnings: list[str] = []
-
-    if due_date and not _is_valid_iso_date(due_date):
-        warnings.append(
-            f"due_date '{due_date}' is not a valid ISO-8601 string "
-            "(expected YYYY-MM-DD or YYYY-MM-DDTHH:MM:SS). "
-            "Cleared to empty and date_type set to 'no_date'. "
-            "If the date is unknown, use date_type='no_date' with due_date=''."
-        )
-        due_date = ""
-
-    if start_date and not _is_valid_iso_date(start_date):
-        warnings.append(
-            f"start_date '{start_date}' is not a valid ISO-8601 string. "
-            "Cleared to empty."
-        )
-        start_date = ""
-
-    # If due_date was cleared, downgrade date_type to NO_DATE
-    if not due_date and date_type != DateType.NO_DATE:
-        date_type = DateType.NO_DATE
-        if not any("date_type set to 'no_date'" in w for w in warnings):
-            warnings.append(
-                "due_date is empty — date_type automatically set to 'no_date'."
-            )
-
-    # Date range validation: start_date must not be after due_date
-    if start_date and due_date and start_date > due_date:
-        warnings.append(
-            f"start_date '{start_date}' is after due_date '{due_date}'. "
-            "start_date must be on or before due_date. "
-            "Cleared start_date to empty."
-        )
-        start_date = ""
-
-    return due_date, start_date, date_type, warnings
+# Keep legacy alias so existing callers (if any) still work.
+_get_store = get_deadline_store
 
 
 # ---------------------------------------------------------------------------
@@ -248,7 +177,6 @@ async def save_deadlines(deadlines_json: str) -> str:
     Returns:
         Confirmation message with the number of saved items.
     """
-    store = await _get_store()
     try:
         items = json.loads(deadlines_json)
     except (json.JSONDecodeError, TypeError):
@@ -257,69 +185,8 @@ async def save_deadlines(deadlines_json: str) -> str:
     if not isinstance(items, list):
         items = [items]
 
-    saved: list[DeadlineRecord] = []
-    skipped: list[str] = []
-    all_warnings: list[str] = []
-    for i, item in enumerate(items):
-        if not isinstance(item, dict):
-            skipped.append(f"item[{i}] is not a dict")
-            continue
-        try:
-            raw_priority = item.get("priority", DeadlinePriority.MEDIUM)
-            try:
-                priority = DeadlinePriority(raw_priority)
-            except ValueError:
-                logger.warning(
-                    "Invalid priority %r, defaulting to medium", raw_priority
-                )
-                priority = DeadlinePriority.MEDIUM
-
-            raw_source = item.get("source", DeadlineSource.MANUAL)
-            try:
-                source = DeadlineSource(raw_source)
-            except ValueError:
-                logger.warning("Invalid source %r, defaulting to manual", raw_source)
-                source = DeadlineSource.MANUAL
-
-            raw_date_type = item.get("date_type", DateType.MOMENT_DAY)
-            try:
-                date_type = DateType(raw_date_type)
-            except ValueError:
-                logger.warning(
-                    "Invalid date_type %r, defaulting to moment_day",
-                    raw_date_type,
-                )
-                date_type = DateType.MOMENT_DAY
-
-            raw_due = item.get("due_date", "")
-            raw_start = item.get("start_date", "")
-            due_date, start_date, date_type, date_warnings = _sanitise_date_fields(
-                raw_due,
-                raw_start,
-                date_type,
-            )
-            for w in date_warnings:
-                logger.warning("item[%d]: %s", i, w)
-
-            record = DeadlineRecord(
-                id=item.get("id", str(uuid.uuid4())),
-                title=item.get("title", _DEFAULT_TITLE),
-                course=item.get("course", ""),
-                due_date=due_date,
-                priority=priority,
-                source=source,
-                description=item.get("description", ""),
-                date_type=date_type,
-                start_date=start_date,
-                completed=bool(item.get("completed", False)),
-            )
-            await store.add(record)
-            saved.append(record)
-            if date_warnings:
-                all_warnings.extend(f"item[{i}]: {w}" for w in date_warnings)
-        except Exception as exc:  # noqa: BLE001
-            skipped.append(f"item[{i}]: {exc}")
-            logger.warning("Skipped malformed deadline item[%d]: %s", i, exc)
+    svc = await _get_service()
+    saved, all_warnings, skipped = await svc.save_batch(items)
 
     result: dict[str, Any] = {
         "status": "success",
@@ -343,8 +210,8 @@ async def list_deadlines(course: str = "", priority: str = "") -> str:
     Returns:
         JSON array of matching deadline records.
     """
-    store = await _get_store()
-    records = await store.list_all(
+    svc = await _get_service()
+    records = await svc.list_deadlines(
         course=course or None,
         priority=priority or None,
     )
@@ -393,36 +260,18 @@ async def add_deadline(
         JSON object of the created deadline record.  If any date values
         were invalid, a "warnings" list is included explaining corrections.
     """
-    store = await _get_store()
-    try:
-        dt = DateType(date_type)
-    except ValueError:
-        dt = DateType.MOMENT_DAY
-    try:
-        prio = DeadlinePriority(priority)
-    except ValueError:
-        prio = DeadlinePriority.MEDIUM
-
-    due_date, start_date, dt, warnings = _sanitise_date_fields(
-        due_date,
-        start_date,
-        dt,
-    )
-    for w in warnings:
-        logger.warning("add_deadline: %s", w)
-
-    record = DeadlineRecord(
-        id=str(uuid.uuid4()),
-        title=title,
-        course=course,
-        due_date=due_date,
-        priority=prio,
-        source=DeadlineSource.MANUAL,
-        description=description,
-        date_type=dt,
-        start_date=start_date,
-    )
-    await store.add(record)
+    data: dict[str, Any] = {
+        "title": title,
+        "course": course,
+        "due_date": due_date,
+        "priority": priority,
+        "description": description,
+        "date_type": date_type,
+        "start_date": start_date,
+        "source": DeadlineSource.MANUAL.value,
+    }
+    svc = await _get_service()
+    record, warnings = await svc.create_from_dict(data, source=DeadlineSource.MANUAL)
     result: dict[str, Any] = record.model_dump()
     if warnings:
         result["warnings"] = warnings
@@ -438,8 +287,8 @@ async def show_deadline_dashboard() -> str:
     Returns:
         CalendarWidgetData JSON (triggers widget display).
     """
-    store = await _get_store()
-    records = await store.list_all()
+    svc = await _get_service()
+    records = await svc.list_deadlines()
     events: list[dict[str, Any]] = [
         {
             "title": r.title,
@@ -461,9 +310,10 @@ async def delete_deadline(deadline_id: str) -> str:
     Returns:
         JSON confirmation or error message.
     """
-    store = await _get_store()
-    deleted = await store.delete(deadline_id)
-    if not deleted:
+    svc = await _get_service()
+    try:
+        await svc.delete(deadline_id)
+    except DeadlineNotFoundError:
         return json.dumps({"error": f"Deadline '{deadline_id}' not found."})
     return json.dumps({"status": "deleted", "id": deadline_id})
 
@@ -496,67 +346,33 @@ async def update_deadline(
     Returns:
         JSON of the updated deadline record, or an error message.
     """
-    store = await _get_store()
-    existing = await store.get(deadline_id)
-    if existing is None:
-        return json.dumps({"error": f"Deadline '{deadline_id}' not found."})
-
-    fields: dict[str, object] = {}
-    if title:
-        fields["title"] = title
-    if course:
-        fields["course"] = course
-    if priority:
-        try:
-            prio = DeadlinePriority(priority)
-            fields["priority"] = prio.value
-        except ValueError:
-            return json.dumps(
-                {"error": f"Invalid priority '{priority}'. Use: {_VALID_PRIORITIES}."}
-            )
-    if date_type:
-        try:
-            dt = DateType(date_type)
-            fields["date_type"] = dt.value
-        except ValueError:
-            return json.dumps(
-                {"error": f"Invalid date_type '{date_type}'. Use: {_VALID_DATE_TYPES}."}
-            )
-    if description:
-        fields["description"] = description
-
-    # Validate and apply date fields
-    effective_due = due_date if due_date else existing.due_date
-    effective_start = start_date if start_date else existing.start_date
-    eff_dt = DateType(fields.get("date_type", existing.date_type.value))
-
-    all_warnings: list[str] = []
-    if due_date or start_date:
-        validated_due, validated_start, eff_dt, warnings = _sanitise_date_fields(
-            effective_due, effective_start, eff_dt
+    svc = await _get_service()
+    try:
+        updated, warnings = await svc.update_from_tool(
+            deadline_id,
+            title=title,
+            course=course,
+            due_date=due_date,
+            priority=priority,
+            description=description,
+            date_type=date_type,
+            start_date=start_date,
         )
-        for w in warnings:
-            logger.warning("update_deadline: %s", w)
-        all_warnings.extend(warnings)
-        if due_date:
-            fields["due_date"] = validated_due
-        if start_date:
-            fields["start_date"] = validated_start
-        if warnings:
-            # Re-check: sanitise may have cleared dates
-            fields["date_type"] = eff_dt.value
-
-    if not fields:
-        result: dict[str, Any] = existing.model_dump()
-        result["info"] = "No fields to update."
-        return json.dumps(result, ensure_ascii=False)
-
-    updated = await store.update(deadline_id, fields)
-    if updated is None:
+    except DeadlineNotFoundError:
         return json.dumps({"error": f"Deadline '{deadline_id}' not found."})
-    result = updated.model_dump()
-    if all_warnings:
-        result["warnings"] = all_warnings
+    except DeadlineValidationError as exc:
+        return json.dumps({"error": exc.detail})
+
+    result: dict[str, Any] = updated.model_dump()
+    if not any(v for k, v in {
+        "title": title, "course": course, "due_date": due_date,
+        "priority": priority, "description": description,
+        "date_type": date_type, "start_date": start_date,
+    }.items()) and not warnings:
+        result["info"] = "No fields to update."
+
+    if warnings:
+        result["warnings"] = warnings
     return json.dumps(result, ensure_ascii=False)
 
 
@@ -597,7 +413,7 @@ _TOOL_DESCRIPTIONS: list[tuple[Any, str, ToolSensitivity]] = [
         "IMPORTANT: due_date must be a valid ISO-8601 date or empty string. "
         "Never pass natural language like 'undecided' or 'TBD' as a date \u2014 use "
         "date_type='no_date' with due_date='' instead. "
-        "This is a SENSITIVE operation — the user must confirm before saving.",
+        "This is a SENSITIVE operation \u2014 the user must confirm before saving.",
         ToolSensitivity.SENSITIVE,
     ),
     (
