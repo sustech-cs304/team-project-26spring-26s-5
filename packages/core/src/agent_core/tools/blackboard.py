@@ -1,10 +1,18 @@
 import re
 import warnings
-from getpass import getpass
 from urllib3.exceptions import InsecureRequestWarning
 import requests
 import json
 import os
+import html
+import socket
+import threading
+import queue
+import webbrowser
+import shutil
+import subprocess
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qs
 
 
 warnings.filterwarnings('ignore', category=InsecureRequestWarning)
@@ -43,6 +51,189 @@ BB_API_ENDPOINT = f"{BB_BASE_URL}/learn/api/public/v1"
 BB_API_ENDPOINT_V2 = f"{BB_BASE_URL}/learn/api/public/v2"
 BB_API_VERSION = "3900.0.0"
 PAGE_SIZE = 100
+
+
+def _find_free_port() -> int:
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+        sock.bind(("127.0.0.1", 0))
+        return int(sock.getsockname()[1])
+
+
+def _is_wsl() -> bool:
+    if os.getenv("WSL_DISTRO_NAME"):
+        return True
+    try:
+        with open("/proc/version", "r", encoding="utf-8") as f:
+            return "microsoft" in f.read().lower()
+    except Exception:
+        return False
+
+
+def _open_browser_url(url: str) -> bool:
+    """Open URL with robust fallback for WSL/headless environments."""
+    try:
+        if webbrowser.open(url):
+            return True
+    except Exception:
+        pass
+
+    # WSL fallback: open in Windows default browser.
+    if _is_wsl():
+        if shutil.which("wslview"):
+            try:
+                subprocess.run(
+                    ["wslview", url],
+                    check=False,
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                )
+                return True
+            except Exception:
+                pass
+        if shutil.which("cmd.exe"):
+            try:
+                subprocess.run(
+                    ["cmd.exe", "/c", "start", "", url],
+                    check=False,
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                )
+                return True
+            except Exception:
+                pass
+
+    # Generic Linux fallback if xdg-open exists.
+    if shutil.which("xdg-open"):
+        try:
+            subprocess.run(
+                ["xdg-open", url],
+                check=False,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+            return True
+        except Exception:
+            pass
+
+    return False
+
+
+def _prompt_credentials_via_browser(attempt_index: int) -> tuple[str, str] | None:
+    """Collect CAS credentials from a temporary local browser popup.
+
+    A minimal one-shot HTTP server serves a login form and receives POSTed
+    credentials. Returns ``None`` if the user cancels or times out.
+    """
+    result_queue: "queue.Queue[tuple[str, str] | None]" = queue.Queue(maxsize=1)
+    port = _find_free_port()
+    title = f"Blackboard CAS Login (Attempt {attempt_index})"
+
+    class _CredHandler(BaseHTTPRequestHandler):
+        def _write_html(self, body: str, status: int = 200) -> None:
+            self.send_response(status)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.end_headers()
+            self.wfile.write(body.encode("utf-8"))
+
+        def do_GET(self) -> None:  # noqa: N802
+            if self.path == "/":
+                page = f"""<!doctype html>
+<html>
+<head>
+  <meta charset=\"utf-8\" />
+  <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\" />
+  <title>{html.escape(title)}</title>
+  <style>
+    body {{ font-family: "Segoe UI", Tahoma, sans-serif; margin: 2rem; background: #f6f8fa; }}
+    .card {{ max-width: 460px; margin: 0 auto; background: #fff; border: 1px solid #e5e7eb; border-radius: 12px; padding: 1.2rem; }}
+    h1 {{ font-size: 1.1rem; margin: 0 0 0.8rem; }}
+    p {{ color: #374151; font-size: 0.9rem; }}
+    label {{ display: block; margin-top: 0.8rem; font-size: 0.9rem; }}
+    input {{ width: 100%; box-sizing: border-box; margin-top: 0.35rem; padding: 0.6rem 0.7rem; border: 1px solid #d1d5db; border-radius: 8px; }}
+    .row {{ display: flex; gap: 0.6rem; margin-top: 1rem; }}
+    button {{ border: 0; border-radius: 8px; padding: 0.6rem 0.9rem; cursor: pointer; }}
+    .ok {{ background: #2563eb; color: #fff; }}
+    .cancel {{ background: #e5e7eb; color: #111827; }}
+  </style>
+</head>
+<body>
+  <div class=\"card\">
+    <h1>{html.escape(title)}</h1>
+    <p>请输入学号和 CAS 密码。提交后可关闭此窗口。</p>
+    <form method=\"post\" action=\"/submit\">
+      <label>Student ID<input name=\"username\" autocomplete=\"username\" required /></label>
+      <label>CAS Password<input type=\"password\" name=\"password\" autocomplete=\"current-password\" required /></label>
+      <div class=\"row\">
+        <button class=\"ok\" type=\"submit\">Submit</button>
+        <button class=\"cancel\" type=\"button\" onclick=\"location.href='/cancel'\">Cancel</button>
+      </div>
+    </form>
+  </div>
+</body>
+</html>
+"""
+                self._write_html(page)
+                return
+
+            if self.path == "/cancel":
+                if result_queue.empty():
+                    result_queue.put(None)
+                self._write_html("<h3>Cancelled. You can close this window now.</h3>")
+                threading.Thread(target=self.server.shutdown, daemon=True).start()
+                return
+
+            self.send_error(404)
+
+        def do_POST(self) -> None:  # noqa: N802
+            if self.path != "/submit":
+                self.send_error(404)
+                return
+
+            content_length = int(self.headers.get("Content-Length", "0"))
+            raw = self.rfile.read(content_length).decode("utf-8", errors="ignore")
+            form = parse_qs(raw)
+            username = (form.get("username", [""])[0] or "").strip()
+            password = form.get("password", [""])[0] or ""
+
+            if not username or not password:
+                self._write_html("<h3>Username/password cannot be empty. Please go back and retry.</h3>", status=400)
+                return
+
+            if result_queue.empty():
+                result_queue.put((username, password))
+            self._write_html("<h3>Submitted. You can close this window and return to the app.</h3>")
+            threading.Thread(target=self.server.shutdown, daemon=True).start()
+
+        def log_message(self, _format: str, *_args: object) -> None:
+            # Keep CLI/API logs clean.
+            return
+
+    server = ThreadingHTTPServer(("127.0.0.1", port), _CredHandler)
+    server_thread = threading.Thread(target=server.serve_forever, daemon=True)
+    server_thread.start()
+
+    url = f"http://127.0.0.1:{port}/"
+    localhost_url = f"http://localhost:{port}/"
+    print(INFO + f"Opening browser popup for Blackboard login: {url}")
+    opened = _open_browser_url(url)
+    if not opened:
+        print(
+            FAIL
+            + "Could not auto-open browser. Please open this URL manually: "
+            + localhost_url
+        )
+
+    try:
+        return result_queue.get(timeout=180)
+    except queue.Empty:
+        print(ERROR + "Credential input timed out.")
+        return None
+    finally:
+        try:
+            server.shutdown()
+        except Exception:
+            pass
+        server.server_close()
 
 def cas_login(sid, pwd):
     """
@@ -165,24 +356,25 @@ def decorate_cookies(session):
 
 def get_all_ddls():
     """
-    Get all deadlines for all courses. If CAS login fails 3 times, load from cached JSON.
+    Get all deadlines for all courses.
+
+    Always tries CAS login first (with browser credential popup). If CAS login
+    fails 3 times, falls back to cached JSON.
     :return: Dictionary of all courses' deadlines
     """
-    # First check if cached data exists
-    if os.path.exists("bb_cached_ddls.json"):
-        try:
-            return json.load(open("bb_cached_ddls.json", "r"))
-        except Exception as e:
-            print(ERROR + f"Failed to load cached data: {e}")
-    
     # Try to login with CAS (max 3 attempts)
     session = None
     attempt_count = 0
     max_attempts = 3
     
     while not session and attempt_count < max_attempts:
-        user_name = input("Please enter student ID: ")
-        pass_word = getpass("Please enter CAS password (press enter when done): ")
+        credentials = _prompt_credentials_via_browser(attempt_count + 1)
+        if credentials is None:
+            print(FAIL + "Credential input cancelled or timed out.")
+            attempt_count += 1
+            continue
+
+        user_name, pass_word = credentials
         session = cas_login(user_name, pass_word)
         attempt_count += 1
         

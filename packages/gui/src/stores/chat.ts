@@ -371,6 +371,13 @@ export const useChatStore = defineStore('chat', () => {
           name: event.name || 'unknown',
           input: event.input || {},
         })
+        if (event.name === 'get_announcements') {
+          msg.traceSteps?.push({
+            type: TRACE_STEP_TYPES.THINKING,
+            content:
+              'Blackboard 登录需要输入凭据：系统会尝试弹出浏览器窗口，请在弹窗中填写学号与 CAS 密码。',
+          })
+        }
         break
 
       case EVENT_TYPES.TOOL_END: {
