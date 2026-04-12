@@ -6,12 +6,14 @@ analysis of course materials.
 
 import json
 import os
+import random
 import re
 from pathlib import Path
 from typing import Any, Literal
 
 from pydantic import Field
 
+from agent_core.models.course_assistant import QuizQuestion, QuizWidgetData
 from agent_core.models.events import WidgetData, WidgetType
 from agent_core.tools.registry import ToolRegistry
 
@@ -117,8 +119,188 @@ def _estimate_difficulty(text: str) -> str:
 
 
 # ---------------------------------------------------------------------------
+# Quiz generation helpers
+# ---------------------------------------------------------------------------
+
+
+def _extract_key_concepts(text: str) -> list[str]:
+    """Extract potential quiz topics from text.
+
+    Looks for definitions, important terms, processes, and facts.
+    """
+    concepts: list[str] = []
+
+    # Find numbered points and their explanations
+    numbered = re.findall(r"(?:^|\n)(?:\d+[.)]\s*)(.+?)(?:\n|$)", text, re.MULTILINE)
+    concepts.extend(numbered[:5])
+
+    # Find terms in bold/emphasis markers
+    bold_terms = re.findall(r"\*\*(.+?)\*\*|__(.+?)__", text)
+    for match in bold_terms:
+        concepts.append(match[0] or match[1])
+
+    # Find capitalized technical terms
+    tech_terms = re.findall(r"\b[A-Z][a-z]+(?:\s+[A-Z][a-z]+)+\b", text)
+    concepts.extend(tech_terms[:5])
+
+    # Find quoted definitions
+    quoted = re.findall(r'"([^"]+)"', text)
+    concepts.extend(quoted[:5])
+
+    # Look for "is/are" definitions: "X is/are Y"
+    definitions = re.findall(r'\b([A-Z][a-z]+(?:\s+[a-z]+)*)\s+(?:is|are)\s+([^.!?]+)', text)
+    for d in definitions:
+        if len(d[1].split()) <= 15:
+            concepts.append(f"{d[0]} is {d[1].strip()}")
+
+    return list(dict.fromkeys(concepts))[:20]  # deduplicate, keep first 20
+
+
+def _generate_options(correct: str, wrong_answers: list[str]) -> list[str]:
+    """Generate shuffled multiple choice options."""
+    options = [correct] + wrong_answers[:3]
+    random.shuffle(options)
+    return options
+
+
+def _make_wrong_answers(correct: str, concept: str, count: int = 3) -> list[str]:
+    """Generate plausible wrong answers."""
+    wrong = []
+    # Simple variation: add/remove words
+    words = correct.split()
+    if len(words) > 2:
+        wrong.append(" ".join(words[:-1]) if len(words) > 2 else f"not {correct}")
+        wrong.append(f"{correct} and more")
+        wrong.append(f"the opposite of {correct}")
+    else:
+        wrong.append(f"not {correct}")
+        wrong.append(f"related to {concept[:20] if concept else 'this topic'}")
+        wrong.append("none of the above")
+    return wrong[:count]
+
+
+def _build_quiz_question(
+    idx: int,
+    q_type: str,
+    concept: str,
+    context: str,
+) -> QuizQuestion:
+    """Build a single quiz question from a concept."""
+    if q_type == "true_false":
+        # Create a true/false statement (usually true)
+        is_true = random.random() > 0.4
+        if is_true:
+            statement = concept if len(concept) < 100 else concept[:80] + "..."
+            correct = "正确"
+            explanation = "根据材料，此说法正确。"
+        else:
+            # False statement - negate the concept
+            statement = f"{concept} (incorrect)"
+            if statement.endswith("incorrect)"):
+                statement = concept.replace("is", "is not").replace("are", "are not")[:80]
+            correct = "错误"
+            explanation = "根据材料，此说法不正确。"
+
+        return QuizQuestion(
+            id=idx,
+            type="true_false",
+            question=statement,
+            options=["正确", "错误"],
+            correct_answer=correct,
+            explanation=explanation,
+        )
+
+    elif q_type == "short_answer":
+        return QuizQuestion(
+            id=idx,
+            type="short_answer",
+            question=f"请简述：{concept[:80]}",
+            options=None,
+            correct_answer="（见解析）",
+            explanation=f"答案要点：{context[:100]}..." if context else "参考课程材料回答。",
+        )
+
+    else:  # multiple_choice
+        wrong = _make_wrong_answers(concept.split("。")[0][:30], concept)
+        options = _generate_options(concept.split("。")[0][:30], wrong)
+
+        return QuizQuestion(
+            id=idx,
+            type="multiple_choice",
+            question=f"关于以下概念，哪项描述正确？\n{concept[:100]}",
+            options=options,
+            correct_answer=concept.split("。")[0][:30],
+            explanation=f"答案在材料中的相关段落。",
+        )
+
+
+# ---------------------------------------------------------------------------
 # Tool functions
 # ---------------------------------------------------------------------------
+
+
+def generate_quiz(content: str, num_questions: int = 5, quiz_type: str = "mixed") -> str:
+    """Generate practice quiz questions from course material.
+
+    Creates multiple choice, true/false, or short answer questions
+    based on the content.
+
+    Args:
+        content: The full text content of the course material.
+        num_questions: Number of questions to generate (default 5).
+        quiz_type: Type of questions to generate.
+            - "multiple_choice": Single choice questions
+            - "true_false": True/false questions
+            - "short_answer": Open-ended questions
+            - "mixed": Mix of all types (default)
+
+    Returns:
+        QuizWidgetData JSON that triggers the frontend quiz panel.
+    """
+    if not content or not content.strip():
+        return QuizWidgetData(
+            title="练习题",
+            questions=[],
+            metadata={"error": "No content provided for quiz generation."},
+        ).model_dump_json()
+
+    # Extract key concepts from content
+    concepts = _extract_key_concepts(content)
+    if not concepts:
+        # Fallback: use content chunks as concepts
+        paragraphs = [p.strip() for p in content.split("\n\n") if p.strip() and len(p) > 30]
+        concepts = paragraphs[:num_questions]
+
+    # Determine question types distribution
+    if quiz_type == "mixed":
+        types = ["multiple_choice"] * 3 + ["true_false"] * 1 + ["short_answer"] * 1
+    elif quiz_type == "multiple_choice":
+        types = ["multiple_choice"] * num_questions
+    elif quiz_type == "true_false":
+        types = ["true_false"] * num_questions
+    elif quiz_type == "short_answer":
+        types = ["short_answer"] * num_questions
+    else:
+        types = ["multiple_choice"] * num_questions
+
+    # Generate questions
+    questions: list[QuizQuestion] = []
+    for i in range(min(num_questions, len(concepts))):
+        q_type = types[i % len(types)]
+        context = content  # for explanation
+        q = _build_quiz_question(i + 1, q_type, concepts[i], context)
+        questions.append(q)
+
+    return QuizWidgetData(
+        title="练习题",
+        questions=questions,
+        show_answers=False,
+        source_content_preview=content[:200] + "..." if len(content) > 200 else content,
+        metadata={
+            "quiz_type": quiz_type,
+            "total_questions": len(questions),
+        },
+    ).model_dump_json()
 
 
 def analyze_document(content: str, doc_type: str = "text") -> str:
@@ -396,5 +578,19 @@ def register_course_tools(registry: ToolRegistry) -> None:
             "Input: file path (absolute or relative). "
             "Output: JSON with content, format, path, and length. "
             "Use this before analyze_document when user provides a file path."
+        ),
+    )
+    registry.add_tool(
+        func=generate_quiz,
+        description=(
+            "Generate practice quiz questions from course material. "
+            "Creates multiple choice, true/false, or short answer questions "
+            "based on the content. "
+            "Input: content (course material text), num_questions (default 5), "
+            "quiz_type ('multiple_choice'|'true_false'|'short_answer'|'mixed'). "
+            "Output: QuizWidgetData JSON with structured questions, options, "
+            "correct answers, and explanations. "
+            "Use when user asks to 'generate quiz', 'create test', 'practice questions', "
+            "or 'study help' based on course material."
         ),
     )

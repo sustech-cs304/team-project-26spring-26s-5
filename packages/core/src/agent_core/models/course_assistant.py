@@ -1,0 +1,33 @@
+"""Course assistant data models — structured types for quiz and document analysis.
+
+Provides Pydantic models for quiz generation, document analysis, and related
+functionality used by the course assistant skill and tools.
+"""
+
+from typing import Literal
+
+from pydantic import BaseModel
+
+from agent_core.models.events import WidgetData, WidgetType
+
+
+class QuizQuestion(BaseModel):
+    """A single quiz question with answer and explanation."""
+
+    id: int
+    type: Literal["multiple_choice", "true_false", "short_answer"]
+    question: str
+    options: list[str] | None = None
+    correct_answer: str
+    explanation: str | None = None
+
+
+class QuizWidgetData(WidgetData):
+    """Payload for the quiz widget."""
+
+    widget_type: Literal[WidgetType.QUIZ] = WidgetType.QUIZ
+    title: str = "练习题"
+    questions: list[QuizQuestion] = []
+    show_answers: bool = False
+    source_content_preview: str = ""
+    metadata: dict = {}
