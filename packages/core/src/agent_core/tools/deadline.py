@@ -121,6 +121,15 @@ def _sanitise_date_fields(
                 "due_date is empty — date_type automatically set to 'no_date'."
             )
 
+    # Date range validation: start_date must not be after due_date
+    if start_date and due_date and start_date > due_date:
+        warnings.append(
+            f"start_date '{start_date}' is after due_date '{due_date}'. "
+            "start_date must be on or before due_date. "
+            "Cleared start_date to empty."
+        )
+        start_date = ""
+
     return due_date, start_date, date_type, warnings
 
 
@@ -443,6 +452,114 @@ async def show_deadline_dashboard() -> str:
     return CalendarWidgetData(events=events).model_dump_json()
 
 
+async def delete_deadline(deadline_id: str) -> str:
+    """Delete a deadline by its ID.
+
+    Args:
+        deadline_id: The unique ID of the deadline to delete.
+
+    Returns:
+        JSON confirmation or error message.
+    """
+    store = await _get_store()
+    deleted = await store.delete(deadline_id)
+    if not deleted:
+        return json.dumps({"error": f"Deadline '{deadline_id}' not found."})
+    return json.dumps({"status": "deleted", "id": deadline_id})
+
+
+async def update_deadline(
+    deadline_id: str,
+    title: str = "",
+    course: str = "",
+    due_date: str = "",
+    priority: str = "",
+    description: str = "",
+    date_type: str = "",
+    start_date: str = "",
+) -> str:
+    """Update one or more fields of an existing deadline.
+
+    Only non-empty arguments are applied; omitted or empty-string
+    arguments leave the existing value unchanged.
+
+    Args:
+        deadline_id: The unique ID of the deadline to update.
+        title: New title (leave empty to keep current).
+        course: New course (leave empty to keep current).
+        due_date: New ISO-8601 due date (leave empty to keep current).
+        priority: New priority (high/medium/low; leave empty to keep current).
+        description: New description (leave empty to keep current).
+        date_type: New date type (leave empty to keep current).
+        start_date: New ISO-8601 start date (leave empty to keep current).
+
+    Returns:
+        JSON of the updated deadline record, or an error message.
+    """
+    store = await _get_store()
+    existing = await store.get(deadline_id)
+    if existing is None:
+        return json.dumps({"error": f"Deadline '{deadline_id}' not found."})
+
+    fields: dict[str, object] = {}
+    if title:
+        fields["title"] = title
+    if course:
+        fields["course"] = course
+    if priority:
+        try:
+            prio = DeadlinePriority(priority)
+            fields["priority"] = prio.value
+        except ValueError:
+            return json.dumps(
+                {"error": f"Invalid priority '{priority}'. Use: {_VALID_PRIORITIES}."}
+            )
+    if date_type:
+        try:
+            dt = DateType(date_type)
+            fields["date_type"] = dt.value
+        except ValueError:
+            return json.dumps(
+                {"error": f"Invalid date_type '{date_type}'. Use: {_VALID_DATE_TYPES}."}
+            )
+    if description:
+        fields["description"] = description
+
+    # Validate and apply date fields
+    effective_due = due_date if due_date else existing.due_date
+    effective_start = start_date if start_date else existing.start_date
+    eff_dt = DateType(fields.get("date_type", existing.date_type.value))
+
+    all_warnings: list[str] = []
+    if due_date or start_date:
+        validated_due, validated_start, eff_dt, warnings = _sanitise_date_fields(
+            effective_due, effective_start, eff_dt
+        )
+        for w in warnings:
+            logger.warning("update_deadline: %s", w)
+        all_warnings.extend(warnings)
+        if due_date:
+            fields["due_date"] = validated_due
+        if start_date:
+            fields["start_date"] = validated_start
+        if warnings:
+            # Re-check: sanitise may have cleared dates
+            fields["date_type"] = eff_dt.value
+
+    if not fields:
+        result: dict[str, Any] = existing.model_dump()
+        result["info"] = "No fields to update."
+        return json.dumps(result, ensure_ascii=False)
+
+    updated = await store.update(deadline_id, fields)
+    if updated is None:
+        return json.dumps({"error": f"Deadline '{deadline_id}' not found."})
+    result = updated.model_dump()
+    if all_warnings:
+        result["warnings"] = all_warnings
+    return json.dumps(result, ensure_ascii=False)
+
+
 # ---------------------------------------------------------------------------
 # Registration
 # ---------------------------------------------------------------------------
@@ -510,6 +627,24 @@ _TOOL_DESCRIPTIONS: list[tuple[Any, str, ToolSensitivity]] = [
         "Display the deadline dashboard in the calendar widget. Fetches all "
         "stored deadlines and renders them visually. Call this when the user "
         "wants to see an overview of their deadlines or says 'show my deadlines'.",
+        ToolSensitivity.SAFE,
+    ),
+    (
+        delete_deadline,
+        "Delete a deadline by its ID. Call this when the user wants to remove "
+        "a task. Requires the deadline_id parameter (UUID string). Returns a "
+        "confirmation or error message.",
+        ToolSensitivity.SENSITIVE,
+    ),
+    (
+        update_deadline,
+        "Update one or more fields of an existing deadline. Requires "
+        "deadline_id (UUID string). Optional fields: title, course, "
+        "due_date (ISO-8601 or ''), priority (high/medium/low), "
+        f"date_type (one of: {_VALID_DATE_TYPES}), "
+        "start_date (ISO-8601 for period types), description. "
+        "Only provide the fields you want to change; empty strings are ignored. "
+        "CRITICAL: due_date/start_date must be valid ISO-8601 or empty.",
         ToolSensitivity.SAFE,
     ),
 ]

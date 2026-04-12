@@ -86,4 +86,6 @@ export const DEADLINE_MUTATING_TOOLS: ReadonlySet<string> = new Set([
   'add_deadline',
   'save_deadlines',
   'show_deadline_dashboard',
+  'delete_deadline',
+  'update_deadline',
 ])

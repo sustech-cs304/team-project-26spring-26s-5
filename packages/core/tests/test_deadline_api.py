@@ -359,3 +359,225 @@ class TestDeadlineEndpoints:
         data = response.json()
         assert data["date_type"] == "no_date"
         assert data["due_date"] == ""
+
+    # ------------------------------------------------------------------
+    # A008: Create deadline endpoint
+    # ------------------------------------------------------------------
+
+    @pytest.mark.asyncio
+    async def test_create_deadline(self, client: TestClient, deadline_store) -> None:
+        response = client.post(
+            "/deadlines",
+            json={"title": "New Task", "due_date": "2026-05-01"},
+        )
+        assert response.status_code == 201
+        data = response.json()
+        assert data["title"] == "New Task"
+        assert data["due_date"] == "2026-05-01"
+        assert data["priority"] == "medium"
+        assert data["source"] == "manual"
+        assert data["id"]  # UUID was generated
+
+    @pytest.mark.asyncio
+    async def test_create_deadline_with_all_fields(
+        self, client: TestClient, deadline_store
+    ) -> None:
+        response = client.post(
+            "/deadlines",
+            json={
+                "title": "Full Task",
+                "course": "CS302",
+                "due_date": "2026-05-10",
+                "priority": "high",
+                "description": "Important",
+                "date_type": "period_day",
+                "start_date": "2026-05-01",
+            },
+        )
+        assert response.status_code == 201
+        data = response.json()
+        assert data["title"] == "Full Task"
+        assert data["course"] == "CS302"
+        assert data["priority"] == "high"
+        assert data["date_type"] == "period_day"
+        assert data["start_date"] == "2026-05-01"
+
+    @pytest.mark.asyncio
+    async def test_create_deadline_invalid_priority(
+        self, client: TestClient, deadline_store
+    ) -> None:
+        response = client.post(
+            "/deadlines",
+            json={"title": "Bad", "priority": "urgent"},
+        )
+        assert response.status_code == 422
+
+    @pytest.mark.asyncio
+    async def test_create_deadline_invalid_date_type(
+        self, client: TestClient, deadline_store
+    ) -> None:
+        response = client.post(
+            "/deadlines",
+            json={"title": "Bad", "date_type": "bogus"},
+        )
+        assert response.status_code == 422
+
+    @pytest.mark.asyncio
+    async def test_create_deadline_date_range_violation(
+        self, client: TestClient, deadline_store
+    ) -> None:
+        response = client.post(
+            "/deadlines",
+            json={
+                "title": "Bad Range",
+                "due_date": "2026-04-10",
+                "start_date": "2026-04-15",
+                "date_type": "period_day",
+            },
+        )
+        assert response.status_code == 422
+        assert "start_date" in response.json()["detail"]
+
+    # ------------------------------------------------------------------
+    # A008: Date range validation in PATCH
+    # ------------------------------------------------------------------
+
+    @pytest.mark.asyncio
+    async def test_update_date_range_violation(
+        self, client: TestClient, deadline_store
+    ) -> None:
+        from agent_core.models.deadline import DeadlineRecord
+
+        await deadline_store.add(
+            DeadlineRecord(
+                id="d1",
+                title="Period Task",
+                due_date="2026-04-15",
+                start_date="2026-04-10",
+                date_type="period_day",
+            )
+        )
+        # Set start_date after existing due_date
+        response = client.patch(
+            "/deadlines/d1",
+            json={"start_date": "2026-04-20"},
+        )
+        assert response.status_code == 422
+        assert "start_date" in response.json()["detail"]
+
+    @pytest.mark.asyncio
+    async def test_update_date_range_valid(
+        self, client: TestClient, deadline_store
+    ) -> None:
+        from agent_core.models.deadline import DeadlineRecord
+
+        await deadline_store.add(
+            DeadlineRecord(
+                id="d1",
+                title="Period Task",
+                due_date="2026-04-15",
+                start_date="2026-04-10",
+                date_type="period_day",
+            )
+        )
+        response = client.patch(
+            "/deadlines/d1",
+            json={"start_date": "2026-04-12"},
+        )
+        assert response.status_code == 200
+        assert response.json()["start_date"] == "2026-04-12"
+
+    @pytest.mark.asyncio
+    async def test_update_due_date_before_existing_start(
+        self, client: TestClient, deadline_store
+    ) -> None:
+        from agent_core.models.deadline import DeadlineRecord
+
+        await deadline_store.add(
+            DeadlineRecord(
+                id="d1",
+                title="Period Task",
+                due_date="2026-04-15",
+                start_date="2026-04-10",
+                date_type="period_day",
+            )
+        )
+        # Move due_date before existing start_date
+        response = client.patch(
+            "/deadlines/d1",
+            json={"due_date": "2026-04-08"},
+        )
+        assert response.status_code == 422
+
+    # ------------------------------------------------------------------
+    # A008: ISO date format validation
+    # ------------------------------------------------------------------
+
+    @pytest.mark.asyncio
+    async def test_create_deadline_invalid_iso_due_date(
+        self, client: TestClient, deadline_store
+    ) -> None:
+        response = client.post(
+            "/deadlines",
+            json={"title": "Bad Date", "due_date": "04/15/2026"},
+        )
+        assert response.status_code == 422
+        assert "due_date" in response.json()["detail"]
+
+    @pytest.mark.asyncio
+    async def test_create_deadline_invalid_iso_start_date(
+        self, client: TestClient, deadline_store
+    ) -> None:
+        response = client.post(
+            "/deadlines",
+            json={
+                "title": "Bad Start",
+                "due_date": "2026-04-15",
+                "start_date": "not-a-date",
+                "date_type": "period_day",
+            },
+        )
+        assert response.status_code == 422
+        assert "start_date" in response.json()["detail"]
+
+    @pytest.mark.asyncio
+    async def test_create_deadline_empty_dates_ok(
+        self, client: TestClient, deadline_store
+    ) -> None:
+        response = client.post(
+            "/deadlines",
+            json={"title": "No Dates", "due_date": "", "start_date": ""},
+        )
+        assert response.status_code == 201
+
+    @pytest.mark.asyncio
+    async def test_update_invalid_iso_due_date(
+        self, client: TestClient, deadline_store
+    ) -> None:
+        from agent_core.models.deadline import DeadlineRecord
+
+        await deadline_store.add(
+            DeadlineRecord(id="d1", title="Task", due_date="2026-04-15")
+        )
+        response = client.patch(
+            "/deadlines/d1",
+            json={"due_date": "15-04-2026"},
+        )
+        assert response.status_code == 422
+        assert "due_date" in response.json()["detail"]
+
+    @pytest.mark.asyncio
+    async def test_update_invalid_iso_start_date(
+        self, client: TestClient, deadline_store
+    ) -> None:
+        from agent_core.models.deadline import DeadlineRecord
+
+        await deadline_store.add(
+            DeadlineRecord(id="d1", title="Task", due_date="2026-04-15")
+        )
+        response = client.patch(
+            "/deadlines/d1",
+            json={"start_date": "April 10"},
+        )
+        assert response.status_code == 422
+        assert "start_date" in response.json()["detail"]

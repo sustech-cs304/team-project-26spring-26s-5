@@ -15,6 +15,7 @@ import {
   syncCommit,
   deleteDeadline,
   updateDeadline,
+  createDeadline,
 } from '../agent'
 
 // Mock global fetch
@@ -416,6 +417,46 @@ describe('API client', () => {
       mockFetch.mockResolvedValue({ ok: false, status: 422 })
 
       await expect(updateDeadline('d1', { priority: 'bogus' })).rejects.toThrow('API error: 422')
+    })
+  })
+
+  // ── A008: createDeadline ───────────────────────────────────────
+
+  describe('createDeadline', () => {
+    it('sends POST and returns created deadline', async () => {
+      const created = {
+        id: 'new-1',
+        title: 'My Task',
+        course: 'CS302',
+        due_date: '2026-05-01',
+        priority: 'medium',
+        source: 'manual',
+        description: '',
+        date_type: 'moment_day',
+        start_date: '',
+        completed: false,
+      }
+      mockFetch.mockResolvedValue({
+        ok: true,
+        json: () => Promise.resolve(created),
+      })
+
+      const result = await createDeadline({ title: 'My Task', due_date: '2026-05-01' })
+
+      expect(result).toEqual(created)
+      expect(mockFetch).toHaveBeenCalledWith(
+        expect.stringContaining('/deadlines'),
+        expect.objectContaining({
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+        }),
+      )
+    })
+
+    it('throws on API error', async () => {
+      mockFetch.mockResolvedValue({ ok: false, status: 422 })
+
+      await expect(createDeadline({ title: '' })).rejects.toThrow('API error: 422')
     })
   })
 })

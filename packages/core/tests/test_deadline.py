@@ -15,6 +15,7 @@ from agent_core.tools.deadline import (
     _is_valid_iso_date,
     _sanitise_date_fields,
     add_deadline,
+    delete_deadline,
     get_announcements,
     get_exams,
     list_deadlines,
@@ -23,6 +24,7 @@ from agent_core.tools.deadline import (
     save_deadlines,
     set_deadline_store,
     show_deadline_dashboard,
+    update_deadline,
 )
 from agent_core.tools.registry import ToolRegistry
 
@@ -336,6 +338,8 @@ class TestRegisterDeadlineTools:
             "list_deadlines",
             "add_deadline",
             "show_deadline_dashboard",
+            "delete_deadline",
+            "update_deadline",
         }
         assert expected == tool_names
 
@@ -343,6 +347,11 @@ class TestRegisterDeadlineTools:
         registry = ToolRegistry()
         register_deadline_tools(registry)
         assert registry.is_sensitive("save_deadlines") is True
+
+    def test_delete_deadline_is_sensitive(self) -> None:
+        registry = ToolRegistry()
+        register_deadline_tools(registry)
+        assert registry.is_sensitive("delete_deadline") is True
 
     def test_other_tools_are_safe(self) -> None:
         registry = ToolRegistry()
@@ -354,6 +363,7 @@ class TestRegisterDeadlineTools:
             "list_deadlines",
             "add_deadline",
             "show_deadline_dashboard",
+            "update_deadline",
         ]
         for name in safe_tools:
             assert registry.is_sensitive(name) is False, f"{name} should be safe"
@@ -796,3 +806,243 @@ class TestStoreUpdateA007:
         updated = await store.update("d1", {})
         assert updated is not None
         assert updated.title == "Test"
+
+
+# ---------------------------------------------------------------------------
+# A008: Date range validation in _sanitise_date_fields
+# ---------------------------------------------------------------------------
+
+
+class TestDateRangeValidation:
+    """Tests for start_date <= due_date validation (A008)."""
+
+    def test_sanitise_rejects_start_after_due(self) -> None:
+        due, start, dt, warnings = _sanitise_date_fields(
+            "2026-04-10",
+            "2026-04-15",
+            DateType.PERIOD_DAY,
+        )
+        assert start == ""
+        assert due == "2026-04-10"
+        assert any("start_date" in w and "after" in w for w in warnings)
+
+    def test_sanitise_accepts_start_equal_due(self) -> None:
+        due, start, dt, warnings = _sanitise_date_fields(
+            "2026-04-10",
+            "2026-04-10",
+            DateType.PERIOD_DAY,
+        )
+        assert start == "2026-04-10"
+        assert due == "2026-04-10"
+        assert warnings == []
+
+    def test_sanitise_accepts_start_before_due(self) -> None:
+        due, start, dt, warnings = _sanitise_date_fields(
+            "2026-04-15",
+            "2026-04-10",
+            DateType.PERIOD_DAY,
+        )
+        assert start == "2026-04-10"
+        assert due == "2026-04-15"
+        assert warnings == []
+
+    def test_sanitise_range_check_datetime(self) -> None:
+        due, start, dt, warnings = _sanitise_date_fields(
+            "2026-04-10T09:00",
+            "2026-04-10T14:00",
+            DateType.PERIOD_HM,
+        )
+        assert start == ""
+        assert any("after" in w for w in warnings)
+
+    def test_sanitise_skips_range_check_when_start_empty(self) -> None:
+        due, start, dt, warnings = _sanitise_date_fields(
+            "2026-04-15",
+            "",
+            DateType.MOMENT_DAY,
+        )
+        assert warnings == []
+
+    def test_sanitise_skips_range_check_when_due_empty(self) -> None:
+        due, start, dt, warnings = _sanitise_date_fields(
+            "",
+            "2026-04-10",
+            DateType.PERIOD_DAY,
+        )
+        # due_date cleared means date_type downgraded
+        assert dt == DateType.NO_DATE
+
+
+# ---------------------------------------------------------------------------
+# A008: delete_deadline tool
+# ---------------------------------------------------------------------------
+
+
+class TestDeleteDeadlineTool:
+    """Tests for the delete_deadline LLM tool (A008)."""
+
+    @pytest.fixture(autouse=True)
+    async def _reset_store(self):
+        store = DeadlineStore(":memory:")
+        await store.initialize()
+        await set_deadline_store(store)
+        yield
+        await store.close()
+        await set_deadline_store(None)
+
+    @pytest.mark.asyncio
+    async def test_delete_existing(self) -> None:
+        await add_deadline(title="To Delete", due_date="2026-04-20")
+        all_items = json.loads(await list_deadlines())
+        assert len(all_items) == 1
+        dl_id = all_items[0]["id"]
+
+        result = json.loads(await delete_deadline(dl_id))
+        assert result["status"] == "deleted"
+        assert result["id"] == dl_id
+
+        remaining = json.loads(await list_deadlines())
+        assert len(remaining) == 0
+
+    @pytest.mark.asyncio
+    async def test_delete_nonexistent(self) -> None:
+        result = json.loads(await delete_deadline("no-such-id"))
+        assert "error" in result
+
+
+# ---------------------------------------------------------------------------
+# A008: update_deadline tool
+# ---------------------------------------------------------------------------
+
+
+class TestUpdateDeadlineTool:
+    """Tests for the update_deadline LLM tool (A008)."""
+
+    @pytest.fixture(autouse=True)
+    async def _reset_store(self):
+        store = DeadlineStore(":memory:")
+        await store.initialize()
+        await set_deadline_store(store)
+        yield
+        await store.close()
+        await set_deadline_store(None)
+
+    @pytest.mark.asyncio
+    async def test_update_title(self) -> None:
+        created = json.loads(await add_deadline(title="Old", due_date="2026-04-15"))
+        result = json.loads(await update_deadline(created["id"], title="New"))
+        assert result["title"] == "New"
+        assert result["due_date"] == "2026-04-15"
+
+    @pytest.mark.asyncio
+    async def test_update_nonexistent(self) -> None:
+        result = json.loads(await update_deadline("no-such-id", title="X"))
+        assert "error" in result
+
+    @pytest.mark.asyncio
+    async def test_update_invalid_priority(self) -> None:
+        created = json.loads(await add_deadline(title="Test", due_date="2026-04-15"))
+        result = json.loads(await update_deadline(created["id"], priority="urgent"))
+        assert "error" in result
+
+    @pytest.mark.asyncio
+    async def test_update_date_with_range_violation(self) -> None:
+        created = json.loads(
+            await add_deadline(
+                title="Test",
+                due_date="2026-04-15",
+                start_date="2026-04-10",
+                date_type="period_day",
+            )
+        )
+        # Try to set start_date after due_date
+        result = json.loads(
+            await update_deadline(created["id"], start_date="2026-04-20")
+        )
+        # Sanitiser clears the invalid start_date and returns warnings
+        assert result.get("start_date") != "2026-04-20"
+        assert "warnings" in result
+        assert any("start_date" in w for w in result["warnings"])
+
+    @pytest.mark.asyncio
+    async def test_update_no_fields_returns_info(self) -> None:
+        created = json.loads(await add_deadline(title="Test", due_date="2026-04-15"))
+        result = json.loads(await update_deadline(created["id"]))
+        assert result.get("info") == "No fields to update."
+
+    @pytest.mark.asyncio
+    async def test_update_valid_range_no_warnings(self) -> None:
+        created = json.loads(
+            await add_deadline(
+                title="Test",
+                due_date="2026-04-15",
+                start_date="2026-04-10",
+                date_type="period_day",
+            )
+        )
+        result = json.loads(
+            await update_deadline(created["id"], start_date="2026-04-12")
+        )
+        assert result["start_date"] == "2026-04-12"
+        assert "warnings" not in result
+
+
+# ---------------------------------------------------------------------------
+# A008: add_deadline tool date range validation
+# ---------------------------------------------------------------------------
+
+
+class TestAddDeadlineDateRange:
+    """Tests for add_deadline with date range validation (A008)."""
+
+    @pytest.fixture(autouse=True)
+    async def _reset_store(self):
+        store = DeadlineStore(":memory:")
+        await store.initialize()
+        await set_deadline_store(store)
+        yield
+        await store.close()
+        await set_deadline_store(None)
+
+    @pytest.mark.asyncio
+    async def test_add_deadline_start_after_due_cleared(self) -> None:
+        result = json.loads(
+            await add_deadline(
+                title="Bad Range",
+                due_date="2026-04-10",
+                start_date="2026-04-15",
+                date_type="period_day",
+            )
+        )
+        assert result["start_date"] == ""
+        assert "warnings" in result
+
+    @pytest.mark.asyncio
+    async def test_add_deadline_valid_range_no_warning(self) -> None:
+        result = json.loads(
+            await add_deadline(
+                title="Good Range",
+                due_date="2026-04-15",
+                start_date="2026-04-10",
+                date_type="period_day",
+            )
+        )
+        assert result["start_date"] == "2026-04-10"
+        assert result["due_date"] == "2026-04-15"
+        assert "warnings" not in result
+
+
+# ---------------------------------------------------------------------------
+# A008: Tool registration includes new tools
+# ---------------------------------------------------------------------------
+
+
+class TestToolRegistrationA008:
+    """Tests for tool registration with new tools (A008)."""
+
+    def test_register_includes_delete_and_update(self) -> None:
+        registry = ToolRegistry()
+        register_deadline_tools(registry)
+        names = {t.name for t in registry.list_tools()}
+        assert "delete_deadline" in names
+        assert "update_deadline" in names

@@ -365,6 +365,32 @@ export async function deleteDeadline(id: string): Promise<{ status: string; id: 
   return response.json()
 }
 
+/** Fields for creating a new deadline (title is required). */
+export interface CreateDeadlineFields {
+  title: string
+  course?: string
+  due_date?: string
+  priority?: string
+  description?: string
+  date_type?: DateTypeValue
+  start_date?: string
+}
+
+/**
+ * Create a new deadline via POST.
+ */
+export async function createDeadline(fields: CreateDeadlineFields): Promise<DeadlineInfo> {
+  const response = await fetch(`${API_BASE}/deadlines`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(fields),
+  })
+  if (!response.ok) {
+    throw new Error(`API error: ${response.status}`)
+  }
+  return response.json()
+}
+
 /** Fields that can be updated on a deadline (all optional). */
 export interface UpdateDeadlineFields {
   title?: string

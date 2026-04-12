@@ -74,6 +74,8 @@ describe('useChatStore', () => {
     expect(DEADLINE_MUTATING_TOOLS.has('add_deadline')).toBe(true)
     expect(DEADLINE_MUTATING_TOOLS.has('save_deadlines')).toBe(true)
     expect(DEADLINE_MUTATING_TOOLS.has('show_deadline_dashboard')).toBe(true)
+    expect(DEADLINE_MUTATING_TOOLS.has('delete_deadline')).toBe(true)
+    expect(DEADLINE_MUTATING_TOOLS.has('update_deadline')).toBe(true)
     expect(DEADLINE_MUTATING_TOOLS.has('list_deadlines')).toBe(false)
   })
 

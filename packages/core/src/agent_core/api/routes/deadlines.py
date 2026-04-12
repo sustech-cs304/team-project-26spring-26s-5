@@ -1,20 +1,30 @@
 """Deadline REST routes — direct CRUD access to stored deadlines.
 
 Provides endpoints for the frontend dashboard to list, delete, toggle
-completion, and preview/commit sync operations on deadlines.
+completion, create, update, and preview/commit sync operations on deadlines.
 """
+
+import re
+import uuid
 
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
 from agent_core.logging_utils import get_logger
-from agent_core.models.deadline import DeadlinePriority, DeadlineRecord
+from agent_core.models.deadline import (
+    DateType,
+    DeadlinePriority,
+    DeadlineRecord,
+    DeadlineSource,
+)
 
 logger = get_logger("api.deadlines")
 
 router = APIRouter(prefix="/deadlines", tags=["deadlines"])
 
 _VALID_PRIORITIES = {p.value for p in DeadlinePriority}
+_VALID_DATE_TYPES = {dt.value for dt in DateType}
+_ISO_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}(?::\d{2})?)?$")
 
 
 # ------------------------------------------------------------------
@@ -64,6 +74,21 @@ class UpdateDeadlineRequest(BaseModel):
     completed: bool | None = None
 
 
+class CreateDeadlineRequest(BaseModel):
+    """Request body for creating a new deadline.
+
+    ``title`` is required; all other fields have sensible defaults.
+    """
+
+    title: str
+    course: str = ""
+    due_date: str = ""
+    priority: str = "medium"
+    description: str = ""
+    date_type: str = "moment_day"
+    start_date: str = ""
+
+
 class DuplicateEntry(BaseModel):
     """A candidate that duplicates an existing deadline."""
 
@@ -108,6 +133,33 @@ async def _get_deadline_store():
     return await _get_store()
 
 
+def _validate_date_range(start_date: str, due_date: str) -> None:
+    """Raise 422 if *start_date* is after *due_date*.
+
+    Both values must be non-empty for the check to fire.
+    """
+    if start_date and due_date and start_date > due_date:
+        raise HTTPException(
+            status_code=422,
+            detail=(
+                f"start_date '{start_date}' must be on or before due_date '{due_date}'."
+            ),
+        )
+
+
+def _validate_iso_date(value: str, field_name: str) -> None:
+    """Raise 422 if non-empty *value* is not a valid ISO-8601 date."""
+    if value and not _ISO_DATE_RE.match(value):
+        raise HTTPException(
+            status_code=422,
+            detail=(
+                f"Invalid {field_name} '{value}'. "
+                "Must be ISO-8601 (YYYY-MM-DD or "
+                "YYYY-MM-DDTHH:MM:SS)."
+            ),
+        )
+
+
 # ------------------------------------------------------------------
 # Endpoints
 # ------------------------------------------------------------------
@@ -143,6 +195,53 @@ async def list_deadlines(
     store = await _get_deadline_store()
     records = await store.list_all(course=course, priority=normalized_priority)
     return DeadlineListResponse(deadlines=records)
+
+
+@router.post("", response_model=DeadlineRecord, status_code=201)
+async def create_deadline(body: CreateDeadlineRequest) -> DeadlineRecord:
+    """Create a new deadline.
+
+    Validates priority, date_type, and ensures start_date <= due_date.
+
+    Raises:
+        HTTPException: 422 if priority, date_type, or date range is invalid.
+    """
+    normalized_priority = body.priority.strip().lower()
+    if normalized_priority not in _VALID_PRIORITIES:
+        raise HTTPException(
+            status_code=422,
+            detail=(
+                f"Invalid priority '{body.priority}'. "
+                "Must be one of: high, medium, low."
+            ),
+        )
+    normalized_dt = body.date_type.strip().lower()
+    if normalized_dt not in _VALID_DATE_TYPES:
+        valid_str = ", ".join(sorted(_VALID_DATE_TYPES))
+        raise HTTPException(
+            status_code=422,
+            detail=(
+                f"Invalid date_type '{body.date_type}'. Must be one of: {valid_str}."
+            ),
+        )
+    _validate_iso_date(body.due_date, "due_date")
+    _validate_iso_date(body.start_date, "start_date")
+    _validate_date_range(body.start_date, body.due_date)
+
+    record = DeadlineRecord(
+        id=str(uuid.uuid4()),
+        title=body.title,
+        course=body.course,
+        due_date=body.due_date,
+        priority=DeadlinePriority(normalized_priority),
+        source=DeadlineSource.MANUAL,
+        description=body.description,
+        date_type=DateType(normalized_dt),
+        start_date=body.start_date,
+    )
+    store = await _get_deadline_store()
+    saved = await store.add(record)
+    return saved
 
 
 @router.delete("/{deadline_id}", response_model=DeadlineDeleteResponse)
@@ -194,6 +293,7 @@ async def update_deadline(
     if body.course is not None:
         fields["course"] = body.course
     if body.due_date is not None:
+        _validate_iso_date(body.due_date, "due_date")
         fields["due_date"] = body.due_date
     if body.priority is not None:
         normalized = body.priority.strip().lower()
@@ -209,12 +309,9 @@ async def update_deadline(
     if body.description is not None:
         fields["description"] = body.description
     if body.date_type is not None:
-        from agent_core.models.deadline import DateType
-
-        valid_date_types = {dt.value for dt in DateType}
         normalized_dt = body.date_type.strip().lower()
-        if normalized_dt not in valid_date_types:
-            valid_str = ", ".join(sorted(valid_date_types))
+        if normalized_dt not in _VALID_DATE_TYPES:
+            valid_str = ", ".join(sorted(_VALID_DATE_TYPES))
             raise HTTPException(
                 status_code=422,
                 detail=(
@@ -224,11 +321,25 @@ async def update_deadline(
             )
         fields["date_type"] = normalized_dt
     if body.start_date is not None:
+        _validate_iso_date(body.start_date, "start_date")
         fields["start_date"] = body.start_date
     if body.completed is not None:
         fields["completed"] = int(body.completed)
 
+    # Date range validation: resolve effective start/due from update + existing
     store = await _get_deadline_store()
+    if body.start_date is not None or body.due_date is not None:
+        existing = await store.get(deadline_id)
+        if existing is None:
+            raise HTTPException(status_code=404, detail="Deadline not found")
+        effective_start = (
+            body.start_date if body.start_date is not None else existing.start_date
+        )
+        effective_due = (
+            body.due_date if body.due_date is not None else existing.due_date
+        )
+        _validate_date_range(effective_start, effective_due)
+
     updated = await store.update(deadline_id, fields)
     if updated is None:
         raise HTTPException(status_code=404, detail="Deadline not found")

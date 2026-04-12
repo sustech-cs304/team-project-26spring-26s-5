@@ -26,6 +26,7 @@ const loading = ref(false)
 const errorMsg = ref('')
 const showSyncPanel = ref(false)
 const detailTask = ref<DeadlineInfo | null>(null)
+const showCreateModal = ref(false)
 
 const filteredDeadlines = computed(() => {
   if (!hideCompleted.value) return deadlines.value
@@ -70,6 +71,12 @@ function openDetail(task: DeadlineInfo) {
 
 function handleDetailSaved() {
   detailTask.value = null
+  showCreateModal.value = false
+  loadDeadlines()
+}
+
+function handleCreateSaved() {
+  showCreateModal.value = false
   loadDeadlines()
 }
 
@@ -99,6 +106,15 @@ watch(() => chatStore.deadlineVersion, loadDeadlines)
           {{ tab.label }}
         </button>
       </div>
+
+      <!-- New Task button -->
+      <button
+        class="rounded-md px-2 py-1.5 text-xs font-medium text-blue-600 hover:bg-blue-50"
+        title="Create new task"
+        @click="showCreateModal = true"
+      >
+        + New
+      </button>
 
       <div class="flex-1" />
 
@@ -160,13 +176,21 @@ watch(() => chatStore.deadlineVersion, loadDeadlines)
       />
     </div>
 
-    <!-- Task detail modal -->
+    <!-- Task detail modal (edit mode) -->
     <TaskDetailModal
       v-if="detailTask"
       :task="detailTask"
       @close="detailTask = null"
       @saved="handleDetailSaved"
       @toggle-complete="handleToggleComplete"
+    />
+
+    <!-- Task create modal (create mode) -->
+    <TaskDetailModal
+      v-if="showCreateModal"
+      :task="null"
+      @close="showCreateModal = false"
+      @saved="handleCreateSaved"
     />
 
     <!-- Sync panel modal -->
