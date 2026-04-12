@@ -375,7 +375,7 @@ export const useChatStore = defineStore('chat', () => {
           msg.traceSteps?.push({
             type: TRACE_STEP_TYPES.THINKING,
             content:
-              'Blackboard 登录需要输入凭据：系统会尝试弹出浏览器窗口，请在弹窗中填写学号与 CAS 密码。',
+              'Blackboard login requires credentials: The system will try to open a browser window, please enter your student ID and CAS password in the popup.',
           })
         }
         break

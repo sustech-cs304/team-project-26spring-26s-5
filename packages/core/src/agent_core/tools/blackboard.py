@@ -159,7 +159,7 @@ def _prompt_credentials_via_browser(attempt_index: int) -> tuple[str, str] | Non
 <body>
   <div class=\"card\">
     <h1>{html.escape(title)}</h1>
-    <p>请输入学号和 CAS 密码。提交后可关闭此窗口。</p>
+    <p>Please enter your student ID and CAS password. You can close this window after submission.</p>
     <form method=\"post\" action=\"/submit\">
       <label>Student ID<input name=\"username\" autocomplete=\"username\" required /></label>
       <label>CAS Password<input type=\"password\" name=\"password\" autocomplete=\"current-password\" required /></label>
