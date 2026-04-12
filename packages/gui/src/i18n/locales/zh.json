@@ -1,124 +1,124 @@
 {
   "common": {
-    "save": "\u4fdd\u5b58",
-    "saving": "\u4fdd\u5b58\u4e2d...",
-    "reset": "\u91cd\u7f6e",
-    "resetting": "\u91cd\u7f6e\u4e2d...",
-    "close": "\u5173\u95ed",
-    "approve": "\u6279\u51c6",
-    "reject": "\u62d2\u7edd",
-    "loading": "\u52a0\u8f7d\u4e2d...",
-    "retry": "\u91cd\u8bd5"
+    "save": "保存",
+    "saving": "保存中...",
+    "reset": "重置",
+    "resetting": "重置中...",
+    "close": "关闭",
+    "approve": "批准",
+    "reject": "拒绝",
+    "loading": "加载中...",
+    "retry": "重试"
   },
   "settings": {
-    "title": "\u8bbe\u7f6e",
-    "closeTitle": "\u5173\u95ed\u8bbe\u7f6e",
-    "settingsSaved": "\u8bbe\u7f6e\u5df2\u4fdd\u5b58",
-    "settingsReset": "\u8bbe\u7f6e\u5df2\u91cd\u7f6e",
+    "title": "设置",
+    "closeTitle": "关闭设置",
+    "settingsSaved": "设置已保存",
+    "settingsReset": "设置已重置",
     "sections": {
-      "casService": "\u6821\u5185\u7cfb\u7edf\u670d\u52a1",
-      "emailService": "\u90ae\u4ef6\u670d\u52a1",
-      "extensionService": "\u6269\u5c55\u670d\u52a1",
-      "language": "\u8bed\u8a00"
+      "casService": "校内系统服务",
+      "emailService": "邮件服务",
+      "extensionService": "扩展服务",
+      "language": "语言"
     },
     "language": {
-      "title": "\u8bed\u8a00",
-      "description": "\u9009\u62e9\u754c\u9762\u663e\u793a\u8bed\u8a00\u3002",
+      "title": "语言",
+      "description": "选择界面显示语言。",
       "english": "English",
-      "chinese": "\u4e2d\u6587\uff08\u7b80\u4f53\uff09"
+      "chinese": "中文（简体）"
     },
     "cas": {
-      "title": "\u6821\u5185\u7cfb\u7edf\u670d\u52a1",
-      "description": "\u914d\u7f6e\u5357\u79d1\u5927 CAS \u7edf\u4e00\u8eab\u4efd\u8ba4\u8bc1\u8d26\u6237\uff0c\u7528\u4e8e\u8bbf\u95ee\u6821\u5185\u7cfb\u7edf\u670d\u52a1\u3002",
-      "accountLabel": "CAS \u8d26\u6237",
-      "accountPlaceholder": "\u8bf7\u8f93\u5165\u5357\u79d1\u5927 CAS \u8d26\u6237\uff08\u5b66\u53f7\uff09",
-      "passwordLabel": "CAS \u5bc6\u7801",
-      "passwordPlaceholderSet": "\u25cf\u25cf\u25cf\u25cf\u25cf\u25cf\u25cf\u25cf \uff08\u5df2\u8bbe\u7f6e\uff0c\u70b9\u51fb\u4fee\u6539\uff09",
-      "passwordPlaceholderEmpty": "\u8bf7\u8f93\u5165\u5bc6\u7801",
-      "passwordConfigured": "\u5bc6\u7801\u5df2\u914d\u7f6e\uff08\u70b9\u51fb\u8f93\u5165\u6846\u4ee5\u4fee\u6539\uff09",
-      "showPassword": "\u663e\u793a\u5bc6\u7801",
-      "hidePassword": "\u9690\u85cf\u5bc6\u7801",
-      "securityNote": "\u5b89\u5168\u63d0\u793a\uff1a",
-      "securityDescription": "\u5bc6\u7801\u5c06\u4f7f\u7528 AES \u52a0\u5bc6\u540e\u5b58\u50a8\u4e8e\u672c\u5730\u6570\u636e\u5e93\uff0c\u4e0d\u4f1a\u4ee5\u660e\u6587\u5f62\u5f0f\u4fdd\u5b58\u3002",
-      "resetConfirmTitle": "\u91cd\u7f6e CAS \u51ed\u636e",
-      "resetConfirmMessage": "\u8fd9\u5c06\u6e05\u9664\u60a8\u7684 CAS \u8d26\u6237\u548c\u5bc6\u7801\u3002\u786e\u5b9a\u5417\uff1f"
+      "title": "校内系统服务",
+      "description": "配置南科大 CAS 统一身份认证账户，用于访问校内系统服务。",
+      "accountLabel": "CAS 账户",
+      "accountPlaceholder": "请输入南科大 CAS 账户（学号）",
+      "passwordLabel": "CAS 密码",
+      "passwordPlaceholderSet": "●●●●●●●● （已设置，点击修改）",
+      "passwordPlaceholderEmpty": "请输入密码",
+      "passwordConfigured": "密码已配置（点击输入框以修改）",
+      "showPassword": "显示密码",
+      "hidePassword": "隐藏密码",
+      "securityNote": "安全提示：",
+      "securityDescription": "密码将使用 AES 加密后存储于本地数据库，不会以明文形式保存。",
+      "resetConfirmTitle": "重置 CAS 凭据",
+      "resetConfirmMessage": "这将清除您的 CAS 账户和密码。确定吗？"
     },
     "email": {
-      "title": "\u90ae\u4ef6\u670d\u52a1",
-      "description": "\u914d\u7f6e\u5357\u79d1\u5927\u4f01\u4e1a\u90ae\u7bb1\u8d26\u6237\uff0c\u7528\u4e8e\u90ae\u4ef6\u76f8\u5173\u529f\u80fd\u3002",
-      "accountLabel": "\u4f01\u4e1a\u90ae\u7bb1\u8d26\u6237",
-      "accountPlaceholder": "\u4f8b\uff1a12345678{'@'}mail.sustech.edu.cn",
-      "passwordLabel": "\u90ae\u7bb1\u5bc6\u7801",
-      "passwordPlaceholderSet": "\u25cf\u25cf\u25cf\u25cf\u25cf\u25cf\u25cf\u25cf \uff08\u5df2\u8bbe\u7f6e\uff0c\u70b9\u51fb\u4fee\u6539\uff09",
-      "passwordPlaceholderEmpty": "\u8bf7\u8f93\u5165\u90ae\u7bb1\u5bc6\u7801",
-      "passwordConfigured": "\u5bc6\u7801\u5df2\u914d\u7f6e\uff08\u70b9\u51fb\u8f93\u5165\u6846\u4ee5\u4fee\u6539\uff09",
-      "showPassword": "\u663e\u793a\u5bc6\u7801",
-      "hidePassword": "\u9690\u85cf\u5bc6\u7801",
-      "securityNote": "\u5b89\u5168\u63d0\u793a\uff1a",
-      "securityDescription": "\u5bc6\u7801\u5c06\u4f7f\u7528 AES \u52a0\u5bc6\u540e\u5b58\u50a8\u4e8e\u672c\u5730\u6570\u636e\u5e93\uff0c\u4e0d\u4f1a\u4ee5\u660e\u6587\u5f62\u5f0f\u4fdd\u5b58\u3002",
-      "resetConfirmTitle": "\u91cd\u7f6e\u90ae\u7bb1\u51ed\u636e",
-      "resetConfirmMessage": "\u8fd9\u5c06\u6e05\u9664\u60a8\u7684\u90ae\u7bb1\u8d26\u6237\u548c\u5bc6\u7801\u3002\u786e\u5b9a\u5417\uff1f"
+      "title": "邮件服务",
+      "description": "配置南科大企业邮箱账户，用于邮件相关功能。",
+      "accountLabel": "企业邮箱账户",
+      "accountPlaceholder": "例：12345678{'@'}mail.sustech.edu.cn",
+      "passwordLabel": "邮箱密码",
+      "passwordPlaceholderSet": "●●●●●●●● （已设置，点击修改）",
+      "passwordPlaceholderEmpty": "请输入邮箱密码",
+      "passwordConfigured": "密码已配置（点击输入框以修改）",
+      "showPassword": "显示密码",
+      "hidePassword": "隐藏密码",
+      "securityNote": "安全提示：",
+      "securityDescription": "密码将使用 AES 加密后存储于本地数据库，不会以明文形式保存。",
+      "resetConfirmTitle": "重置邮箱凭据",
+      "resetConfirmMessage": "这将清除您的邮箱账户和密码。确定吗？"
     },
     "extension": {
-      "title": "\u6269\u5c55\u670d\u52a1",
-      "description": "\u7b2c\u4e09\u65b9\u670d\u52a1\u96c6\u6210\u914d\u7f6e\u3002",
-      "comingSoon": "\u656c\u8bf7\u671f\u5f85",
-      "comingSoonDescription": "\u66f4\u591a\u6269\u5c55\u670d\u52a1\u96c6\u6210\u6b63\u5728\u5f00\u53d1\u4e2d\uff0c\u656c\u8bf7\u671f\u5f85\u3002"
+      "title": "扩展服务",
+      "description": "第三方服务集成配置。",
+      "comingSoon": "敬请期待",
+      "comingSoonDescription": "更多扩展服务集成正在开发中，敬请期待。"
     }
   },
   "sidebar": {
-    "newChat": "\u65b0\u5bf9\u8bdd",
-    "noConversations": "\u6682\u65e0\u5bf9\u8bdd",
-    "deleteChat": "\u5220\u9664\u5bf9\u8bdd",
-    "userProfile": "\u7528\u6237\u4fe1\u606f",
-    "settings": "\u8bbe\u7f6e",
+    "newChat": "新对话",
+    "noConversations": "暂无对话",
+    "deleteChat": "删除对话",
+    "userProfile": "用户信息",
+    "settings": "设置",
     "dateGroups": {
-      "today": "\u4eca\u5929",
-      "yesterday": "\u6628\u5929",
-      "previous7Days": "\u8fd1\u4e03\u5929",
-      "older": "\u66f4\u65e9"
+      "today": "今天",
+      "yesterday": "昨天",
+      "previous7Days": "近七天",
+      "older": "更早"
     }
   },
   "chat": {
-    "defaultTitle": "\u5b66\u751f\u7ba1\u7406\u52a9\u624b",
-    "toggleSidebar": "\u5207\u6362\u4f1a\u8bdd\u4fa7\u8fb9\u680f",
-    "toggleWorkspace": "\u5207\u6362\u5de5\u4f5c\u533a\u9762\u677f",
-    "inputPlaceholder": "\u7ed9 Agent \u53d1\u6d88\u606f...\uff08\u8f93\u5165 '{at}' \u8c03\u7528\u6280\u80fd\uff09",
-    "attachFile": "\u9644\u52a0\u6587\u4ef6",
-    "skills": "\u6280\u80fd",
-    "toolApprovalRequired": "\u5de5\u5177\u5ba1\u6279\u8bf7\u6c42",
+    "defaultTitle": "学生管理助手",
+    "toggleSidebar": "切换会话侧边栏",
+    "toggleWorkspace": "切换工作区面板",
+    "inputPlaceholder": "给 Agent 发消息...（输入 '{at}' 调用技能）",
+    "attachFile": "附加文件",
+    "skills": "技能",
+    "toolApprovalRequired": "工具审批请求",
     "trace": {
-      "running": "ReAct \u601d\u7ef4\u8fc7\u7a0b\uff08\u8fd0\u884c\u4e2d...)",
-      "completed": "ReAct \u601d\u7ef4\u8fc7\u7a0b\uff08{count} \u6b65\uff09",
-      "call": "\u8c03\u7528",
-      "result": "\u7ed3\u679c",
-      "loopStarted": "\u5faa\u73af\u5f00\u59cb",
-      "loopFinished": "\u5faa\u73af\u7ed3\u675f",
-      "awaitingApproval": "\u7b49\u5f85\u5ba1\u6279 {name}",
-      "widgetTriggered": "\u7ec4\u4ef6\u89e6\u53d1\uff1a{type}"
+      "running": "ReAct 思维过程（运行中...)",
+      "completed": "ReAct 思维过程（{count} 步）",
+      "call": "调用",
+      "result": "结果",
+      "loopStarted": "循环开始",
+      "loopFinished": "循环结束",
+      "awaitingApproval": "等待审批 {name}",
+      "widgetTriggered": "组件触发：{type}"
     }
   },
   "workspace": {
-    "title": "\u5de5\u4f5c\u533a",
-    "refresh": "\u5237\u65b0"
+    "title": "工作区",
+    "refresh": "刷新"
   },
   "widgets": {
-    "calendar": "\u65e5\u5386",
-    "calendarUpcoming": "\u5373\u5c06\u5230\u671f",
-    "calendarLoading": "\u52a0\u8f7d\u622a\u6b62\u65e5\u671f\u4e2d...",
-    "calendarEmpty": "\u6682\u65e0\u5373\u5c06\u5230\u671f\u7684\u622a\u6b62\u65e5\u671f",
-    "document": "\u6587\u6863",
-    "courses": "\u8bfe\u7a0b",
-    "sources": "\u6765\u6e90",
-    "webPreview": "\u7f51\u9875\u9884\u89c8",
-    "newsDigest": "\u65b0\u95fb\u6458\u8981",
-    "inbox": "\u6536\u4ef6\u7bb1",
-    "empty": "\u5de5\u4f5c\u533a"
+    "calendar": "日历",
+    "calendarUpcoming": "即将到期",
+    "calendarLoading": "加载截止日期中...",
+    "calendarEmpty": "暂无即将到期的截止日期",
+    "document": "文档",
+    "courses": "课程",
+    "sources": "来源",
+    "webPreview": "网页预览",
+    "newsDigest": "新闻摘要",
+    "inbox": "收件箱",
+    "empty": "工作区"
   },
   "errors": {
-    "loadSettings": "\u52a0\u8f7d\u8bbe\u7f6e\u5931\u8d25",
-    "saveSettings": "\u4fdd\u5b58\u8bbe\u7f6e\u5931\u8d25",
-    "resetSettings": "\u91cd\u7f6e\u8bbe\u7f6e\u5931\u8d25",
-    "loadDeadlines": "\u52a0\u8f7d\u622a\u6b62\u65e5\u671f\u5931\u8d25"
+    "loadSettings": "加载设置失败",
+    "saveSettings": "保存设置失败",
+    "resetSettings": "重置设置失败",
+    "loadDeadlines": "加载截止日期失败"
   }
 }
