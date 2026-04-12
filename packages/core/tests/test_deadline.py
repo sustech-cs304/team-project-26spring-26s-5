@@ -4,7 +4,12 @@ import json
 
 import pytest
 
-from agent_core.models.deadline import DeadlinePriority, DeadlineRecord, DeadlineSource
+from agent_core.models.deadline import (
+    DateType,
+    DeadlinePriority,
+    DeadlineRecord,
+    DeadlineSource,
+)
 from agent_core.persistence.deadline_store import DeadlineStore
 from agent_core.tools.deadline import (
     add_deadline,
@@ -350,3 +355,236 @@ class TestRegisterDeadlineTools:
         ]
         for name in safe_tools:
             assert registry.is_sensitive(name) is False, f"{name} should be safe"
+
+
+# ---------------------------------------------------------------------------
+# A006: DateType enum and new model fields
+# ---------------------------------------------------------------------------
+
+
+class TestDateType:
+    """Tests for the DateType enum values."""
+
+    def test_date_type_enum_values(self) -> None:
+        assert DateType.NO_DATE == "no_date"
+        assert DateType.MOMENT_DAY == "moment_day"
+        assert DateType.MOMENT_HM == "moment_hm"
+        assert DateType.PERIOD_DAY == "period_day"
+        assert DateType.PERIOD_HM == "period_hm"
+
+    def test_record_new_fields_defaults(self) -> None:
+        record = DeadlineRecord(id="x", title="Test")
+        assert record.date_type == DateType.MOMENT_DAY
+        assert record.start_date == ""
+        assert record.completed is False
+
+    def test_record_new_fields_serialization(self) -> None:
+        record = DeadlineRecord(
+            id="t1",
+            title="Sprint",
+            date_type=DateType.PERIOD_DAY,
+            start_date="2026-04-01",
+            due_date="2026-04-15",
+            completed=True,
+        )
+        data = record.model_dump()
+        assert data["date_type"] == "period_day"
+        assert data["start_date"] == "2026-04-01"
+        assert data["completed"] is True
+
+
+# ---------------------------------------------------------------------------
+# A006: Store new methods — toggle_completed, find_duplicate, is_connected
+# ---------------------------------------------------------------------------
+
+
+class TestDeadlineStoreA006:
+    """Tests for new store methods added in A006."""
+
+    @pytest.fixture
+    async def store(self):
+        s = DeadlineStore(":memory:")
+        await s.initialize()
+        yield s
+        await s.close()
+
+    @pytest.mark.asyncio
+    async def test_is_connected_after_init(self, store: DeadlineStore) -> None:
+        assert store.is_connected is True
+
+    @pytest.mark.asyncio
+    async def test_is_connected_after_close(self) -> None:
+        s = DeadlineStore(":memory:")
+        await s.initialize()
+        assert s.is_connected is True
+        await s.close()
+        assert s.is_connected is False
+
+    @pytest.mark.asyncio
+    async def test_add_with_new_fields(self, store: DeadlineStore) -> None:
+        record = DeadlineRecord(
+            id="p1",
+            title="Sprint 1",
+            date_type=DateType.PERIOD_DAY,
+            start_date="2026-04-01",
+            due_date="2026-04-15",
+            completed=False,
+        )
+        saved = await store.add(record)
+        assert saved.date_type == DateType.PERIOD_DAY
+        assert saved.start_date == "2026-04-01"
+
+        items = await store.list_all()
+        assert len(items) == 1
+        assert items[0].date_type == DateType.PERIOD_DAY
+        assert items[0].start_date == "2026-04-01"
+        assert items[0].completed is False
+
+    @pytest.mark.asyncio
+    async def test_toggle_completed(self, store: DeadlineStore) -> None:
+        await store.add(DeadlineRecord(id="d1", title="Test", due_date="2026-04-10"))
+        updated = await store.toggle_completed("d1", True)
+        assert updated is not None
+        assert updated.completed is True
+
+        # Verify persistence
+        item = await store.get("d1")
+        assert item is not None
+        assert item.completed is True
+
+    @pytest.mark.asyncio
+    async def test_toggle_completed_nonexistent(self, store: DeadlineStore) -> None:
+        result = await store.toggle_completed("nonexistent", True)
+        assert result is None
+
+    @pytest.mark.asyncio
+    async def test_toggle_completed_back_to_false(self, store: DeadlineStore) -> None:
+        await store.add(DeadlineRecord(id="d1", title="Test", due_date="2026-04-10"))
+        await store.toggle_completed("d1", True)
+        updated = await store.toggle_completed("d1", False)
+        assert updated is not None
+        assert updated.completed is False
+
+    @pytest.mark.asyncio
+    async def test_find_duplicate_match(self, store: DeadlineStore) -> None:
+        await store.add(DeadlineRecord(id="d1", title="HW1", due_date="2026-04-15"))
+        dup = await store.find_duplicate("HW1", "2026-04-15")
+        assert dup is not None
+        assert dup.id == "d1"
+
+    @pytest.mark.asyncio
+    async def test_find_duplicate_case_insensitive(self, store: DeadlineStore) -> None:
+        await store.add(
+            DeadlineRecord(id="d1", title="Homework One", due_date="2026-04-15")
+        )
+        dup = await store.find_duplicate("homework one", "2026-04-15")
+        assert dup is not None
+        assert dup.id == "d1"
+
+    @pytest.mark.asyncio
+    async def test_find_duplicate_no_match(self, store: DeadlineStore) -> None:
+        await store.add(DeadlineRecord(id="d1", title="HW1", due_date="2026-04-15"))
+        dup = await store.find_duplicate("HW2", "2026-04-15")
+        assert dup is None
+
+    @pytest.mark.asyncio
+    async def test_find_duplicate_different_date(self, store: DeadlineStore) -> None:
+        await store.add(DeadlineRecord(id="d1", title="HW1", due_date="2026-04-15"))
+        dup = await store.find_duplicate("HW1", "2026-04-16")
+        assert dup is None
+
+    @pytest.mark.asyncio
+    async def test_schema_migration_idempotent(self) -> None:
+        """Calling initialize twice should not fail (migration is idempotent)."""
+        s = DeadlineStore(":memory:")
+        await s.initialize()
+        await s.initialize()  # Second call must not raise
+        await s.add(DeadlineRecord(id="d1", title="Test", date_type=DateType.NO_DATE))
+        items = await s.list_all()
+        assert len(items) == 1
+        assert items[0].date_type == DateType.NO_DATE
+        await s.close()
+
+
+# ---------------------------------------------------------------------------
+# A006: Tool functions with new fields
+# ---------------------------------------------------------------------------
+
+
+class TestToolsA006:
+    """Tests for tool functions with new A006 fields."""
+
+    @pytest.fixture(autouse=True)
+    async def _reset_store(self):
+        store = DeadlineStore(":memory:")
+        await store.initialize()
+        await set_deadline_store(store)
+        yield
+        await store.close()
+        await set_deadline_store(None)
+
+    @pytest.mark.asyncio
+    async def test_save_deadlines_with_date_type(self) -> None:
+        items = json.dumps(
+            [
+                {
+                    "title": "Sprint 1",
+                    "due_date": "2026-04-15",
+                    "date_type": "period_day",
+                    "start_date": "2026-04-01",
+                }
+            ]
+        )
+        result = json.loads(await save_deadlines(items))
+        assert result["count"] == 1
+        assert result["deadlines"][0]["date_type"] == "period_day"
+        assert result["deadlines"][0]["start_date"] == "2026-04-01"
+
+    @pytest.mark.asyncio
+    async def test_save_deadlines_invalid_date_type_defaults(self) -> None:
+        items = json.dumps(
+            [
+                {
+                    "title": "Test",
+                    "due_date": "2026-04-15",
+                    "date_type": "invalid_type",
+                }
+            ]
+        )
+        result = json.loads(await save_deadlines(items))
+        assert result["count"] == 1
+        assert result["deadlines"][0]["date_type"] == "moment_day"
+
+    @pytest.mark.asyncio
+    async def test_add_deadline_with_date_type(self) -> None:
+        result = json.loads(
+            await add_deadline(
+                title="No-date task",
+                date_type="no_date",
+            )
+        )
+        assert result["date_type"] == "no_date"
+        assert result["start_date"] == ""
+
+    @pytest.mark.asyncio
+    async def test_add_deadline_with_period(self) -> None:
+        result = json.loads(
+            await add_deadline(
+                title="Code Review",
+                due_date="2026-04-20",
+                date_type="period_hm",
+                start_date="2026-04-18T09:00:00",
+            )
+        )
+        assert result["date_type"] == "period_hm"
+        assert result["start_date"] == "2026-04-18T09:00:00"
+
+    @pytest.mark.asyncio
+    async def test_add_deadline_invalid_date_type_defaults(self) -> None:
+        result = json.loads(await add_deadline(title="Test", date_type="bogus"))
+        assert result["date_type"] == "moment_day"
+
+    @pytest.mark.asyncio
+    async def test_add_deadline_invalid_priority_defaults(self) -> None:
+        result = json.loads(await add_deadline(title="Test", priority="urgent"))
+        assert result["priority"] == "medium"

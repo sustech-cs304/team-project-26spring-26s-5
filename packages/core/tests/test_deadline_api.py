@@ -146,3 +146,125 @@ class TestDeadlineEndpoints:
     async def test_delete_nonexistent(self, client: TestClient, deadline_store) -> None:
         response = client.delete("/deadlines/nonexistent")
         assert response.status_code == 404
+
+    # ------------------------------------------------------------------
+    # A006: New fields in list response
+    # ------------------------------------------------------------------
+
+    @pytest.mark.asyncio
+    async def test_list_includes_new_fields(
+        self, client: TestClient, deadline_store
+    ) -> None:
+        """GET /deadlines should return date_type, start_date, completed."""
+        from agent_core.models.deadline import DateType, DeadlineRecord
+
+        await deadline_store.add(
+            DeadlineRecord(
+                id="p1",
+                title="Sprint",
+                date_type=DateType.PERIOD_DAY,
+                start_date="2026-04-01",
+                due_date="2026-04-15",
+            )
+        )
+        response = client.get("/deadlines")
+        d = response.json()["deadlines"][0]
+        assert d["date_type"] == "period_day"
+        assert d["start_date"] == "2026-04-01"
+        assert d["completed"] is False
+
+    # ------------------------------------------------------------------
+    # A006: Toggle complete endpoint
+    # ------------------------------------------------------------------
+
+    @pytest.mark.asyncio
+    async def test_toggle_complete(self, client: TestClient, deadline_store) -> None:
+        from agent_core.models.deadline import DeadlineRecord
+
+        await deadline_store.add(
+            DeadlineRecord(id="d1", title="Test", due_date="2026-04-10")
+        )
+        response = client.patch(
+            "/deadlines/d1/complete",
+            json={"completed": True},
+        )
+        assert response.status_code == 200
+        data = response.json()
+        assert data["id"] == "d1"
+        assert data["completed"] is True
+
+    @pytest.mark.asyncio
+    async def test_toggle_complete_nonexistent(
+        self, client: TestClient, deadline_store
+    ) -> None:
+        response = client.patch(
+            "/deadlines/nonexistent/complete",
+            json={"completed": True},
+        )
+        assert response.status_code == 404
+
+    # ------------------------------------------------------------------
+    # A006: Sync preview endpoint
+    # ------------------------------------------------------------------
+
+    @pytest.mark.asyncio
+    async def test_sync_preview_new_and_duplicate(
+        self, client: TestClient, deadline_store
+    ) -> None:
+        from agent_core.models.deadline import DeadlineRecord
+
+        # Existing record in store
+        await deadline_store.add(
+            DeadlineRecord(id="e1", title="HW1", due_date="2026-04-15")
+        )
+        # Candidates: one duplicate, one new
+        candidates = [
+            {"title": "HW1", "due_date": "2026-04-15", "course": ""},
+            {"title": "HW2", "due_date": "2026-04-20", "course": ""},
+        ]
+        response = client.post(
+            "/deadlines/sync-preview",
+            json={"deadlines": candidates},
+        )
+        assert response.status_code == 200
+        data = response.json()
+        assert len(data["new_tasks"]) == 1
+        assert data["new_tasks"][0]["title"] == "HW2"
+        assert len(data["duplicate_tasks"]) == 1
+        assert data["duplicate_tasks"][0]["existing_id"] == "e1"
+
+    @pytest.mark.asyncio
+    async def test_sync_preview_all_new(
+        self, client: TestClient, deadline_store
+    ) -> None:
+        candidates = [
+            {"title": "Task A", "due_date": "2026-04-20", "course": ""},
+        ]
+        response = client.post(
+            "/deadlines/sync-preview",
+            json={"deadlines": candidates},
+        )
+        data = response.json()
+        assert len(data["new_tasks"]) == 1
+        assert len(data["duplicate_tasks"]) == 0
+
+    # ------------------------------------------------------------------
+    # A006: Sync commit endpoint
+    # ------------------------------------------------------------------
+
+    @pytest.mark.asyncio
+    async def test_sync_commit(self, client: TestClient, deadline_store) -> None:
+        tasks = [
+            {"title": "New Task 1", "due_date": "2026-04-25", "course": "CS302"},
+            {"title": "New Task 2", "due_date": "2026-04-26", "course": ""},
+        ]
+        response = client.post(
+            "/deadlines/sync-commit",
+            json={"tasks": tasks},
+        )
+        assert response.status_code == 200
+        data = response.json()
+        assert len(data["added"]) == 2
+        # Verify they're persisted
+        all_items = await deadline_store.list_all()
+        assert len(all_items) == 2

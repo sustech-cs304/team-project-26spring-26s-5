@@ -10,7 +10,12 @@ import uuid
 import aiosqlite
 
 from agent_core.logging_utils import get_logger
-from agent_core.models.deadline import DeadlinePriority, DeadlineRecord, DeadlineSource
+from agent_core.models.deadline import (
+    DateType,
+    DeadlinePriority,
+    DeadlineRecord,
+    DeadlineSource,
+)
 
 logger = get_logger("persistence.deadline")
 
@@ -22,9 +27,20 @@ CREATE TABLE IF NOT EXISTS deadlines (
     due_date    TEXT NOT NULL DEFAULT '',
     priority    TEXT NOT NULL DEFAULT 'medium',
     source      TEXT NOT NULL DEFAULT 'manual',
-    description TEXT NOT NULL DEFAULT ''
+    description TEXT NOT NULL DEFAULT '',
+    date_type   TEXT NOT NULL DEFAULT 'moment_day',
+    start_date  TEXT NOT NULL DEFAULT '',
+    completed   INTEGER NOT NULL DEFAULT 0
 );
 """
+
+# Columns added in A006 panel upgrade — applied via ALTER TABLE for
+# databases created before this migration.
+_MIGRATION_COLUMNS: list[tuple[str, str]] = [
+    ("date_type", "TEXT NOT NULL DEFAULT 'moment_day'"),
+    ("start_date", "TEXT NOT NULL DEFAULT ''"),
+    ("completed", "INTEGER NOT NULL DEFAULT 0"),
+]
 
 
 class DeadlineStore:
@@ -43,12 +59,18 @@ class DeadlineStore:
         self.db_path = db_path
         self._db: aiosqlite.Connection | None = None
 
+    @property
+    def is_connected(self) -> bool:
+        """Return *True* if the underlying database connection is open."""
+        return self._db is not None
+
     async def initialize(self) -> None:
-        """Open DB connection and ensure schema exists."""
+        """Open DB connection, ensure schema exists, and run migrations."""
         self._db = await aiosqlite.connect(self.db_path)
         self._db.row_factory = aiosqlite.Row
         await self._db.executescript(_DEADLINE_SCHEMA_SQL)
         await self._db.commit()
+        await self._run_migrations()
         logger.info(f"Deadline store initialized at {self.db_path}")
 
     async def close(self) -> None:
@@ -77,8 +99,9 @@ class DeadlineStore:
         await self.db.execute(
             "INSERT INTO deadlines"
             " (id, title, course, due_date,"
-            " priority, source, description)"
-            " VALUES (?, ?, ?, ?, ?, ?, ?)",
+            " priority, source, description,"
+            " date_type, start_date, completed)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (
                 record.id,
                 record.title,
@@ -87,6 +110,9 @@ class DeadlineStore:
                 record.priority.value,
                 record.source.value,
                 record.description,
+                record.date_type.value,
+                record.start_date,
+                int(record.completed),
             ),
         )
         await self.db.commit()
@@ -143,6 +169,48 @@ class DeadlineStore:
     # Helpers
     # ------------------------------------------------------------------
 
+    async def _run_migrations(self) -> None:
+        """Add columns introduced after initial schema (idempotent)."""
+        async with self.db.execute("PRAGMA table_info(deadlines)") as cur:
+            existing = {row["name"] for row in await cur.fetchall()}
+        for col_name, col_def in _MIGRATION_COLUMNS:
+            if col_name not in existing:
+                await self.db.execute(
+                    f"ALTER TABLE deadlines ADD COLUMN {col_name} {col_def}"
+                )
+                logger.info(f"Migrated: added column {col_name}")
+        await self.db.commit()
+
+    async def toggle_completed(
+        self, deadline_id: str, completed: bool
+    ) -> DeadlineRecord | None:
+        """Set the completed status of a deadline.
+
+        Returns the updated record, or ``None`` if the id does not exist.
+        """
+        record = await self.get(deadline_id)
+        if record is None:
+            return None
+        await self.db.execute(
+            "UPDATE deadlines SET completed = ? WHERE id = ?",
+            (int(completed), deadline_id),
+        )
+        await self.db.commit()
+        return record.model_copy(update={"completed": completed})
+
+    async def find_duplicate(self, title: str, due_date: str) -> DeadlineRecord | None:
+        """Find an existing deadline with the same title and due_date.
+
+        Comparison is case-insensitive on title. Returns the first match
+        or ``None``.
+        """
+        async with self.db.execute(
+            "SELECT * FROM deadlines WHERE LOWER(title) = LOWER(?) AND due_date = ?",
+            (title, due_date),
+        ) as cursor:
+            row = await cursor.fetchone()
+        return self._row_to_record(row) if row else None
+
     @staticmethod
     def _row_to_record(row: aiosqlite.Row) -> DeadlineRecord:
         return DeadlineRecord(
@@ -153,4 +221,7 @@ class DeadlineStore:
             priority=DeadlinePriority(row["priority"]),
             source=DeadlineSource(row["source"]),
             description=row["description"],
+            date_type=DateType(row["date_type"]),
+            start_date=row["start_date"],
+            completed=bool(row["completed"]),
         )

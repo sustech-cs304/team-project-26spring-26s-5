@@ -11,7 +11,12 @@ from pathlib import Path
 from typing import Any
 
 from agent_core.logging_utils import get_logger
-from agent_core.models.deadline import DeadlinePriority, DeadlineRecord, DeadlineSource
+from agent_core.models.deadline import (
+    DateType,
+    DeadlinePriority,
+    DeadlineRecord,
+    DeadlineSource,
+)
 from agent_core.persistence.deadline_store import DeadlineStore
 from agent_core.tools.registry import ToolRegistry, ToolSensitivity
 from agent_core.tools.widgets import CalendarWidgetData
@@ -38,7 +43,7 @@ async def _get_store() -> DeadlineStore:
     reinitialise a fresh store so callers always receive a usable instance.
     """
     global _store
-    if _store is None or _store._db is None:
+    if _store is None or not _store.is_connected:
         # Derive a persistent path from AgentConfig so deadlines survive
         # process restarts.  Fall back to :memory: if config is unavailable.
         try:
@@ -211,6 +216,16 @@ async def save_deadlines(deadlines_json: str) -> str:
                 logger.warning("Invalid source %r, defaulting to manual", raw_source)
                 source = DeadlineSource.MANUAL
 
+            raw_date_type = item.get("date_type", DateType.MOMENT_DAY)
+            try:
+                date_type = DateType(raw_date_type)
+            except ValueError:
+                logger.warning(
+                    "Invalid date_type %r, defaulting to moment_day",
+                    raw_date_type,
+                )
+                date_type = DateType.MOMENT_DAY
+
             record = DeadlineRecord(
                 id=item.get("id", str(uuid.uuid4())),
                 title=item.get("title", _DEFAULT_TITLE),
@@ -219,6 +234,9 @@ async def save_deadlines(deadlines_json: str) -> str:
                 priority=priority,
                 source=source,
                 description=item.get("description", ""),
+                date_type=date_type,
+                start_date=item.get("start_date", ""),
+                completed=bool(item.get("completed", False)),
             )
             await store.add(record)
             saved.append(record)
@@ -263,6 +281,8 @@ async def add_deadline(
     due_date: str = "",
     priority: str = "medium",
     description: str = "",
+    date_type: str = "moment_day",
+    start_date: str = "",
 ) -> str:
     """Add a single deadline from natural language input.
 
@@ -275,19 +295,32 @@ async def add_deadline(
         due_date: ISO-8601 date or datetime string.
         priority: Urgency level (high / medium / low).
         description: Optional longer notes.
+        date_type: Date classification (no_date / moment_day / moment_hm /
+            period_day / period_hm).
+        start_date: ISO-8601 start date for period types.
 
     Returns:
         JSON object of the created deadline record.
     """
     store = await _get_store()
+    try:
+        dt = DateType(date_type)
+    except ValueError:
+        dt = DateType.MOMENT_DAY
+    try:
+        prio = DeadlinePriority(priority)
+    except ValueError:
+        prio = DeadlinePriority.MEDIUM
     record = DeadlineRecord(
         id=str(uuid.uuid4()),
         title=title,
         course=course,
         due_date=due_date,
-        priority=DeadlinePriority(priority),
+        priority=prio,
         source=DeadlineSource.MANUAL,
         description=description,
+        date_type=dt,
+        start_date=start_date,
     )
     await store.add(record)
     return json.dumps(record.model_dump(), ensure_ascii=False)
