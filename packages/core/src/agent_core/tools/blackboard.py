@@ -267,9 +267,7 @@ def _prompt_credentials_via_browser(attempt_index: int) -> tuple[str, str] | Non
 
     url = f"http://127.0.0.1:{port}/"
     localhost_url = f"http://localhost:{port}/"
-    print(
-        INFO + f"Opening browser popup for Blackboard login: {url}"
-    )
+    print(INFO + f"Opening browser popup for Blackboard login: {url}")
     opened = _open_browser_url(url)
     if not opened:
         print(
