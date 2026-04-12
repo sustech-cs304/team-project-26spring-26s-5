@@ -15,7 +15,6 @@ from urllib.parse import parse_qs
 import requests
 from urllib3.exceptions import InsecureRequestWarning
 
-
 warnings.filterwarnings("ignore", category=InsecureRequestWarning)
 
 SUCCESS = "[\x1b[0;32m+\x1b[0m] "
