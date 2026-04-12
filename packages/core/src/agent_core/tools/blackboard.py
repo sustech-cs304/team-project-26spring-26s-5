@@ -22,7 +22,6 @@ ERROR = "[\x1b[0;31mx\x1b[0m] "
 INFO = "[\x1b[0;36m!\x1b[0m] "
 FAIL = "[\x1b[0;33m-\x1b[0m] "
 
-# UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/139.0.0.0 Safari/537.36"
 UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
 HEADERS = {"user-agent": UA, "x-requested-with": "XMLHttpRequest"}
 HEADERS_BB = {
@@ -60,7 +59,7 @@ def _is_wsl() -> bool:
     if os.getenv("WSL_DISTRO_NAME"):
         return True
     try:
-        with open("/proc/version", "r", encoding="utf-8") as f:
+        with open("/proc/version", encoding="utf-8") as f:
             return "microsoft" in f.read().lower()
     except Exception:
         return False
@@ -385,10 +384,11 @@ def get_all_ddls():
         attempt_count += 1
 
         if not session:
-            print(
-                FAIL
-                + f"Login failed (attempt {attempt_count}/{max_attempts}), please try again..."
+            msg = (
+                f"Login failed (attempt {attempt_count}/{max_attempts}), "
+                "please try again..."
             )
+            print(FAIL + msg)
 
     # If login failed after all attempts, try to load from cached data
     if not session:

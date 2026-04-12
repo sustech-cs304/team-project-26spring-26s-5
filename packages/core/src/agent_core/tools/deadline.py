@@ -9,7 +9,7 @@ import json
 import uuid
 from pathlib import Path
 from typing import Any
-from datetime import datetime, timezone, timedelta
+from datetime import datetime, timedelta
 
 from agent_core.logging_utils import get_logger
 from agent_core.models.deadline import DeadlinePriority, DeadlineRecord, DeadlineSource
