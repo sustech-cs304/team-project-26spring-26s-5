@@ -14,6 +14,7 @@ import { WIDGET_TYPES, type WidgetType } from '@/stores/chatConstants'
 export const WIDGET_COMPONENTS: Record<WidgetType, Component> = {
   [WIDGET_TYPES.CALENDAR]: defineAsyncComponent(() => import('./CalendarWidget.vue')),
   [WIDGET_TYPES.DOCUMENT]: defineAsyncComponent(() => import('./DocumentWidget.vue')),
+  [WIDGET_TYPES.DOCUMENT_ANALYSIS]: defineAsyncComponent(() => import('./DocumentAnalysisWidget.vue')),
   [WIDGET_TYPES.COURSE_CARDS]: defineAsyncComponent(() => import('./CourseCardsWidget.vue')),
   [WIDGET_TYPES.SOURCES]: defineAsyncComponent(() => import('./SourcesWidget.vue')),
   [WIDGET_TYPES.WEB_PREVIEW]: defineAsyncComponent(() => import('./WebPreviewWidget.vue')),
@@ -26,6 +27,7 @@ export const WIDGET_COMPONENTS: Record<WidgetType, Component> = {
 export const WIDGET_TITLES: Record<WidgetType, string> = {
   [WIDGET_TYPES.CALENDAR]: 'Calendar',
   [WIDGET_TYPES.DOCUMENT]: 'Document',
+  [WIDGET_TYPES.DOCUMENT_ANALYSIS]: 'Analysis',
   [WIDGET_TYPES.COURSE_CARDS]: 'Courses',
   [WIDGET_TYPES.SOURCES]: 'Sources',
   [WIDGET_TYPES.WEB_PREVIEW]: 'Web Preview',
