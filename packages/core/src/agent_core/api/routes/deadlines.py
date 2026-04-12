@@ -48,6 +48,22 @@ class ToggleCompleteResponse(BaseModel):
     completed: bool
 
 
+class UpdateDeadlineRequest(BaseModel):
+    """Request body for partial-update of a deadline's fields.
+
+    All fields are optional; only provided fields are updated.
+    """
+
+    title: str | None = None
+    course: str | None = None
+    due_date: str | None = None
+    priority: str | None = None
+    description: str | None = None
+    date_type: str | None = None
+    start_date: str | None = None
+    completed: bool | None = None
+
+
 class DuplicateEntry(BaseModel):
     """A candidate that duplicates an existing deadline."""
 
@@ -157,6 +173,66 @@ async def toggle_complete(
     if updated is None:
         raise HTTPException(status_code=404, detail="Deadline not found")
     return ToggleCompleteResponse(id=updated.id, completed=updated.completed)
+
+
+@router.patch("/{deadline_id}", response_model=DeadlineRecord)
+async def update_deadline(
+    deadline_id: str, body: UpdateDeadlineRequest
+) -> DeadlineRecord:
+    """Update one or more fields of a deadline.
+
+    Only the fields provided in the request body are updated; omitted
+    fields keep their current values.
+
+    Raises:
+        HTTPException: 404 if the deadline does not exist.
+        HTTPException: 422 if priority or date_type has an invalid value.
+    """
+    fields: dict[str, object] = {}
+    if body.title is not None:
+        fields["title"] = body.title
+    if body.course is not None:
+        fields["course"] = body.course
+    if body.due_date is not None:
+        fields["due_date"] = body.due_date
+    if body.priority is not None:
+        normalized = body.priority.strip().lower()
+        if normalized not in _VALID_PRIORITIES:
+            raise HTTPException(
+                status_code=422,
+                detail=(
+                    f"Invalid priority '{body.priority}'. "
+                    "Must be one of: high, medium, low."
+                ),
+            )
+        fields["priority"] = normalized
+    if body.description is not None:
+        fields["description"] = body.description
+    if body.date_type is not None:
+        from agent_core.models.deadline import DateType
+
+        valid_date_types = {dt.value for dt in DateType}
+        normalized_dt = body.date_type.strip().lower()
+        if normalized_dt not in valid_date_types:
+            valid_str = ", ".join(sorted(valid_date_types))
+            raise HTTPException(
+                status_code=422,
+                detail=(
+                    f"Invalid date_type '{body.date_type}'. "
+                    f"Must be one of: {valid_str}."
+                ),
+            )
+        fields["date_type"] = normalized_dt
+    if body.start_date is not None:
+        fields["start_date"] = body.start_date
+    if body.completed is not None:
+        fields["completed"] = int(body.completed)
+
+    store = await _get_deadline_store()
+    updated = await store.update(deadline_id, fields)
+    if updated is None:
+        raise HTTPException(status_code=404, detail="Deadline not found")
+    return updated
 
 
 @router.post("/sync-preview", response_model=SyncPreviewResponse)

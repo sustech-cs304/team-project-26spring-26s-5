@@ -364,3 +364,33 @@ export async function deleteDeadline(id: string): Promise<{ status: string; id: 
   }
   return response.json()
 }
+
+/** Fields that can be updated on a deadline (all optional). */
+export interface UpdateDeadlineFields {
+  title?: string
+  course?: string
+  due_date?: string
+  priority?: string
+  description?: string
+  date_type?: DateTypeValue
+  start_date?: string
+  completed?: boolean
+}
+
+/**
+ * Update one or more fields of a deadline.
+ */
+export async function updateDeadline(
+  id: string,
+  fields: UpdateDeadlineFields,
+): Promise<DeadlineInfo> {
+  const response = await fetch(`${API_BASE}/deadlines/${id}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(fields),
+  })
+  if (!response.ok) {
+    throw new Error(`API error: ${response.status}`)
+  }
+  return response.json()
+}

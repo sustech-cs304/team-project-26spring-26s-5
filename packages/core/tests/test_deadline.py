@@ -12,6 +12,8 @@ from agent_core.models.deadline import (
 )
 from agent_core.persistence.deadline_store import DeadlineStore
 from agent_core.tools.deadline import (
+    _is_valid_iso_date,
+    _sanitise_date_fields,
     add_deadline,
     get_announcements,
     get_exams,
@@ -581,10 +583,216 @@ class TestToolsA006:
 
     @pytest.mark.asyncio
     async def test_add_deadline_invalid_date_type_defaults(self) -> None:
+        # A007: with date validation, empty due_date forces date_type to no_date
         result = json.loads(await add_deadline(title="Test", date_type="bogus"))
-        assert result["date_type"] == "moment_day"
+        assert result["date_type"] == "no_date"
 
     @pytest.mark.asyncio
     async def test_add_deadline_invalid_priority_defaults(self) -> None:
         result = json.loads(await add_deadline(title="Test", priority="urgent"))
         assert result["priority"] == "medium"
+
+
+# ---------------------------------------------------------------------------
+# A007: Date validation helpers
+# ---------------------------------------------------------------------------
+
+
+class TestDateValidation:
+    """Tests for _is_valid_iso_date and _sanitise_date_fields (A007)."""
+
+    def test_valid_date_only(self) -> None:
+        assert _is_valid_iso_date("2026-04-15") is True
+
+    def test_valid_datetime_hm(self) -> None:
+        assert _is_valid_iso_date("2026-04-15T14:30") is True
+
+    def test_valid_datetime_hms(self) -> None:
+        assert _is_valid_iso_date("2026-04-15T14:30:00") is True
+
+    def test_invalid_natural_language(self) -> None:
+        assert _is_valid_iso_date("undecided") is False
+
+    def test_invalid_tbd(self) -> None:
+        assert _is_valid_iso_date("TBD") is False
+
+    def test_invalid_next_week(self) -> None:
+        assert _is_valid_iso_date("next week") is False
+
+    def test_empty_string_is_invalid(self) -> None:
+        assert _is_valid_iso_date("") is False
+
+    def test_sanitise_clears_bad_due_date(self) -> None:
+        due, start, dt, warnings = _sanitise_date_fields(
+            "pending",
+            "",
+            DateType.MOMENT_DAY,
+        )
+        assert due == ""
+        assert dt == DateType.NO_DATE
+        assert len(warnings) >= 1
+        assert "pending" in warnings[0]
+
+    def test_sanitise_clears_bad_start_date(self) -> None:
+        due, start, dt, warnings = _sanitise_date_fields(
+            "2026-04-15",
+            "someday",
+            DateType.PERIOD_DAY,
+        )
+        assert due == "2026-04-15"
+        assert start == ""
+        assert dt == DateType.PERIOD_DAY
+        assert len(warnings) == 1
+
+    def test_sanitise_downgrades_when_no_due(self) -> None:
+        due, start, dt, warnings = _sanitise_date_fields(
+            "",
+            "",
+            DateType.MOMENT_HM,
+        )
+        assert dt == DateType.NO_DATE
+        assert len(warnings) >= 1
+
+    def test_sanitise_no_op_for_valid_dates(self) -> None:
+        due, start, dt, warnings = _sanitise_date_fields(
+            "2026-04-15",
+            "2026-04-01",
+            DateType.PERIOD_DAY,
+        )
+        assert due == "2026-04-15"
+        assert start == "2026-04-01"
+        assert dt == DateType.PERIOD_DAY
+        assert warnings == []
+
+    def test_sanitise_no_date_type_stays(self) -> None:
+        due, start, dt, warnings = _sanitise_date_fields(
+            "",
+            "",
+            DateType.NO_DATE,
+        )
+        assert dt == DateType.NO_DATE
+        assert warnings == []
+
+
+# ---------------------------------------------------------------------------
+# A007: Tool functions with date validation
+# ---------------------------------------------------------------------------
+
+
+class TestToolsA007:
+    """Tests for tool functions with A007 date validation."""
+
+    @pytest.fixture(autouse=True)
+    async def _reset_store(self):
+        store = DeadlineStore(":memory:")
+        await store.initialize()
+        await set_deadline_store(store)
+        yield
+        await store.close()
+        await set_deadline_store(None)
+
+    @pytest.mark.asyncio
+    async def test_add_deadline_invalid_date_sanitised(self) -> None:
+        """Non-ISO due_date should be cleared and date_type set to no_date."""
+        result = json.loads(await add_deadline(title="Read Book", due_date="undecided"))
+        assert result["due_date"] == ""
+        assert result["date_type"] == "no_date"
+        assert "warnings" in result
+        assert any("undecided" in w for w in result["warnings"])
+
+    @pytest.mark.asyncio
+    async def test_add_deadline_valid_date_no_warnings(self) -> None:
+        result = json.loads(await add_deadline(title="HW1", due_date="2026-04-15"))
+        assert result["due_date"] == "2026-04-15"
+        assert result["date_type"] == "moment_day"
+        assert "warnings" not in result
+
+    @pytest.mark.asyncio
+    async def test_save_deadlines_invalid_date_sanitised(self) -> None:
+        items = json.dumps(
+            [{"title": "TBD Task", "due_date": "TBD", "date_type": "moment_day"}]
+        )
+        result = json.loads(await save_deadlines(items))
+        assert result["count"] == 1
+        assert result["deadlines"][0]["due_date"] == ""
+        assert result["deadlines"][0]["date_type"] == "no_date"
+        assert "warnings" in result
+
+    @pytest.mark.asyncio
+    async def test_save_deadlines_mixed_valid_invalid(self) -> None:
+        items = json.dumps(
+            [
+                {"title": "Good", "due_date": "2026-04-15"},
+                {"title": "Bad", "due_date": "next week"},
+            ]
+        )
+        result = json.loads(await save_deadlines(items))
+        assert result["count"] == 2
+        assert result["deadlines"][0]["due_date"] == "2026-04-15"
+        assert result["deadlines"][1]["due_date"] == ""
+        assert result["deadlines"][1]["date_type"] == "no_date"
+
+
+# ---------------------------------------------------------------------------
+# A007: Store update method
+# ---------------------------------------------------------------------------
+
+
+class TestStoreUpdateA007:
+    """Tests for DeadlineStore.update() (A007)."""
+
+    @pytest.fixture
+    async def store(self):
+        s = DeadlineStore(":memory:")
+        await s.initialize()
+        yield s
+        await s.close()
+
+    @pytest.mark.asyncio
+    async def test_update_single_field(self, store: DeadlineStore) -> None:
+        await store.add(
+            DeadlineRecord(id="d1", title="Old Title", due_date="2026-04-10")
+        )
+        updated = await store.update("d1", {"title": "New Title"})
+        assert updated is not None
+        assert updated.title == "New Title"
+        assert updated.due_date == "2026-04-10"  # Unchanged
+
+    @pytest.mark.asyncio
+    async def test_update_multiple_fields(self, store: DeadlineStore) -> None:
+        await store.add(
+            DeadlineRecord(
+                id="d1",
+                title="Test",
+                course="CS302",
+                due_date="2026-04-10",
+            )
+        )
+        updated = await store.update(
+            "d1", {"title": "Updated", "course": "MATH201", "priority": "high"}
+        )
+        assert updated is not None
+        assert updated.title == "Updated"
+        assert updated.course == "MATH201"
+        assert updated.priority == DeadlinePriority.HIGH
+
+    @pytest.mark.asyncio
+    async def test_update_nonexistent_returns_none(self, store: DeadlineStore) -> None:
+        result = await store.update("nonexistent", {"title": "X"})
+        assert result is None
+
+    @pytest.mark.asyncio
+    async def test_update_ignores_unknown_fields(self, store: DeadlineStore) -> None:
+        await store.add(DeadlineRecord(id="d1", title="Test", due_date="2026-04-10"))
+        updated = await store.update("d1", {"bogus_column": "value", "title": "OK"})
+        assert updated is not None
+        assert updated.title == "OK"
+
+    @pytest.mark.asyncio
+    async def test_update_empty_fields_returns_current(
+        self, store: DeadlineStore
+    ) -> None:
+        await store.add(DeadlineRecord(id="d1", title="Test", due_date="2026-04-10"))
+        updated = await store.update("d1", {})
+        assert updated is not None
+        assert updated.title == "Test"

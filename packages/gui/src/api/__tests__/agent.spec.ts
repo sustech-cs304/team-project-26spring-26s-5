@@ -14,6 +14,7 @@ import {
   syncPreview,
   syncCommit,
   deleteDeadline,
+  updateDeadline,
 } from '../agent'
 
 // Mock global fetch
@@ -375,6 +376,46 @@ describe('API client', () => {
       mockFetch.mockResolvedValue({ ok: false, status: 404 })
 
       await expect(deleteDeadline('bad-id')).rejects.toThrow('API error: 404')
+    })
+  })
+
+  // ── A007: updateDeadline ───────────────────────────────────────
+
+  describe('updateDeadline', () => {
+    it('sends PATCH and returns updated deadline', async () => {
+      const updated = {
+        id: 'd1',
+        title: 'Updated',
+        course: 'CS302',
+        due_date: '2026-04-15',
+        priority: 'high',
+        source: 'manual',
+        description: '',
+        date_type: 'moment_day',
+        start_date: '',
+        completed: false,
+      }
+      mockFetch.mockResolvedValue({
+        ok: true,
+        json: () => Promise.resolve(updated),
+      })
+
+      const result = await updateDeadline('d1', { title: 'Updated', priority: 'high' })
+
+      expect(result).toEqual(updated)
+      expect(mockFetch).toHaveBeenCalledWith(
+        expect.stringContaining('/deadlines/d1'),
+        expect.objectContaining({
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+        }),
+      )
+    })
+
+    it('throws on API error', async () => {
+      mockFetch.mockResolvedValue({ ok: false, status: 422 })
+
+      await expect(updateDeadline('d1', { priority: 'bogus' })).rejects.toThrow('API error: 422')
     })
   })
 })

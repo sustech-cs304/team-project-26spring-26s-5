@@ -6,22 +6,26 @@
  * a refresh button, and renders the active sub-view.  All deadline data
  * is fetched from the REST API and managed locally.
  */
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, onMounted, watch } from 'vue'
 import { fetchDeadlines, toggleDeadlineComplete, type DeadlineInfo } from '@/api/agent'
+import { useChatStore } from '@/stores/chat'
 import { PANEL_VIEWS, PANEL_VIEW_TABS, type PanelView } from './deadlineConstants'
 import TaskListView from './TaskListView.vue'
 import WeekView from './WeekView.vue'
 import MonthView from './MonthView.vue'
 import SyncPanel from './SyncPanel.vue'
+import TaskDetailModal from './TaskDetailModal.vue'
 
 defineProps<{ data?: Record<string, unknown> }>()
 
+const chatStore = useChatStore()
 const deadlines = ref<DeadlineInfo[]>([])
 const activeView = ref<PanelView>(PANEL_VIEWS.TASKS)
 const hideCompleted = ref(false)
 const loading = ref(false)
 const errorMsg = ref('')
 const showSyncPanel = ref(false)
+const detailTask = ref<DeadlineInfo | null>(null)
 
 const filteredDeadlines = computed(() => {
   if (!hideCompleted.value) return deadlines.value
@@ -60,7 +64,19 @@ function handleSyncComplete() {
   loadDeadlines()
 }
 
+function openDetail(task: DeadlineInfo) {
+  detailTask.value = task
+}
+
+function handleDetailSaved() {
+  detailTask.value = null
+  loadDeadlines()
+}
+
 onMounted(loadDeadlines)
+
+// Auto-refresh when a deadline-mutating tool completes in the chat.
+watch(() => chatStore.deadlineVersion, loadDeadlines)
 </script>
 
 <template>
@@ -128,18 +144,30 @@ onMounted(loadDeadlines)
         v-if="activeView === PANEL_VIEWS.TASKS"
         :deadlines="filteredDeadlines"
         @toggle-complete="handleToggleComplete"
+        @open-detail="openDetail"
       />
       <WeekView
         v-else-if="activeView === PANEL_VIEWS.WEEK"
         :deadlines="filteredDeadlines"
         @toggle-complete="handleToggleComplete"
+        @open-detail="openDetail"
       />
       <MonthView
         v-else-if="activeView === PANEL_VIEWS.MONTH"
         :deadlines="filteredDeadlines"
         @toggle-complete="handleToggleComplete"
+        @open-detail="openDetail"
       />
     </div>
+
+    <!-- Task detail modal -->
+    <TaskDetailModal
+      v-if="detailTask"
+      :task="detailTask"
+      @close="detailTask = null"
+      @saved="handleDetailSaved"
+      @toggle-complete="handleToggleComplete"
+    />
 
     <!-- Sync panel modal -->
     <SyncPanel

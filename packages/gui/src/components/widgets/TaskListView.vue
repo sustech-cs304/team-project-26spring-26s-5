@@ -15,7 +15,10 @@ import { computeTaskStatus, groupByDate, todayDateStr, toDateOnly } from './dead
 import TimelineCard from './TimelineCard.vue'
 
 const props = defineProps<{ deadlines: DeadlineInfo[] }>()
-const emit = defineEmits<{ 'toggle-complete': [id: string, completed: boolean] }>()
+const emit = defineEmits<{
+  'toggle-complete': [id: string, completed: boolean]
+  'open-detail': [task: DeadlineInfo]
+}>()
 
 const today = computed(() => todayDateStr())
 
@@ -78,7 +81,11 @@ function formatDateSeparator(dateStr: string): string {
           <div
             class="absolute -left-[22px] top-4 h-3 w-3 rounded-full border-2 border-white bg-red-500 shadow-sm"
           />
-          <TimelineCard :task="task" @toggle-complete="(id, c) => emit('toggle-complete', id, c)" />
+          <TimelineCard
+            :task="task"
+            @toggle-complete="(id, c) => emit('toggle-complete', id, c)"
+            @click="emit('open-detail', task)"
+          />
         </div>
       </template>
 
@@ -108,7 +115,11 @@ function formatDateSeparator(dateStr: string): string {
             class="absolute -left-[22px] top-4 h-3 w-3 rounded-full border-2 border-white shadow-sm"
             :class="toDateOnly(task.due_date) === today ? 'bg-blue-500' : 'bg-gray-400'"
           />
-          <TimelineCard :task="task" @toggle-complete="(id, c) => emit('toggle-complete', id, c)" />
+          <TimelineCard
+            :task="task"
+            @toggle-complete="(id, c) => emit('toggle-complete', id, c)"
+            @click="emit('open-detail', task)"
+          />
         </div>
       </template>
     </div>

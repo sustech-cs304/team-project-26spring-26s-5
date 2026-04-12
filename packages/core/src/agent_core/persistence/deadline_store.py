@@ -198,6 +198,46 @@ class DeadlineStore:
         await self.db.commit()
         return record.model_copy(update={"completed": completed})
 
+    async def update(
+        self, deadline_id: str, fields: dict[str, object]
+    ) -> DeadlineRecord | None:
+        """Update specific columns of an existing deadline.
+
+        *fields* maps column names to new values.  Only whitelisted
+        columns are accepted; unknown keys are silently ignored.
+
+        Returns the updated record, or ``None`` if the id does not exist.
+        """
+        _ALLOWED_COLUMNS = {
+            "title",
+            "course",
+            "due_date",
+            "priority",
+            "source",
+            "description",
+            "date_type",
+            "start_date",
+            "completed",
+        }
+        to_update = {k: v for k, v in fields.items() if k in _ALLOWED_COLUMNS}
+        if not to_update:
+            return await self.get(deadline_id)
+
+        record = await self.get(deadline_id)
+        if record is None:
+            return None
+
+        set_clause = ", ".join(f"{col} = ?" for col in to_update)
+        values = list(to_update.values())
+        values.append(deadline_id)
+
+        await self.db.execute(
+            f"UPDATE deadlines SET {set_clause} WHERE id = ?",  # noqa: S608
+            values,
+        )
+        await self.db.commit()
+        return await self.get(deadline_id)
+
     async def find_duplicate(self, title: str, due_date: str) -> DeadlineRecord | None:
         """Find an existing deadline with the same title and due_date.
 

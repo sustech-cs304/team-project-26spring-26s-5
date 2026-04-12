@@ -20,7 +20,10 @@ import {
 import TimelineCard from './TimelineCard.vue'
 
 const props = defineProps<{ deadlines: DeadlineInfo[] }>()
-const emit = defineEmits<{ 'toggle-complete': [id: string, completed: boolean] }>()
+const emit = defineEmits<{
+  'toggle-complete': [id: string, completed: boolean]
+  'open-detail': [task: DeadlineInfo]
+}>()
 
 const now = new Date()
 const viewYear = ref(now.getFullYear())
@@ -156,6 +159,7 @@ function isCurrentMonth(d: Date): boolean {
           :key="task.id"
           :task="task"
           @toggle-complete="(id, c) => emit('toggle-complete', id, c)"
+          @click="emit('open-detail', task)"
         />
       </div>
     </div>

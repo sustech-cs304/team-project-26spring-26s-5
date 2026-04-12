@@ -36,7 +36,7 @@ const statusBorder: Record<string, string> = {
 
 <template>
   <div
-    class="relative rounded-lg border p-3 shadow-sm transition-colors"
+    class="relative cursor-pointer rounded-lg border p-3 shadow-sm transition-colors hover:shadow-md"
     :class="statusBorder[status] || 'border-gray-200 bg-white'"
   >
     <!-- Top row: checkbox + title + priority dot -->
@@ -74,12 +74,12 @@ const statusBorder: Record<string, string> = {
             <span class="text-blue-600">⏰ {{ dueDateText }}</span>
           </template>
           <template v-else-if="task.date_type === DateType.MOMENT_DAY">
-            <span class="text-gray-600">📅 {{ dueDateText }}</span>
+            <span class="text-gray-600">{{ dueDateText }}</span>
           </template>
 
           <!-- Period types -->
           <template v-else-if="isPeriod">
-            <span class="text-emerald-600"> 📅 {{ startDateText }} → {{ dueDateText }} </span>
+            <span class="text-emerald-600">{{ startDateText }} → {{ dueDateText }}</span>
           </template>
         </div>
 

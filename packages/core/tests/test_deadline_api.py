@@ -268,3 +268,94 @@ class TestDeadlineEndpoints:
         # Verify they're persisted
         all_items = await deadline_store.list_all()
         assert len(all_items) == 2
+
+    # ------------------------------------------------------------------
+    # A007: Update deadline endpoint
+    # ------------------------------------------------------------------
+
+    @pytest.mark.asyncio
+    async def test_update_single_field(
+        self, client: TestClient, deadline_store
+    ) -> None:
+        from agent_core.models.deadline import DeadlineRecord
+
+        await deadline_store.add(
+            DeadlineRecord(id="d1", title="Old Title", due_date="2026-04-10")
+        )
+        response = client.patch("/deadlines/d1", json={"title": "New Title"})
+        assert response.status_code == 200
+        data = response.json()
+        assert data["title"] == "New Title"
+        assert data["due_date"] == "2026-04-10"  # unchanged
+
+    @pytest.mark.asyncio
+    async def test_update_multiple_fields(
+        self, client: TestClient, deadline_store
+    ) -> None:
+        from agent_core.models.deadline import DeadlineRecord
+
+        await deadline_store.add(
+            DeadlineRecord(
+                id="d1",
+                title="Test",
+                course="CS302",
+                due_date="2026-04-10",
+            )
+        )
+        response = client.patch(
+            "/deadlines/d1",
+            json={"title": "Updated", "course": "MATH201", "priority": "high"},
+        )
+        assert response.status_code == 200
+        data = response.json()
+        assert data["title"] == "Updated"
+        assert data["course"] == "MATH201"
+        assert data["priority"] == "high"
+
+    @pytest.mark.asyncio
+    async def test_update_nonexistent_returns_404(
+        self, client: TestClient, deadline_store
+    ) -> None:
+        response = client.patch("/deadlines/nonexistent", json={"title": "X"})
+        assert response.status_code == 404
+
+    @pytest.mark.asyncio
+    async def test_update_invalid_priority_returns_422(
+        self, client: TestClient, deadline_store
+    ) -> None:
+        from agent_core.models.deadline import DeadlineRecord
+
+        await deadline_store.add(
+            DeadlineRecord(id="d1", title="Test", due_date="2026-04-10")
+        )
+        response = client.patch("/deadlines/d1", json={"priority": "urgent"})
+        assert response.status_code == 422
+
+    @pytest.mark.asyncio
+    async def test_update_invalid_date_type_returns_422(
+        self, client: TestClient, deadline_store
+    ) -> None:
+        from agent_core.models.deadline import DeadlineRecord
+
+        await deadline_store.add(
+            DeadlineRecord(id="d1", title="Test", due_date="2026-04-10")
+        )
+        response = client.patch("/deadlines/d1", json={"date_type": "invalid"})
+        assert response.status_code == 422
+
+    @pytest.mark.asyncio
+    async def test_update_date_type_valid(
+        self, client: TestClient, deadline_store
+    ) -> None:
+        from agent_core.models.deadline import DeadlineRecord
+
+        await deadline_store.add(
+            DeadlineRecord(id="d1", title="Test", due_date="2026-04-10")
+        )
+        response = client.patch(
+            "/deadlines/d1", json={"date_type": "no_date", "due_date": ""}
+        )
+        assert response.status_code == 200
+        data = response.json()
+        assert data["date_type"] == "no_date"
+        assert data["due_date"] == ""

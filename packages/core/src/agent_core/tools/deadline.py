@@ -6,6 +6,7 @@ are auto-discovered by :func:`agent_core.tools.auto_discover_and_register`.
 """
 
 import json
+import re
 import uuid
 from pathlib import Path
 from typing import Any
@@ -28,6 +29,14 @@ logger = get_logger("tools.deadline")
 # ---------------------------------------------------------------------------
 _DEFAULT_TITLE = "Untitled"
 _DEFAULT_SINCE_DAYS = 7
+
+# ISO-8601 date / datetime patterns accepted by the deadline store.
+# Matches: YYYY-MM-DD  or  YYYY-MM-DDTHH:MM:SS  (optional seconds)
+_ISO_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}(?::\d{2})?)?$")
+
+# Valid enum value strings (for tool description generation).
+_VALID_DATE_TYPES = ", ".join(dt.value for dt in DateType)
+_VALID_PRIORITIES = ", ".join(p.value for p in DeadlinePriority)
 
 # ---------------------------------------------------------------------------
 # Module-level store singleton (initialized lazily)
@@ -67,6 +76,52 @@ async def set_deadline_store(store: DeadlineStore | None) -> None:
     """
     global _store
     _store = store
+
+
+def _is_valid_iso_date(value: str) -> bool:
+    """Return *True* if *value* matches a recognised ISO-8601 date/datetime."""
+    return bool(_ISO_DATE_RE.match(value))
+
+
+def _sanitise_date_fields(
+    due_date: str,
+    start_date: str,
+    date_type: DateType,
+) -> tuple[str, str, DateType, list[str]]:
+    """Validate and sanitise date strings.
+
+    Returns ``(due_date, start_date, date_type, warnings)`` where
+    *warnings* collects human-readable messages about any corrections
+    applied.  Invalid dates are cleared and the ``date_type`` is
+    downgraded to ``NO_DATE`` when both dates are absent.
+    """
+    warnings: list[str] = []
+
+    if due_date and not _is_valid_iso_date(due_date):
+        warnings.append(
+            f"due_date '{due_date}' is not a valid ISO-8601 string "
+            "(expected YYYY-MM-DD or YYYY-MM-DDTHH:MM:SS). "
+            "Cleared to empty and date_type set to 'no_date'. "
+            "If the date is unknown, use date_type='no_date' with due_date=''."
+        )
+        due_date = ""
+
+    if start_date and not _is_valid_iso_date(start_date):
+        warnings.append(
+            f"start_date '{start_date}' is not a valid ISO-8601 string. "
+            "Cleared to empty."
+        )
+        start_date = ""
+
+    # If due_date was cleared, downgrade date_type to NO_DATE
+    if not due_date and date_type != DateType.NO_DATE:
+        date_type = DateType.NO_DATE
+        if not any("date_type set to 'no_date'" in w for w in warnings):
+            warnings.append(
+                "due_date is empty — date_type automatically set to 'no_date'."
+            )
+
+    return due_date, start_date, date_type, warnings
 
 
 # ---------------------------------------------------------------------------
@@ -195,6 +250,7 @@ async def save_deadlines(deadlines_json: str) -> str:
 
     saved: list[DeadlineRecord] = []
     skipped: list[str] = []
+    all_warnings: list[str] = []
     for i, item in enumerate(items):
         if not isinstance(item, dict):
             skipped.append(f"item[{i}] is not a dict")
@@ -226,20 +282,32 @@ async def save_deadlines(deadlines_json: str) -> str:
                 )
                 date_type = DateType.MOMENT_DAY
 
+            raw_due = item.get("due_date", "")
+            raw_start = item.get("start_date", "")
+            due_date, start_date, date_type, date_warnings = _sanitise_date_fields(
+                raw_due,
+                raw_start,
+                date_type,
+            )
+            for w in date_warnings:
+                logger.warning("item[%d]: %s", i, w)
+
             record = DeadlineRecord(
                 id=item.get("id", str(uuid.uuid4())),
                 title=item.get("title", _DEFAULT_TITLE),
                 course=item.get("course", ""),
-                due_date=item.get("due_date", ""),
+                due_date=due_date,
                 priority=priority,
                 source=source,
                 description=item.get("description", ""),
                 date_type=date_type,
-                start_date=item.get("start_date", ""),
+                start_date=start_date,
                 completed=bool(item.get("completed", False)),
             )
             await store.add(record)
             saved.append(record)
+            if date_warnings:
+                all_warnings.extend(f"item[{i}]: {w}" for w in date_warnings)
         except Exception as exc:  # noqa: BLE001
             skipped.append(f"item[{i}]: {exc}")
             logger.warning("Skipped malformed deadline item[%d]: %s", i, exc)
@@ -251,6 +319,8 @@ async def save_deadlines(deadlines_json: str) -> str:
     }
     if skipped:
         result["skipped"] = skipped
+    if all_warnings:
+        result["warnings"] = all_warnings
     return json.dumps(result, ensure_ascii=False)
 
 
@@ -290,17 +360,29 @@ async def add_deadline(
     calls this tool to persist a single deadline entry.
 
     Args:
-        title: Short description of the task.
-        course: Course code or name.
-        due_date: ISO-8601 date or datetime string.
-        priority: Urgency level (high / medium / low).
-        description: Optional longer notes.
-        date_type: Date classification (no_date / moment_day / moment_hm /
-            period_day / period_hm).
-        start_date: ISO-8601 start date for period types.
+        title: Short description of the task (required, non-empty).
+        course: Course code or name (e.g. "CS302"). Empty if not applicable.
+        due_date: ISO-8601 date or datetime string, e.g. "2026-04-15" or
+            "2026-04-15T14:30:00".  **Must be a valid date string or empty.**
+            If the date is unknown or not yet decided, leave this empty and
+            set date_type to "no_date".  Do NOT pass natural language like
+            "undecided" or "TBD" as a date value.
+        priority: One of: high, medium, low.  Defaults to "medium".
+        description: Optional longer notes about the task.
+        date_type: Date classification — must be one of:
+            "no_date" (no date, shown in backlog),
+            "moment_day" (specific date, day precision),
+            "moment_hm" (specific datetime, hour:minute precision),
+            "period_day" (date range, day precision),
+            "period_hm" (datetime range, hour:minute precision).
+            When due_date is empty, this MUST be "no_date".
+        start_date: ISO-8601 start date for period types only
+            (e.g. "2026-04-10").  Required when date_type is "period_day"
+            or "period_hm"; ignored for other types.
 
     Returns:
-        JSON object of the created deadline record.
+        JSON object of the created deadline record.  If any date values
+        were invalid, a "warnings" list is included explaining corrections.
     """
     store = await _get_store()
     try:
@@ -311,6 +393,15 @@ async def add_deadline(
         prio = DeadlinePriority(priority)
     except ValueError:
         prio = DeadlinePriority.MEDIUM
+
+    due_date, start_date, dt, warnings = _sanitise_date_fields(
+        due_date,
+        start_date,
+        dt,
+    )
+    for w in warnings:
+        logger.warning("add_deadline: %s", w)
+
     record = DeadlineRecord(
         id=str(uuid.uuid4()),
         title=title,
@@ -323,7 +414,10 @@ async def add_deadline(
         start_date=start_date,
     )
     await store.add(record)
-    return json.dumps(record.model_dump(), ensure_ascii=False)
+    result: dict[str, Any] = record.model_dump()
+    if warnings:
+        result["warnings"] = warnings
+    return json.dumps(result, ensure_ascii=False)
 
 
 async def show_deadline_dashboard() -> str:
@@ -377,9 +471,16 @@ _TOOL_DESCRIPTIONS: list[tuple[Any, str, ToolSensitivity]] = [
     (
         save_deadlines,
         "Save a batch of extracted deadlines to the database. Pass a JSON array "
-        "of deadline objects (each with title, due_date, course, priority, source). "
-        "This is a SENSITIVE operation — the user must confirm before saving. "
-        "Call this after extracting deadlines from announcements/emails/exams.",
+        "of deadline objects. Each object must have: title (string), "
+        "due_date (ISO-8601 string like '2026-04-15' or '' if unknown), "
+        "course (string), priority (one of: high, medium, low), "
+        "date_type (one of: no_date, moment_day, moment_hm, period_day, period_hm), "
+        "start_date (ISO-8601 string, only for period types), "
+        "source (one of: blackboard, email, tas, manual). "
+        "IMPORTANT: due_date must be a valid ISO-8601 date or empty string. "
+        "Never pass natural language like 'undecided' or 'TBD' as a date \u2014 use "
+        "date_type='no_date' with due_date='' instead. "
+        "This is a SENSITIVE operation — the user must confirm before saving.",
         ToolSensitivity.SENSITIVE,
     ),
     (
@@ -390,9 +491,18 @@ _TOOL_DESCRIPTIONS: list[tuple[Any, str, ToolSensitivity]] = [
     ),
     (
         add_deadline,
-        "Add a single deadline. Extract title, course, due_date, and priority "
-        "from the user's natural language input and pass them as arguments. "
-        "Call this when the user mentions a specific upcoming task or deadline.",
+        "Add a single deadline. Extract these fields from the user's message: "
+        "title (required string), course (string, e.g. 'CS302'), "
+        "due_date (ISO-8601 date like '2026-04-15' or '2026-04-15T14:30:00'; "
+        "leave EMPTY '' if unknown), "
+        f"priority (one of: {_VALID_PRIORITIES}; default 'medium'), "
+        f"date_type (one of: {_VALID_DATE_TYPES}; use 'no_date' when "
+        "due_date is empty), "
+        "start_date (ISO-8601 for period types only), "
+        "description (optional notes). "
+        "CRITICAL: due_date must be a valid ISO-8601 string or empty ''. "
+        "Never pass natural language dates like 'undecided', 'TBD', 'next week' "
+        "\u2014 convert to ISO-8601 or use date_type='no_date' with due_date=''.",
         ToolSensitivity.SAFE,
     ),
     (

@@ -1,10 +1,10 @@
 <script setup lang="ts">
 /**
- * WeekView — Panel B: 7-column week layout.
+ * WeekView — Panel B: 7-row week layout with horizontal scrolling.
  *
- * Shows Mon–Sun columns for the current week with navigation arrows.
- * Tasks are placed in the column matching their due date.
- * Today's column is highlighted.
+ * Shows Mon–Sun as rows. Each row has a day header on the left and
+ * tasks flowing horizontally to the right (queue style).
+ * Today's row is highlighted.
  */
 import { ref, computed } from 'vue'
 import type { DeadlineInfo } from '@/api/agent'
@@ -19,7 +19,10 @@ import {
 import TimelineCard from './TimelineCard.vue'
 
 const props = defineProps<{ deadlines: DeadlineInfo[] }>()
-const emit = defineEmits<{ 'toggle-complete': [id: string, completed: boolean] }>()
+const emit = defineEmits<{
+  'toggle-complete': [id: string, completed: boolean]
+  'open-detail': [task: DeadlineInfo]
+}>()
 
 const weekOffset = ref(0)
 
@@ -70,36 +73,37 @@ function formatDayHeader(d: Date): string {
       </button>
     </div>
 
-    <!-- Column headers -->
-    <div class="grid grid-cols-7 border-b border-gray-200">
+    <!-- Day rows -->
+    <div class="flex-1 overflow-y-auto">
       <div
         v-for="(day, i) in weekDays"
         :key="i"
-        class="border-r border-gray-100 px-1 py-1.5 text-center text-[10px] last:border-r-0"
-        :class="dateToStr(day) === today ? 'bg-blue-50 font-bold text-blue-700' : 'text-gray-500'"
-      >
-        <div>{{ WEEKDAY_LABELS[i] }}</div>
-        <div class="text-xs">{{ formatDayHeader(day) }}</div>
-      </div>
-    </div>
-
-    <!-- Columns with tasks -->
-    <div class="grid flex-1 grid-cols-7 overflow-y-auto">
-      <div
-        v-for="(day, i) in weekDays"
-        :key="i"
-        class="border-r border-gray-100 p-1 last:border-r-0"
+        class="flex border-b border-gray-100"
         :class="dateToStr(day) === today ? 'bg-blue-50/30' : ''"
       >
-        <div class="space-y-1.5">
-          <div v-for="task in tasksFor(day)" :key="task.id">
+        <!-- Day header (fixed left column) -->
+        <div
+          class="flex w-20 flex-shrink-0 flex-col items-center justify-center border-r border-gray-200 py-2"
+          :class="dateToStr(day) === today ? 'bg-blue-50 font-bold text-blue-700' : 'text-gray-500'"
+        >
+          <div class="text-[10px]">{{ WEEKDAY_LABELS[i] }}</div>
+          <div class="text-xs font-medium">{{ formatDayHeader(day) }}</div>
+        </div>
+
+        <!-- Horizontal task queue -->
+        <div class="flex min-h-[56px] flex-1 items-start gap-2 overflow-x-auto p-2">
+          <div v-for="task in tasksFor(day)" :key="task.id" class="w-52 flex-shrink-0">
             <TimelineCard
               :task="task"
               @toggle-complete="(id, c) => emit('toggle-complete', id, c)"
+              @click="emit('open-detail', task)"
             />
           </div>
-          <div v-if="tasksFor(day).length === 0" class="py-4 text-center text-[10px] text-gray-300">
-            —
+          <div
+            v-if="tasksFor(day).length === 0"
+            class="flex items-center text-[10px] text-gray-300"
+          >
+            No tasks
           </div>
         </div>
       </div>
