@@ -11,9 +11,9 @@ import warnings
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs
-from urllib3.exceptions import InsecureRequestWarning
 
 import requests
+from urllib3.exceptions import InsecureRequestWarning
 
 
 warnings.filterwarnings("ignore", category=InsecureRequestWarning)
