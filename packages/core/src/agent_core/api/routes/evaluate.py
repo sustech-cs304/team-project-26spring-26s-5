@@ -79,7 +79,10 @@ EVALUATION_SYSTEM_PROMPT = """你是一位严谨负责的大学课程助教，�
 FILL_BLANK_EVALUATION_SYSTEM_PROMPT = (
     "你是一位严谨负责的大学课程助教，负责评估学生的填空题答案。\n\n"
     "评估规则：\n"
-    "1. 将用户答案与参考答案比较，判断是否一致（忽略首尾空白）\n"
+    "1. 判断用户答案是否正确，遵循以下原则：\n"
+    "   - 意思相同即可，不一定要和参考答案完全相同\n"
+    "   - 如果有多个可接受的正确答案，任意一个正确即可\n"
+    "   - 忽略首尾空白，不区分全角半角\n"
     "2. 答对：返回 correct=true\n"
     "3. 答错：返回 correct=false，并给出：正确答案是什么、简要改进建议\n\n"
     "请以JSON格式返回，不要有其他文字：\n"
@@ -206,6 +209,25 @@ async def evaluate_quiz(
             continue
 
         # AI grading enabled: call LLM
+        # Empty answer: skip LLM, mark as wrong directly
+        if not user_answer.strip():
+            if question.type == "fill_blank":
+                evaluations[question_id] = QuestionEvaluation(
+                    score=0.0,
+                    standard_answer=question.correct_answer,
+                    analysis="（未作答）",
+                    total_score_included=True,
+                )
+            else:
+                # short_answer: empty answer
+                evaluations[question_id] = QuestionEvaluation(
+                    score=0.0,
+                    standard_answer=question.correct_answer,
+                    analysis="（未作答）",
+                    total_score_included=True,
+                )
+            continue
+
         if question.type == "fill_blank":
             system_prompt = FILL_BLANK_EVALUATION_SYSTEM_PROMPT
         else:
@@ -254,11 +276,22 @@ async def evaluate_quiz(
                     total_score_included=True,
                 )
         except (json.JSONDecodeError, ValueError, TypeError, Exception):
-            evaluations[question_id] = QuestionEvaluation(
-                score=0.0,
-                standard_answer=question.correct_answer,
-                analysis="（评估服务暂时不可用，请查看参考答案后自行评判）",
-                total_score_included=True,
-            )
+            # LLM unavailable: fill_blank falls back to exact match
+            if question.type == "fill_blank":
+                max_score_fb = question.score if question.score is not None else 5.0
+                correct_fb = user_answer.strip() == question.correct_answer.strip()
+                evaluations[question_id] = QuestionEvaluation(
+                    score=max_score_fb if correct_fb else 0.0,
+                    standard_answer=question.correct_answer,
+                    analysis="（评估服务暂时不可用，已按自动评分处理）",
+                    total_score_included=True,
+                )
+            else:
+                evaluations[question_id] = QuestionEvaluation(
+                    score=0.0,
+                    standard_answer=question.correct_answer,
+                    analysis="（评估服务暂时不可用，请查看参考答案后自行评判）",
+                    total_score_included=True,
+                )
 
     return EvaluateResponse(evaluations=evaluations)

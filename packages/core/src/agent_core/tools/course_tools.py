@@ -445,7 +445,7 @@ def register_course_tools(registry: ToolRegistry) -> None:
             "Type mapping: 'multiple_choice' = single choice with 4 options; "
             "'true_false' = true/false question with options ['正确', '错误']; "
             "'fill_blank' = fill-in-the-blank, question contains ___ as placeholder, "
-            "answer is the word(s) that fill the blank; "
+            "answer is the word(s) that fill the blank, ONLY ONE blank allowed; "
             "'short_answer' = short answer question, no placeholder, "
             "answer is a concise response.\n"
             "For 'fill_blank': question text must contain ___, "
