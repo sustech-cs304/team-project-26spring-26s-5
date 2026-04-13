@@ -1,0 +1,187 @@
+"""Quiz evaluation route — LLM-assisted grading for short-answer questions."""
+
+import json
+from typing import Any
+
+from fastapi import APIRouter, Depends
+from langchain_core.messages import HumanMessage, SystemMessage
+from langchain_openai import ChatOpenAI
+from pydantic import BaseModel
+
+from agent_core.api.dependencies import get_llm
+from agent_core.models.course_assistant import (
+    QuestionEvaluation,
+    QuizEvaluationData,
+    QuizQuestion,
+)
+
+router = APIRouter()
+
+
+class EvaluateRequest(BaseModel):
+    """Request body for quiz evaluation.
+
+    Attributes:
+        questions: List of quiz questions with correct answers.
+        user_answers: Dict mapping question id (str) to user's answer.
+    """
+
+    questions: list[QuizQuestion]
+    user_answers: dict[str, str]
+
+
+class EvaluateResponse(BaseModel):
+    """Response body for quiz evaluation.
+
+    Attributes:
+        evaluations: Dict mapping question id (str) to evaluation result.
+    """
+
+    evaluations: dict[str, QuestionEvaluation]
+
+
+# ---------------------------------------------------------------------------
+# Evaluation prompt template
+# ---------------------------------------------------------------------------
+
+EVALUATION_SYSTEM_PROMPT = """你是一位严谨负责的大学课程助教，负责评估学生的简答题答案。
+
+评分标准（10分制）：
+- 9-10分：答案完整准确，涵盖所有核心要点，表达清晰
+- 7-8分：答案基本正确，涵盖大部分要点，有轻微遗漏或表述不准确
+- 5-6分：答案涵盖部分要点，存在明显遗漏或错误理解
+- 3-4分：答案仅涉及少量正确内容，理解偏差较大
+- 1-2分：答案基本不相关或严重错误
+- 0分：未作答或完全错误
+
+评估要求：
+1. 仔细阅读题目、参考答案和用户答案
+2. 对照参考答案，分析用户答案的得分点和失分点
+3. 给出1-10之间的分数（保留1位小数）
+4. 用中文撰写分析，指出：
+   - 得分点：用户答案中正确的部分
+   - 失分点：用户答案中遗漏、错误或表述不清的部分
+   - 改进建议：如何完善答案
+
+请以JSON格式返回结果，不要包含任何其他文字：
+{
+    "score": 8.0,
+    "standard_answer": "标准答案的简要描述",
+    "analysis": "得分点/失分点的详细分析"
+}
+
+重要：只返回JSON，不要有markdown代码块、不要有其他说明文字。"""
+
+
+def build_evaluation_prompt(
+    question: QuizQuestion,
+    user_answer: str,
+) -> str:
+    """Build the evaluation prompt for a single question."""
+    question_text = question.question
+    question_type = question.type
+    reference_answer = question.correct_answer
+    explanation = question.explanation or "无"
+
+    return f"""请评估以下简答题：
+
+【题目{question.id}】（{question_type}）
+{question_text}
+
+【参考答案】
+{reference_answer}
+
+【答题要点/解析】
+{explanation}
+
+【学生答案】
+{user_answer if user_answer.strip() else "（未作答）"}
+
+请评估："""
+
+
+# ---------------------------------------------------------------------------
+# Route handler
+# ---------------------------------------------------------------------------
+
+
+@router.post("/evaluate", response_model=EvaluateResponse)
+async def evaluate_quiz(
+    request: EvaluateRequest,
+    llm: ChatOpenAI = Depends(get_llm),
+) -> EvaluateResponse:
+    """Evaluate user quiz answers using LLM.
+
+    Only evaluates short_answer questions. Multiple choice and true/false
+    are auto-scored on the frontend.
+
+    Args:
+        request: Questions and user answers.
+        llm: Injected ChatOpenAI instance.
+
+    Returns:
+        Evaluation results for each question with score, standard answer,
+        and detailed analysis.
+    """
+    evaluations: dict[str, QuestionEvaluation] = {}
+
+    for question in request.questions:
+        question_id = str(question.id)
+
+        # Skip non-short-answer questions (auto-scored on frontend)
+        if question.type != "short_answer":
+            evaluations[question_id] = QuestionEvaluation(
+                score=float(
+                    10.0
+                    if request.user_answers.get(question_id) == question.correct_answer
+                    else 0.0
+                ),
+                standard_answer=question.correct_answer,
+                analysis="（自动评分）"
+                if question.type == "true_false"
+                else "（选择题无需人工评分）",
+            )
+            continue
+
+        user_answer = request.user_answers.get(question_id, "")
+
+        # Build prompt
+        prompt = build_evaluation_prompt(question, user_answer)
+
+        # Call LLM
+        response = await llm.ainvoke(
+            [SystemMessage(content=EVALUATION_SYSTEM_PROMPT), HumanMessage(content=prompt)],
+        )
+
+        content = response.content if hasattr(response, "content") else str(response)
+
+        # Parse JSON response
+        try:
+            # Try to extract JSON from response (in case LLM adds extra text)
+            json_start = content.find("{")
+            json_end = content.rfind("}") + 1
+            if json_start != -1 and json_end > json_start:
+                parsed: dict[str, Any] = json.loads(content[json_start:json_end])
+            else:
+                parsed = json.loads(content)
+
+            score = float(parsed.get("score", 0.0))
+            score = max(0.0, min(10.0, score))  # Clamp to 0-10
+
+            evaluations[question_id] = QuestionEvaluation(
+                score=score,
+                standard_answer=parsed.get("standard_answer", question.correct_answer),
+                analysis=parsed.get(
+                    "analysis",
+                    "（暂无分析）",
+                ),
+            )
+        except (json.JSONDecodeError, ValueError, TypeError, Exception):
+            # Fallback: treat as 0 and provide generic feedback
+            evaluations[question_id] = QuestionEvaluation(
+                score=0.0,
+                standard_answer=question.correct_answer,
+                analysis="（评估服务暂时不可用，请查看参考答案后自行评判）",
+            )
+
+    return EvaluateResponse(evaluations=evaluations)

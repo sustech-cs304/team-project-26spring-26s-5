@@ -31,3 +31,17 @@ class QuizWidgetData(WidgetData):
     show_answers: bool = False
     source_content_preview: str = ""
     metadata: dict = {}
+
+
+class QuestionEvaluation(BaseModel):
+    """Evaluation result for a single question."""
+
+    score: float
+    standard_answer: str
+    analysis: str
+
+
+class QuizEvaluationData(BaseModel):
+    """Evaluation result for all questions in a quiz."""
+
+    evaluations: dict[str, QuestionEvaluation] = {}

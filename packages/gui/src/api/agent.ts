@@ -273,3 +273,47 @@ export async function fetchDeadlines(course?: string, priority?: string): Promis
   const data = await response.json()
   return data.deadlines
 }
+
+// ---------- Quiz Evaluation ----------
+
+/** A single quiz question for evaluation request. */
+export interface QuizQuestionForEval {
+  id: number
+  type: 'multiple_choice' | 'true_false' | 'short_answer'
+  question: string
+  options: string[] | null
+  correct_answer: string
+  explanation: string | null
+}
+
+/** Evaluation result for a single question. */
+export interface QuestionEvaluation {
+  score: number
+  standard_answer: string
+  analysis: string
+}
+
+/** Evaluation result for the whole quiz. */
+export interface QuizEvaluationResult {
+  evaluations: Record<string, QuestionEvaluation>
+}
+
+/**
+ * Evaluate quiz answers using LLM.
+ * Only short_answer questions are sent to LLM for evaluation;
+ * multiple_choice and true_false are auto-scored.
+ */
+export async function evaluateQuiz(
+  questions: QuizQuestionForEval[],
+  userAnswers: Record<string, string>,
+): Promise<QuizEvaluationResult> {
+  const response = await fetch(`${API_BASE}/evaluate`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ questions, user_answers: userAnswers }),
+  })
+  if (!response.ok) {
+    throw new Error(`API error: ${response.status}`)
+  }
+  return response.json()
+}

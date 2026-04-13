@@ -20,6 +20,7 @@ from agent_core.tools.registry import ToolRegistry
 _agent: ReactAgent | None = None
 _store: SessionStore | None = None
 _config: AgentConfig | None = None
+_llm: ChatOpenAI | None = None
 
 
 def _create_tool_registry() -> ToolRegistry:
@@ -81,7 +82,7 @@ async def init_dependencies(config: AgentConfig | None = None) -> None:
     Args:
         config: Optional configuration.
     """
-    global _agent, _store, _config
+    global _agent, _store, _config, _llm
     _config = config or AgentConfig.from_env()
 
     _store = SessionStore(_config.db_path)
@@ -91,15 +92,27 @@ async def init_dependencies(config: AgentConfig | None = None) -> None:
     _agent.session_store = _store
     _agent.approval_handler = make_api_approval_handler
 
+    # Create shared LLM instance for direct use (e.g., evaluation)
+    llm_kwargs: dict[str, Any] = {
+        "model": _config.model_name,
+        "temperature": 0.3,  # Lower temp for evaluation
+    }
+    if _config.openai_api_key:
+        llm_kwargs["api_key"] = _config.openai_api_key
+    if _config.openai_base_url:
+        llm_kwargs["base_url"] = _config.openai_base_url
+    _llm = ChatOpenAI(**llm_kwargs)
+
 
 async def shutdown_dependencies() -> None:
     """Release all singletons (called during lifespan shutdown)."""
-    global _agent, _store, _config
+    global _agent, _store, _config, _llm
     if _store:
         await _store.close()
         _store = None
     _agent = None
     _config = None
+    _llm = None
 
 
 def get_agent() -> ReactAgent:
@@ -151,3 +164,19 @@ def get_store() -> SessionStore:
     if _store is None:
         raise RuntimeError("SessionStore not initialized")
     return _store
+
+
+def get_llm() -> ChatOpenAI:
+    """FastAPI dependency that provides a shared ChatOpenAI instance.
+
+    Used for direct LLM calls outside the agent (e.g., quiz evaluation).
+
+    Returns:
+        A configured ChatOpenAI instance.
+
+    Raises:
+        RuntimeError: If dependencies have not been initialized.
+    """
+    if _llm is None:
+        raise RuntimeError("LLM not initialized")
+    return _llm
