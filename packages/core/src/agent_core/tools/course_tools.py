@@ -435,9 +435,8 @@ def register_course_tools(registry: ToolRegistry) -> None:
     registry.add_tool(
         func=generate_quiz,
         description=(
-            "Format quiz questions into a QuizWidget for frontend display. "
-            "IMPORTANT: This does NOT generate questions — it ONLY formats "
-            "already-generated questions into widget format. "
+            "Generate and display an interactive quiz widget in the sidebar panel. "
+            "This tool takes your question data and renders it as an interactive quiz. "
             "Args: questions_json (str, required) — JSON array of question objects; "
             "quiz_title (str, optional, default '练习题') — title for the quiz panel. "
             "Each question object: {question (str), type (str), correct_answer (str), "
@@ -457,7 +456,6 @@ def register_course_tools(registry: ToolRegistry) -> None:
             "the correct option, e.g. if options are ['静态类型', '动态类型', "
             "'强类型', '弱类型'], correct_answer must be '动态类型', "
             "NOT 'B' or '2'."
-            "Call this after you have generated the question data. "
             "Returns QuizWidgetData JSON that triggers the frontend quiz panel."
         ),
     )
