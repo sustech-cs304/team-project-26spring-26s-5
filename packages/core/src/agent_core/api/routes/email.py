@@ -6,7 +6,7 @@ business logic is delegated to
 """
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 
 from agent_core.api.dependencies import get_email_service
 from agent_core.logging_utils import get_logger
@@ -117,20 +117,13 @@ async def get_email_detail(
 async def get_email_html(
     uid: int,
     service: EmailService = Depends(get_email_service),
-) -> FileResponse:
-    """Serve the cached HTML body of an email for iframe rendering."""
-    detail = await service.get_email_detail(uid)
-    if detail is None:
-        raise HTTPException(status_code=404, detail=_ERR_EMAIL_NOT_FOUND)
-    if not detail.html_local_path:
+) -> Response:
+    """Serve the cached HTML body with CID references rewritten."""
+    html_content = await service.get_html_with_cid_replacement(uid)
+    if html_content is None:
         raise HTTPException(status_code=404, detail="No HTML body available")
 
-    from pathlib import Path
-
-    full_path = Path(service._data_root) / detail.html_local_path
-    if not full_path.is_file():
-        raise HTTPException(status_code=404, detail=_ERR_FILE_NOT_FOUND)
-    return FileResponse(full_path, media_type="text/html")
+    return Response(content=html_content, media_type="text/html")
 
 
 # ------------------------------------------------------------------
@@ -223,9 +216,7 @@ async def test_connection(
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except Exception as exc:
         logger.exception("Connection test failed: %s", exc)
-        raise HTTPException(
-            status_code=500, detail=_ERR_CONNECTION_FAILED
-        ) from exc
+        raise HTTPException(status_code=500, detail=_ERR_CONNECTION_FAILED) from exc
 
 
 # ------------------------------------------------------------------

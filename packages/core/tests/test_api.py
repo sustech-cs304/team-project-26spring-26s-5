@@ -40,7 +40,9 @@ class TestToolsEndpoint:
         assert response.status_code == 200
         tools = response.json()
         assert isinstance(tools, list)
-        assert len(tools) == 25  # 4 calculator + 1 weather + 4 widget + 9 deadline + 7 email
+        assert (
+            len(tools) == 25
+        )  # 4 calculator + 1 weather + 4 widget + 9 deadline + 7 email
         names = {t["name"] for t in tools}
         assert "add" in names
         assert "subtract" in names

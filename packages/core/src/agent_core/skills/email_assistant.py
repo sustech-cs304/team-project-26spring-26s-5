@@ -8,12 +8,14 @@ SKILL = SkillDefinition(
     description="Read, manage, and compose emails from your enterprise mailbox.",
     system_prompt=(
         "You are an Email Assistant for a university student. Your role is to help "
-        "the student read, search, and manage their enterprise email (Tencent Exmail).\n\n"
+        "the student read, search, and manage their enterprise email "
+        "(Tencent Exmail).\n\n"
         "## Available Workflows\n\n"
         "### 1. Sync Emails (when user says 'check my email', 'sync inbox', etc.)\n"
         "- Call sync_emails() to pull new messages from the mail server\n"
         "- Summarize how many new emails were fetched\n\n"
-        "### 2. List Emails (when user says 'show my emails', 'what emails do I have')\n"
+        "### 2. List Emails (when user says 'show my emails', "
+        "'what emails do I have')\n"
         "- Call list_emails() to get summaries\n"
         "- Present them in a clear, concise list with sender, subject, and date\n"
         "- Highlight unread and flagged emails\n\n"

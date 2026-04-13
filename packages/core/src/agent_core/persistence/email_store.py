@@ -1,172 +1,114 @@
-"""SQLite-backed persistence for emails and attachments.
+"""SQLite-backed email persistence — powered by SQLModel async ORM.
 
-Stores email metadata in the ``emails`` table and attachment metadata
-in the ``attachments`` table.  Actual attachment / HTML files live on
-disk; this module only tracks their paths and sizes.
+Provides async CRUD for email records and attachments using SQLModel +
+SQLAlchemy async engine, following the same pattern as
+:class:`~agent_core.persistence.deadline_store.DeadlineStore`.
 
-Usage::
-
-    store = EmailStore(":memory:")
-    await store.initialize()
-    await store.upsert_email(record)
-    emails = await store.list_emails()
-    await store.close()
+The Store layer is a pure executor: it receives well-typed model
+objects from the Service layer and translates them into DB operations.
+No business logic lives here.
 """
 
-from pathlib import Path
+from __future__ import annotations
 
-import aiosqlite
+from sqlalchemy import func
+from sqlalchemy.ext.asyncio import create_async_engine
+from sqlmodel import col, select
+from sqlmodel.ext.asyncio.session import AsyncSession
 
 from agent_core.logging_utils import get_logger
-from agent_core.models.email import AttachmentRecord, EmailRecord
+from agent_core.models.email import (
+    DEFAULT_FETCH_DAYS,
+    AttachmentRecord,
+    EmailRecord,
+    EmailSettingsRecord,
+)
 
 logger = get_logger("persistence.email")
 
-# ---------- Schema ----------
+# ---------------------------------------------------------------------------
+# Setting key constants (used in email_settings table)
+# ---------------------------------------------------------------------------
 
-_EMAILS_SCHEMA_SQL = """
-CREATE TABLE IF NOT EXISTS emails (
-    uid              INTEGER PRIMARY KEY,
-    message_id       TEXT NOT NULL DEFAULT '',
-    subject          TEXT NOT NULL DEFAULT '',
-    sender           TEXT NOT NULL DEFAULT '',
-    sender_name      TEXT NOT NULL DEFAULT '',
-    recipients       TEXT NOT NULL DEFAULT '',
-    cc               TEXT NOT NULL DEFAULT '',
-    date             TEXT NOT NULL DEFAULT '',
-    body_text        TEXT NOT NULL DEFAULT '',
-    html_local_path  TEXT NOT NULL DEFAULT '',
-    is_seen          INTEGER NOT NULL DEFAULT 0,
-    is_flagged       INTEGER NOT NULL DEFAULT 0,
-    is_answered      INTEGER NOT NULL DEFAULT 0,
-    has_attachments  INTEGER NOT NULL DEFAULT 0,
-    synced_at        TEXT NOT NULL DEFAULT ''
-);
-"""
-
-_ATTACHMENTS_SCHEMA_SQL = """
-CREATE TABLE IF NOT EXISTS attachments (
-    id             INTEGER PRIMARY KEY AUTOINCREMENT,
-    email_uid      INTEGER NOT NULL,
-    filename       TEXT NOT NULL DEFAULT '',
-    content_type   TEXT NOT NULL DEFAULT 'application/octet-stream',
-    local_path     TEXT NOT NULL DEFAULT '',
-    file_size      INTEGER NOT NULL DEFAULT 0,
-    download_time  TEXT NOT NULL DEFAULT '',
-    FOREIGN KEY (email_uid) REFERENCES emails(uid) ON DELETE CASCADE
-);
-"""
-
-_EMAIL_SETTINGS_SCHEMA_SQL = """
-CREATE TABLE IF NOT EXISTS email_settings (
-    key    TEXT PRIMARY KEY,
-    value  TEXT NOT NULL DEFAULT ''
-);
-"""
-
-
-class _EmailSettingsKey:
-    """Internal key names for the ``email_settings`` table."""
-
-    FETCH_DAYS = "email_fetch_days"
-    AUTO_SYNC = "auto_sync"
+_KEY_FETCH_DAYS = "email_fetch_days"
+_KEY_AUTO_SYNC = "auto_sync"
 
 
 class EmailStore:
-    """Async SQLite store for email records and attachment metadata.
+    """Async SQLite store for emails, attachments, and email settings.
 
-    Attributes:
-        db_path: Path to the SQLite file (may be ``':memory:'`` for tests).
+    Uses SQLModel + SQLAlchemy async engine — all queries are expressed
+    via the ORM with no hand-written SQL.
+
+    Usage::
+
+        store = EmailStore(":memory:")
+        await store.initialize()
+        await store.upsert_email(record)
+        emails = await store.list_emails()
+        await store.close()
     """
 
-    def __init__(self, db_path: str = "sessions.db") -> None:
+    def __init__(self, db_path: str = "email.db") -> None:
         self.db_path = db_path
-        self._db: aiosqlite.Connection | None = None
-
-    async def initialize(self) -> None:
-        """Open the database and create tables if needed."""
-        if self.db_path != ":memory:":
-            Path(self.db_path).parent.mkdir(parents=True, exist_ok=True)
-        self._db = await aiosqlite.connect(self.db_path)
-        self._db.row_factory = aiosqlite.Row
-        await self._db.executescript(
-            _EMAILS_SCHEMA_SQL + _ATTACHMENTS_SCHEMA_SQL + _EMAIL_SETTINGS_SCHEMA_SQL
-        )
-        await self._db.commit()
-        logger.info("Email store initialized at %s", self.db_path)
-
-    async def close(self) -> None:
-        """Close the database connection."""
-        if self._db:
-            await self._db.close()
-            self._db = None
+        self._engine = None  # type: ignore[assignment]
 
     @property
-    def db(self) -> aiosqlite.Connection:
-        if self._db is None:
-            raise RuntimeError(
-                "EmailStore not initialized — call initialize() first"
-            )
-        return self._db
+    def is_connected(self) -> bool:
+        """Return *True* if the engine has been initialised."""
+        return self._engine is not None
+
+    async def initialize(self) -> None:
+        """Create the async engine and ensure the schema exists."""
+        url = f"sqlite+aiosqlite:///{self.db_path}"
+        self._engine = create_async_engine(url, echo=False)
+        async with self._engine.begin() as conn:
+            await conn.run_sync(EmailRecord.metadata.create_all)
+        logger.info("Email store initialised at %s", self.db_path)
+
+    async def close(self) -> None:
+        """Dispose the engine and release connections."""
+        if self._engine is not None:
+            await self._engine.dispose()
+            self._engine = None
+
+    def _session(self) -> AsyncSession:
+        """Return a new async ORM session."""
+        if self._engine is None:
+            raise RuntimeError("EmailStore not initialised — call initialize() first")
+        return AsyncSession(self._engine)
 
     # ------------------------------------------------------------------
     # Email CRUD
     # ------------------------------------------------------------------
 
-    async def upsert_email(self, record: EmailRecord) -> None:
-        """Insert or update an email record (keyed on UID)."""
-        await self.db.execute(
-            """
-            INSERT INTO emails (
-                uid, message_id, subject, sender, sender_name, recipients,
-                cc, date, body_text, html_local_path,
-                is_seen, is_flagged, is_answered, has_attachments, synced_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            ON CONFLICT(uid) DO UPDATE SET
-                message_id      = excluded.message_id,
-                subject         = excluded.subject,
-                sender          = excluded.sender,
-                sender_name     = excluded.sender_name,
-                recipients      = excluded.recipients,
-                cc              = excluded.cc,
-                date            = excluded.date,
-                body_text       = excluded.body_text,
-                html_local_path = excluded.html_local_path,
-                is_seen         = excluded.is_seen,
-                is_flagged      = excluded.is_flagged,
-                is_answered     = excluded.is_answered,
-                has_attachments = excluded.has_attachments,
-                synced_at       = excluded.synced_at
-            """,
-            (
-                record.uid,
-                record.message_id,
-                record.subject,
-                record.sender,
-                record.sender_name,
-                record.recipients,
-                record.cc,
-                record.date,
-                record.body_text,
-                record.html_local_path,
-                int(record.is_seen),
-                int(record.is_flagged),
-                int(record.is_answered),
-                int(record.has_attachments),
-                record.synced_at,
-            ),
-        )
-        await self.db.commit()
+    async def upsert_email(self, record: EmailRecord) -> EmailRecord:
+        """Insert or update an email record (keyed by ``uid``).
+
+        On conflict the existing row is replaced with the new data.
+        """
+        async with self._session() as session:
+            existing = await session.get(EmailRecord, record.uid)
+            if existing is not None:
+                # Update all fields from the incoming record
+                for field_name in EmailRecord.model_fields:
+                    if field_name == "uid":
+                        continue
+                    setattr(existing, field_name, getattr(record, field_name))
+                session.add(existing)
+                await session.commit()
+                await session.refresh(existing)
+                return existing
+            else:
+                session.add(record)
+                await session.commit()
+                await session.refresh(record)
+                return record
 
     async def get_email(self, uid: int) -> EmailRecord | None:
-        """Fetch a single email by UID, or ``None`` if not found."""
-        async with self.db.execute(
-            "SELECT * FROM emails WHERE uid = ?", (uid,)
-        ) as cursor:
-            row = await cursor.fetchone()
-            if row is None:
-                return None
-            return self._row_to_record(row)
+        """Fetch a single email by UID."""
+        async with self._session() as session:
+            return await session.get(EmailRecord, uid)
 
     async def list_emails(
         self,
@@ -176,237 +118,202 @@ class EmailStore:
         flagged_only: bool = False,
         unseen_only: bool = False,
     ) -> list[EmailRecord]:
-        """List emails ordered by date descending.
-
-        Args:
-            limit: Maximum number of results.
-            offset: Pagination offset.
-            flagged_only: If True, only return flagged (starred) emails.
-            unseen_only: If True, only return unseen emails.
-
-        Returns:
-            List of :class:`EmailRecord` instances.
-        """
-        conditions: list[str] = []
-        params: list[int] = []
+        """Return a paginated list of emails, newest first."""
+        statement = select(EmailRecord)
         if flagged_only:
-            conditions.append("is_flagged = 1")
+            statement = statement.where(EmailRecord.is_flagged == True)  # noqa: E712
         if unseen_only:
-            conditions.append("is_seen = 0")
-        where = ""
-        if conditions:
-            where = "WHERE " + " AND ".join(conditions)
-        sql = f"SELECT * FROM emails {where} ORDER BY date DESC LIMIT ? OFFSET ?"
-        params.extend([limit, offset])
-        async with self.db.execute(sql, params) as cursor:
-            rows = await cursor.fetchall()
-            return [self._row_to_record(r) for r in rows]
+            statement = statement.where(EmailRecord.is_seen == False)  # noqa: E712
+        statement = (
+            statement.order_by(col(EmailRecord.date).desc()).offset(offset).limit(limit)
+        )
+        async with self._session() as session:
+            results = await session.exec(statement)
+            return list(results.all())
 
     async def count_emails(self) -> int:
-        """Return the total number of emails stored."""
-        async with self.db.execute("SELECT COUNT(*) FROM emails") as cursor:
-            row = await cursor.fetchone()
-            return row[0] if row else 0
+        """Return the total number of stored emails."""
+        async with self._session() as session:
+            result = await session.exec(select(func.count()).select_from(EmailRecord))
+            return result.one()
 
     async def get_max_uid(self) -> int:
-        """Return the largest UID in the local store, or 0 if empty."""
-        async with self.db.execute(
-            "SELECT MAX(uid) FROM emails"
-        ) as cursor:
-            row = await cursor.fetchone()
-            return row[0] if row and row[0] is not None else 0
+        """Return the highest UID in the store, or 0 if empty."""
+        async with self._session() as session:
+            result = await session.exec(select(func.max(EmailRecord.uid)))
+            val = result.one()
+            return val if val is not None else 0
 
     async def get_all_uids(self) -> set[int]:
-        """Return a set of all UIDs currently stored."""
-        async with self.db.execute("SELECT uid FROM emails") as cursor:
-            rows = await cursor.fetchall()
-            return {r[0] for r in rows}
+        """Return the set of all stored email UIDs."""
+        async with self._session() as session:
+            result = await session.exec(select(EmailRecord.uid))
+            return set(result.all())
 
     async def update_flags(
-        self, uid: int, *, is_seen: bool | None = None,
-        is_flagged: bool | None = None, is_answered: bool | None = None,
+        self,
+        uid: int,
+        *,
+        is_seen: bool | None = None,
+        is_flagged: bool | None = None,
+        is_answered: bool | None = None,
     ) -> bool:
         """Update flag columns for a single email.
 
-        Only non-``None`` arguments are changed.
-
-        Returns:
-            True if the row was found and updated.
+        Only non-``None`` arguments are applied.  Returns ``True`` if
+        at least one flag was changed.
         """
-        updates: list[str] = []
-        params: list[int] = []
+        updates: dict[str, bool] = {}
         if is_seen is not None:
-            updates.append("is_seen = ?")
-            params.append(int(is_seen))
+            updates["is_seen"] = is_seen
         if is_flagged is not None:
-            updates.append("is_flagged = ?")
-            params.append(int(is_flagged))
+            updates["is_flagged"] = is_flagged
         if is_answered is not None:
-            updates.append("is_answered = ?")
-            params.append(int(is_answered))
+            updates["is_answered"] = is_answered
+
         if not updates:
             return False
-        params.append(uid)
-        sql = f"UPDATE emails SET {', '.join(updates)} WHERE uid = ?"
-        cursor = await self.db.execute(sql, params)
-        await self.db.commit()
-        return cursor.rowcount > 0
+
+        async with self._session() as session:
+            record = await session.get(EmailRecord, uid)
+            if record is None:
+                return False
+            for key, value in updates.items():
+                setattr(record, key, value)
+            session.add(record)
+            await session.commit()
+        return True
 
     async def delete_email(self, uid: int) -> bool:
-        """Delete an email and its attachments from the database.
-
-        Returns:
-            True if the row was found and deleted.
-        """
-        await self.db.execute(
-            "DELETE FROM attachments WHERE email_uid = ?", (uid,)
-        )
-        cursor = await self.db.execute(
-            "DELETE FROM emails WHERE uid = ?", (uid,)
-        )
-        await self.db.commit()
-        return cursor.rowcount > 0
+        """Delete a single email.  Returns ``True`` if a row was removed."""
+        async with self._session() as session:
+            record = await session.get(EmailRecord, uid)
+            if record is None:
+                return False
+            await session.delete(record)
+            await session.commit()
+        return True
 
     async def delete_all_emails(self) -> int:
-        """Delete all emails and attachments. Returns the count deleted."""
-        async with self.db.execute("SELECT COUNT(*) FROM emails") as cur:
-            row = await cur.fetchone()
-            count = row[0] if row else 0
-        await self.db.execute("DELETE FROM attachments")
-        await self.db.execute("DELETE FROM emails")
-        await self.db.commit()
+        """Delete all emails.  Returns the number of rows removed."""
+        async with self._session() as session:
+            result = await session.exec(select(EmailRecord))
+            records = list(result.all())
+            count = len(records)
+            for record in records:
+                await session.delete(record)
+            await session.commit()
         return count
 
     # ------------------------------------------------------------------
-    # Attachments
+    # Attachment CRUD
     # ------------------------------------------------------------------
 
-    async def upsert_attachment(self, att: AttachmentRecord) -> None:
-        """Insert or replace an attachment record."""
-        await self.db.execute(
-            """
-            INSERT INTO attachments (email_uid, filename, content_type,
-                                     local_path, file_size, download_time)
-            VALUES (?, ?, ?, ?, ?, ?)
-            """,
-            (
-                att.email_uid,
-                att.filename,
-                att.content_type,
-                att.local_path,
-                att.file_size,
-                att.download_time,
-            ),
-        )
-        await self.db.commit()
+    async def upsert_attachment(self, att: AttachmentRecord) -> AttachmentRecord:
+        """Insert or update an attachment (dedup by email_uid + filename).
+
+        If an attachment with the same ``email_uid`` and ``filename``
+        already exists, the existing row is updated.  This prevents
+        duplicate attachment records on repeated syncs.
+        """
+        async with self._session() as session:
+            statement = select(AttachmentRecord).where(
+                AttachmentRecord.email_uid == att.email_uid,
+                AttachmentRecord.filename == att.filename,
+            )
+            result = await session.exec(statement)
+            existing = result.first()
+
+            if existing is not None:
+                # Update mutable fields
+                existing.content_type = att.content_type
+                existing.local_path = att.local_path
+                existing.file_size = att.file_size
+                existing.download_time = att.download_time
+                existing.content_id = att.content_id
+                session.add(existing)
+                await session.commit()
+                await session.refresh(existing)
+                return existing
+            else:
+                session.add(att)
+                await session.commit()
+                await session.refresh(att)
+                return att
 
     async def get_attachments(self, email_uid: int) -> list[AttachmentRecord]:
-        """Get all attachment records for a given email UID."""
-        async with self.db.execute(
-            "SELECT * FROM attachments WHERE email_uid = ?", (email_uid,)
-        ) as cursor:
-            rows = await cursor.fetchall()
-            return [self._row_to_attachment(r) for r in rows]
+        """Return all attachments for a given email UID."""
+        async with self._session() as session:
+            result = await session.exec(
+                select(AttachmentRecord).where(AttachmentRecord.email_uid == email_uid)
+            )
+            return list(result.all())
 
     async def delete_attachments_for_email(self, email_uid: int) -> int:
-        """Delete attachment records for a specific email. Returns count."""
-        cursor = await self.db.execute(
-            "DELETE FROM attachments WHERE email_uid = ?", (email_uid,)
-        )
-        await self.db.commit()
-        return cursor.rowcount
+        """Delete all attachments for a given email UID."""
+        async with self._session() as session:
+            result = await session.exec(
+                select(AttachmentRecord).where(AttachmentRecord.email_uid == email_uid)
+            )
+            records = list(result.all())
+            count = len(records)
+            for record in records:
+                await session.delete(record)
+            await session.commit()
+        return count
 
     async def delete_all_attachments(self) -> int:
-        """Delete all attachment records. Returns count."""
-        async with self.db.execute(
-            "SELECT COUNT(*) FROM attachments"
-        ) as cur:
-            row = await cur.fetchone()
-            count = row[0] if row else 0
-        await self.db.execute("DELETE FROM attachments")
-        await self.db.commit()
+        """Delete all attachment records."""
+        async with self._session() as session:
+            result = await session.exec(select(AttachmentRecord))
+            records = list(result.all())
+            count = len(records)
+            for record in records:
+                await session.delete(record)
+            await session.commit()
         return count
 
     # ------------------------------------------------------------------
-    # Email settings (fetch_days, auto_sync)
+    # Settings (key-value in email_settings table)
     # ------------------------------------------------------------------
 
     async def get_setting(self, key: str, default: str = "") -> str:
-        """Read a single email setting."""
-        async with self.db.execute(
-            "SELECT value FROM email_settings WHERE key = ?", (key,)
-        ) as cursor:
-            row = await cursor.fetchone()
-            return row["value"] if row else default
+        """Read a setting value, returning *default* if absent."""
+        async with self._session() as session:
+            record = await session.get(EmailSettingsRecord, key)
+            return record.value if record is not None else default
 
     async def set_setting(self, key: str, value: str) -> None:
-        """Upsert a single email setting."""
-        await self.db.execute(
-            "INSERT INTO email_settings (key, value) VALUES (?, ?)"
-            " ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-            (key, value),
-        )
-        await self.db.commit()
+        """Write a setting value (upsert)."""
+        async with self._session() as session:
+            record = await session.get(EmailSettingsRecord, key)
+            if record is not None:
+                record.value = value
+                session.add(record)
+            else:
+                session.add(EmailSettingsRecord(key=key, value=value))
+            await session.commit()
 
     async def get_fetch_days(self) -> int:
-        """Return the configured fetch-days setting, default 30."""
-        from agent_core.models.email import DEFAULT_FETCH_DAYS
-
-        raw = await self.get_setting(
-            _EmailSettingsKey.FETCH_DAYS, str(DEFAULT_FETCH_DAYS)
-        )
+        """Return the configured fetch-days window."""
+        raw = await self.get_setting(_KEY_FETCH_DAYS, str(DEFAULT_FETCH_DAYS))
         try:
             return int(raw)
         except ValueError:
             return DEFAULT_FETCH_DAYS
 
     async def set_fetch_days(self, days: int) -> None:
-        """Persist the fetch-days setting."""
-        await self.set_setting(_EmailSettingsKey.FETCH_DAYS, str(days))
+        """Persist the fetch-days window."""
+        await self.set_setting(_KEY_FETCH_DAYS, str(days))
 
     async def get_auto_sync(self) -> bool:
-        """Return the auto-sync setting, default True."""
-        raw = await self.get_setting(_EmailSettingsKey.AUTO_SYNC, "1")
-        return raw == "1"
+        """Return whether auto-sync is enabled (default ``True``)."""
+        raw = await self.get_setting(_KEY_AUTO_SYNC, "true")
+        return raw.lower() == "true"
 
     async def set_auto_sync(self, enabled: bool) -> None:
-        """Persist the auto-sync setting."""
-        await self.set_setting(
-            _EmailSettingsKey.AUTO_SYNC, "1" if enabled else "0"
-        )
+        """Persist the auto-sync flag."""
+        await self.set_setting(_KEY_AUTO_SYNC, str(enabled).lower())
 
-    # ------------------------------------------------------------------
-    # Row → model converters
-    # ------------------------------------------------------------------
 
-    @staticmethod
-    def _row_to_record(row: aiosqlite.Row) -> EmailRecord:
-        return EmailRecord(
-            uid=row["uid"],
-            message_id=row["message_id"],
-            subject=row["subject"],
-            sender=row["sender"],
-            sender_name=row["sender_name"],
-            recipients=row["recipients"],
-            cc=row["cc"],
-            date=row["date"],
-            body_text=row["body_text"],
-            html_local_path=row["html_local_path"],
-            is_seen=bool(row["is_seen"]),
-            is_flagged=bool(row["is_flagged"]),
-            is_answered=bool(row["is_answered"]),
-            has_attachments=bool(row["has_attachments"]),
-            synced_at=row["synced_at"],
-        )
-
-    @staticmethod
-    def _row_to_attachment(row: aiosqlite.Row) -> AttachmentRecord:
-        return AttachmentRecord(
-            id=row["id"],
-            email_uid=row["email_uid"],
-            filename=row["filename"],
-            content_type=row["content_type"],
-            local_path=row["local_path"],
-            file_size=row["file_size"],
-            download_time=row["download_time"],
-        )
+__all__ = ["EmailStore"]

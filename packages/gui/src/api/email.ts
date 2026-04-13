@@ -30,6 +30,7 @@ export interface AttachmentInfo {
   email_uid: number
   filename: string
   content_type: string
+  content_id: string
   local_path: string
   file_size: number
   download_time: string
@@ -194,9 +195,7 @@ export async function getEmailSettings(): Promise<EmailSettingsInfo> {
 }
 
 /** Update email-specific settings. */
-export async function updateEmailSettings(
-  settings: EmailSettingsInfo,
-): Promise<EmailSettingsInfo> {
+export async function updateEmailSettings(settings: EmailSettingsInfo): Promise<EmailSettingsInfo> {
   const response = await fetch(`${EMAIL_ENDPOINT}/settings/email`, {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },

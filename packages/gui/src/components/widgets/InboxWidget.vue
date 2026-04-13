@@ -143,7 +143,9 @@ async function handleSend(): Promise<void> {
           />
         </div>
         <div>
-          <label class="block text-xs font-medium text-gray-600 mb-1">{{ t('email.subject') }}</label>
+          <label class="block text-xs font-medium text-gray-600 mb-1">{{
+            t('email.subject')
+          }}</label>
           <input
             v-model="composeSubject"
             type="text"
@@ -197,7 +199,9 @@ async function handleSend(): Promise<void> {
         <button
           class="p-1.5 rounded hover:bg-gray-100"
           :class="emailStore.selectedEmail.is_flagged ? 'text-yellow-500' : 'text-gray-400'"
-          @click="handleToggleStar(emailStore.selectedEmail.uid, emailStore.selectedEmail.is_flagged)"
+          @click="
+            handleToggleStar(emailStore.selectedEmail.uid, emailStore.selectedEmail.is_flagged)
+          "
         >
           <Star v-if="emailStore.selectedEmail.is_flagged" class="w-4 h-4 fill-current" />
           <StarOff v-else class="w-4 h-4" />
@@ -233,10 +237,9 @@ async function handleSend(): Promise<void> {
             class="w-full min-h-[400px] border-0"
             sandbox="allow-same-origin"
           />
-          <pre
-            v-else
-            class="p-4 text-sm text-gray-700 whitespace-pre-wrap font-sans"
-          >{{ emailStore.selectedEmail.body_text }}</pre>
+          <pre v-else class="p-4 text-sm text-gray-700 whitespace-pre-wrap font-sans">{{
+            emailStore.selectedEmail.body_text
+          }}</pre>
         </div>
 
         <!-- Attachments -->
@@ -269,15 +272,23 @@ async function handleSend(): Promise<void> {
         <!-- Filter tabs -->
         <div class="flex gap-1 flex-1">
           <button
-            v-for="f in (['all', 'unread', 'flagged'] as const)"
+            v-for="f in ['all', 'unread', 'flagged'] as const"
             :key="f"
             class="px-3 py-1 text-xs font-medium rounded-full transition-colors"
-            :class="emailStore.filter === f
-              ? 'bg-blue-100 text-blue-700'
-              : 'text-gray-500 hover:bg-gray-100'"
+            :class="
+              emailStore.filter === f
+                ? 'bg-blue-100 text-blue-700'
+                : 'text-gray-500 hover:bg-gray-100'
+            "
             @click="emailStore.setFilter(f)"
           >
-            {{ f === 'all' ? t('email.filterAll') : f === 'unread' ? t('email.filterUnread') : t('email.filterFlagged') }}
+            {{
+              f === 'all'
+                ? t('email.filterAll')
+                : f === 'unread'
+                  ? t('email.filterUnread')
+                  : t('email.filterFlagged')
+            }}
           </button>
         </div>
 
@@ -303,7 +314,10 @@ async function handleSend(): Promise<void> {
       <!-- Email list -->
       <div class="flex-1 overflow-y-auto">
         <!-- Loading state -->
-        <div v-if="emailStore.loading && emailStore.emails.length === 0" class="flex items-center justify-center h-32">
+        <div
+          v-if="emailStore.loading && emailStore.emails.length === 0"
+          class="flex items-center justify-center h-32"
+        >
           <Loader2 class="w-5 h-5 text-gray-400 animate-spin" />
         </div>
 
@@ -314,10 +328,7 @@ async function handleSend(): Promise<void> {
         >
           <Mail class="w-8 h-8 mb-2" />
           <p class="text-sm">{{ t('email.empty') }}</p>
-          <button
-            class="mt-2 text-xs text-blue-600 hover:underline"
-            @click="handleSync"
-          >
+          <button class="mt-2 text-xs text-blue-600 hover:underline" @click="handleSync">
             {{ t('email.syncNow') }}
           </button>
         </div>
@@ -365,16 +376,15 @@ async function handleSend(): Promise<void> {
             <div class="flex flex-col items-center gap-1 flex-shrink-0">
               <button
                 class="p-0.5"
-                :class="email.is_flagged ? 'text-yellow-500' : 'text-gray-300 hover:text-yellow-400'"
+                :class="
+                  email.is_flagged ? 'text-yellow-500' : 'text-gray-300 hover:text-yellow-400'
+                "
                 @click.stop="handleToggleStar(email.uid, email.is_flagged)"
               >
                 <Star v-if="email.is_flagged" class="w-3.5 h-3.5 fill-current" />
                 <Star v-else class="w-3.5 h-3.5" />
               </button>
-              <Paperclip
-                v-if="email.has_attachments"
-                class="w-3.5 h-3.5 text-gray-400"
-              />
+              <Paperclip v-if="email.has_attachments" class="w-3.5 h-3.5 text-gray-400" />
             </div>
           </div>
         </button>

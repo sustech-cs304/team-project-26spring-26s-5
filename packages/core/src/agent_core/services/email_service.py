@@ -14,7 +14,6 @@ Architecture::
 
 from __future__ import annotations
 
-import os
 import shutil
 from pathlib import Path
 
@@ -26,7 +25,6 @@ from agent_core.models.email import (
     EmailConnectionTestResult,
     EmailDetail,
     EmailFlag,
-    EmailRecord,
     EmailSettingsInfo,
     EmailSummary,
     EmailSyncResult,
@@ -124,7 +122,9 @@ class EmailService:
 
         logger.info(
             "Sync complete: %d new, %d updated, %d total",
-            new_count, updated_count, total,
+            new_count,
+            updated_count,
+            total,
         )
         return EmailSyncResult(
             new_count=new_count,
@@ -189,9 +189,7 @@ class EmailService:
     # Flags
     # ------------------------------------------------------------------
 
-    async def update_flag(
-        self, uid: int, flag: EmailFlag, value: bool
-    ) -> bool:
+    async def update_flag(self, uid: int, flag: EmailFlag, value: bool) -> bool:
         """Update a flag both on IMAP and in the local store.
 
         Returns True on success.
@@ -204,7 +202,9 @@ class EmailService:
             logger.warning(
                 "IMAP flag update failed for UID %d flag=%s value=%s; "
                 "updating local store anyway",
-                uid, flag, value,
+                uid,
+                flag,
+                value,
             )
 
         # Update local store
@@ -305,9 +305,7 @@ class EmailService:
         # Reset html_local_path in email records (clear reference, keep record)
         # We don't delete email records — only the cache files.
 
-        logger.info(
-            "Cache cleared: %d files, %d bytes", cleared_files, cleared_bytes
-        )
+        logger.info("Cache cleared: %d files, %d bytes", cleared_files, cleared_bytes)
         return ClearCacheResult(
             cleared_files=cleared_files,
             cleared_bytes=cleared_bytes,
@@ -324,3 +322,54 @@ class EmailService:
                 shutil.rmtree(cache_dir)
         logger.info("Deleted all email data: %d emails", count)
         return count
+
+    async def get_html_with_cid_replacement(self, uid: int) -> str | None:
+        """Get HTML body with CID references replaced by API URLs.
+
+        Args:
+            uid: Email UID.
+
+        Returns:
+            HTML content with rewritten CID refs, or None if not found.
+        """
+        import re
+
+        detail = await self.get_email_detail(uid)
+        if not detail or not detail.html_local_path:
+            return None
+
+        html_path = self._data_root / detail.html_local_path
+        if not html_path.is_file():
+            return None
+
+        html_content = html_path.read_text(encoding="utf-8")
+
+        # Build CID -> attachment API URL mapping
+        cid_map: dict[str, str] = {}
+        for att in detail.attachments:
+            if att.content_id and att.id is not None:
+                url = f"/api/email/{uid}/attachments/{att.id}"
+                cid_map[att.content_id] = url
+            if att.id is not None:
+                url = f"/api/email/{uid}/attachments/{att.id}"
+                cid_map[att.filename] = url
+
+        def replace_cid(match: re.Match[str]) -> str:
+            cid = match.group(1).strip("<>")
+            # Try exact content_id match first, then filename
+            if cid in cid_map:
+                return f'src="{cid_map[cid]}"'
+            # Fuzzy match: CID may contain or be contained by filename
+            for key, url in cid_map.items():
+                if cid in key or key in cid:
+                    return f'src="{url}"'
+            return match.group(0)
+
+        html_content = re.sub(
+            r'src=["\']cid:([^"\']+)["\']',
+            replace_cid,
+            html_content,
+            flags=re.IGNORECASE,
+        )
+
+        return html_content

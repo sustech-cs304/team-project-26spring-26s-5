@@ -59,9 +59,7 @@ async def list_emails(
         flagged_only=flagged_only,
         unseen_only=unseen_only,
     )
-    return json.dumps(
-        [s.model_dump() for s in summaries], ensure_ascii=False, indent=2
-    )
+    return json.dumps([s.model_dump() for s in summaries], ensure_ascii=False, indent=2)
 
 
 async def read_email(uid: int) -> str:

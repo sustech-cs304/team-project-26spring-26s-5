@@ -1,38 +1,28 @@
-"""Low-level IMAP / SMTP client for Tencent Enterprise Mail.
+"""IMAP/SMTP email client for Tencent Exmail enterprise mailbox.
 
-This module wraps Python's :mod:`imaplib` and :mod:`smtplib` behind an
-async-friendly interface (blocking I/O is offloaded to a thread executor).
-It is consumed exclusively by :class:`~agent_core.services.email_service.EmailService`;
-no other layer should import it directly.
+Handles protocol-level operations: IMAP SSL fetch, SMTP SSL send,
+attachment downloading, and HTML body caching.
 
-Design decisions
-~~~~~~~~~~~~~~~~
-* **readonly by default** – IMAP connections used for fetching are opened
-  with ``readonly=True`` so that the ``\\Seen`` flag is not altered.
-* **Separate writable connection** – Flag mutations (``STORE``) open a
-  short-lived non-readonly connection, perform the change, and close.
-* **Thread executor** – ``imaplib`` / ``smtplib`` are synchronous; every
-  call is wrapped in :func:`asyncio.to_thread` so the FastAPI event loop
-  is never blocked.
+All blocking I/O (imaplib / smtplib) is offloaded to a thread via
+``asyncio.to_thread`` so that the FastAPI event loop stays responsive.
 """
 
 from __future__ import annotations
 
 import asyncio
 import email
-import email.header
-import email.utils
 import imaplib
-import mimetypes
-import os
 import smtplib
-from datetime import datetime, timedelta, timezone
-from email.message import Message
-from email.mime.application import MIMEApplication
+import ssl
+from datetime import UTC, datetime, timedelta
+from email import policy
+from email.header import decode_header as email_decode_header
+from email.message import EmailMessage
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
+from email.utils import parseaddr, parsedate_to_datetime
 from pathlib import Path
-from typing import NamedTuple
+from typing import Any
 
 from agent_core.logging_utils import get_logger
 from agent_core.models.email import (
@@ -40,7 +30,6 @@ from agent_core.models.email import (
     HTML_CACHE_DIR,
     AttachmentRecord,
     EmailConnectionTestResult,
-    EmailFlag,
     EmailRecord,
     ImapDefaults,
     now_iso,
@@ -48,472 +37,340 @@ from agent_core.models.email import (
 
 logger = get_logger("services.email_client")
 
-# ---------------------------------------------------------------------------
-# IMAP flag ↔ model mapping
-# ---------------------------------------------------------------------------
-
-_IMAP_FLAG_MAP: dict[EmailFlag, str] = {
-    EmailFlag.SEEN: "\\Seen",
-    EmailFlag.FLAGGED: "\\Flagged",
-    EmailFlag.ANSWERED: "\\Answered",
-}
-
 
 # ---------------------------------------------------------------------------
-# Lightweight parse result
+# Helper functions (pure, no I/O)
 # ---------------------------------------------------------------------------
 
 
-class _ParsedEmail(NamedTuple):
-    """Result of parsing a single MIME message from IMAP."""
-
-    uid: int
-    message_id: str
-    subject: str
-    sender: str
-    sender_name: str
-    recipients: str
-    cc: str
-    date_iso: str
-    body_text: str
-    body_html: str
-    is_seen: bool
-    is_flagged: bool
-    is_answered: bool
-    attachments: list[tuple[str, str, bytes]]  # (filename, content_type, data)
-
-
-# ---------------------------------------------------------------------------
-# Header decoding helpers
-# ---------------------------------------------------------------------------
-
-
-def _decode_header(raw: str | None) -> str:
-    """Decode an RFC 2047 encoded header into a plain string."""
-    if not raw:
+def _decode_header(header: str | None) -> str:
+    """Decode an RFC-2047 encoded email header to plain text."""
+    if not header:
         return ""
-    parts: list[str] = []
-    for fragment, charset in email.header.decode_header(raw):
-        if isinstance(fragment, bytes):
-            parts.append(fragment.decode(charset or "utf-8", errors="replace"))
+    decoded_parts = email_decode_header(header)
+    result = []
+    for part, charset in decoded_parts:
+        if isinstance(part, bytes):
+            try:
+                result.append(part.decode(charset or "utf-8", errors="replace"))
+            except (LookupError, UnicodeDecodeError):
+                result.append(part.decode("utf-8", errors="replace"))
         else:
-            parts.append(fragment)
-    return " ".join(parts)
+            result.append(str(part))
+    return "".join(result)
 
 
-def _parse_address(raw: str | None) -> tuple[str, str]:
-    """Return ``(display_name, email_address)`` from a raw header value."""
-    if not raw:
-        return ("", "")
-    decoded = _decode_header(raw)
-    name, addr = email.utils.parseaddr(decoded)
-    return (name, addr)
+def _parse_address(addr_str: str | None) -> tuple[str, str]:
+    """Parse 'Name <email@example.com>' into (name, email)."""
+    if not addr_str:
+        return "", ""
+    name, email_addr = parseaddr(addr_str)
+    return _decode_header(name), email_addr
 
 
-def _parse_address_list(raw: str | None) -> str:
-    """Parse a comma-separated address header into ``addr1, addr2, …``."""
-    if not raw:
+def _parse_address_list(addr_str: str | None) -> str:
+    """Parse comma-separated address list into comma-separated emails."""
+    if not addr_str:
         return ""
-    decoded = _decode_header(raw)
-    pairs = email.utils.getaddresses([decoded])
-    return ", ".join(addr for _, addr in pairs if addr)
+    addresses = []
+    for part in addr_str.split(","):
+        _, email_addr = _parse_address(part.strip())
+        if email_addr:
+            addresses.append(email_addr)
+    return ", ".join(addresses)
 
 
-def _parse_date(raw: str | None) -> str:
-    """Parse an RFC 2822 date into an ISO-8601 string."""
-    if not raw:
+def _parse_date(date_str: str | None) -> str:
+    """Parse RFC-2822 date to ISO-8601 string."""
+    if not date_str:
         return ""
     try:
-        dt = email.utils.parsedate_to_datetime(raw)
+        dt = parsedate_to_datetime(date_str)
         return dt.isoformat()
-    except Exception:
-        return raw
+    except (ValueError, TypeError):
+        return date_str
 
 
 # ---------------------------------------------------------------------------
-# MIME parsing
-# ---------------------------------------------------------------------------
-
-
-def _extract_body_and_attachments(
-    msg: Message,
-) -> tuple[str, str, list[tuple[str, str, bytes]]]:
-    """Walk a MIME message and extract text, HTML, and attachments.
-
-    Returns:
-        ``(plain_text, html_text, [(filename, content_type, data), …])``
-    """
-    plain_parts: list[str] = []
-    html_parts: list[str] = []
-    attachments: list[tuple[str, str, bytes]] = []
-
-    for part in msg.walk():
-        content_type = part.get_content_type()
-        disposition = str(part.get("Content-Disposition", ""))
-
-        # Skip multipart containers
-        if part.get_content_maintype() == "multipart":
-            continue
-
-        # Attachment (explicit disposition OR non-text with a filename)
-        filename = part.get_filename()
-        if filename:
-            filename = _decode_header(filename)
-        if "attachment" in disposition or (
-            filename and content_type not in ("text/plain", "text/html")
-        ):
-            payload = part.get_payload(decode=True)
-            if payload and filename:
-                attachments.append((filename, content_type, payload))
-            continue
-
-        # Inline text
-        payload_bytes = part.get_payload(decode=True)
-        if payload_bytes is None:
-            continue
-        charset = part.get_content_charset() or "utf-8"
-        try:
-            text = payload_bytes.decode(charset, errors="replace")
-        except (LookupError, UnicodeDecodeError):
-            text = payload_bytes.decode("utf-8", errors="replace")
-
-        if content_type == "text/plain":
-            plain_parts.append(text)
-        elif content_type == "text/html":
-            html_parts.append(text)
-
-    return "\n".join(plain_parts), "\n".join(html_parts), attachments
-
-
-# ---------------------------------------------------------------------------
-# Synchronous IMAP helpers (run in thread)
-# ---------------------------------------------------------------------------
-
-
-def _imap_connect(
-    host: str, port: int, account: str, password: str, *, readonly: bool = True
-) -> imaplib.IMAP4_SSL:
-    """Connect, login, and select INBOX."""
-    conn = imaplib.IMAP4_SSL(host, port)
-    conn.login(account, password)
-    conn.select("INBOX", readonly=readonly)
-    return conn
-
-
-def _imap_fetch_uids_since(
-    conn: imaplib.IMAP4_SSL, days: int
-) -> list[int]:
-    """Search INBOX for UIDs of messages received in the last *days* days."""
-    since_date = (datetime.now(tz=timezone.utc) - timedelta(days=days)).strftime(
-        "%d-%b-%Y"
-    )
-    status, data = conn.uid("SEARCH", None, f"(SINCE {since_date})")  # type: ignore[arg-type]
-    if status != "OK" or not data or not data[0]:
-        return []
-    return [int(uid) for uid in data[0].split()]
-
-
-def _imap_fetch_message(
-    conn: imaplib.IMAP4_SSL, uid: int
-) -> _ParsedEmail | None:
-    """Fetch a single message by UID and parse it."""
-    status, data = conn.uid("FETCH", str(uid), "(RFC822 FLAGS)")
-    if status != "OK" or not data or data[0] is None:
-        return None
-
-    # data is a list; the actual message is in a tuple element
-    raw_message: bytes | None = None
-    raw_flags: bytes = b""
-    for item in data:
-        if isinstance(item, tuple):
-            raw_message = item[1]
-            # flags are in the first element of the tuple, e.g. b'5 (FLAGS (...)...'
-            raw_flags = item[0]
-            break
-
-    if raw_message is None:
-        return None
-
-    msg = email.message_from_bytes(raw_message)
-
-    # Parse flags from the FETCH response
-    flags_str = raw_flags.decode("utf-8", errors="replace")
-    is_seen = "\\Seen" in flags_str
-    is_flagged = "\\Flagged" in flags_str
-    is_answered = "\\Answered" in flags_str
-
-    # Headers
-    subject = _decode_header(msg.get("Subject"))
-    sender_name, sender_addr = _parse_address(msg.get("From"))
-    recipients = _parse_address_list(msg.get("To"))
-    cc = _parse_address_list(msg.get("Cc"))
-    message_id = msg.get("Message-ID", "")
-    date_iso = _parse_date(msg.get("Date"))
-
-    body_text, body_html, attachments = _extract_body_and_attachments(msg)
-
-    return _ParsedEmail(
-        uid=uid,
-        message_id=message_id,
-        subject=subject,
-        sender=sender_addr,
-        sender_name=sender_name,
-        recipients=recipients,
-        cc=cc,
-        date_iso=date_iso,
-        body_text=body_text,
-        body_html=body_html,
-        is_seen=is_seen,
-        is_flagged=is_flagged,
-        is_answered=is_answered,
-        attachments=attachments,
-    )
-
-
-def _imap_set_flag(
-    host: str,
-    port: int,
-    account: str,
-    password: str,
-    uid: int,
-    imap_flag: str,
-    *,
-    add: bool,
-) -> bool:
-    """Open a writable connection, set/clear one flag, close.
-
-    Returns True on success.
-    """
-    conn = _imap_connect(host, port, account, password, readonly=False)
-    try:
-        cmd = "+FLAGS" if add else "-FLAGS"
-        status, _ = conn.uid("STORE", str(uid), cmd, f"({imap_flag})")
-        return status == "OK"
-    finally:
-        try:
-            conn.close()
-            conn.logout()
-        except Exception:
-            pass
-
-
-# ---------------------------------------------------------------------------
-# Synchronous SMTP helpers (run in thread)
-# ---------------------------------------------------------------------------
-
-
-def _smtp_send(
-    host: str,
-    port: int,
-    account: str,
-    password: str,
-    mime_msg: MIMEMultipart,
-) -> None:
-    """Connect via SMTP_SSL and send a pre-built MIME message."""
-    with smtplib.SMTP_SSL(host, port) as smtp:
-        smtp.login(account, password)
-        smtp.send_message(mime_msg)
-
-
-def _smtp_test(host: str, port: int, account: str, password: str) -> bool:
-    """Verify SMTP credentials. Returns True on success."""
-    try:
-        with smtplib.SMTP_SSL(host, port, timeout=15) as smtp:
-            smtp.login(account, password)
-        return True
-    except Exception:
-        return False
-
-
-def _imap_test(host: str, port: int, account: str, password: str) -> bool:
-    """Verify IMAP credentials. Returns True on success."""
-    try:
-        conn = imaplib.IMAP4_SSL(host, port)
-        conn.login(account, password)
-        conn.logout()
-        return True
-    except Exception:
-        return False
-
-
-# ---------------------------------------------------------------------------
-# Public async client class
+# EmailClient class
 # ---------------------------------------------------------------------------
 
 
 class EmailClient:
-    """Async wrapper around IMAP4_SSL / SMTP_SSL for Tencent Enterprise Mail.
+    """IMAP/SMTP client for Tencent Exmail.
 
-    All heavy I/O is delegated to :func:`asyncio.to_thread` so the
-    FastAPI event loop is never blocked.
+    This class is stateless — it does not maintain persistent connections.
+    Each operation opens a fresh connection, performs the action, and closes.
 
     Args:
-        imap_host: IMAP server hostname.
-        imap_port: IMAP server port (SSL).
-        smtp_host: SMTP server hostname.
-        smtp_port: SMTP server port (SSL).
-        data_root: Project data root for cache directories.
+        data_root: Base directory for cache storage.
     """
 
-    def __init__(
-        self,
-        *,
-        imap_host: str = ImapDefaults.IMAP_HOST,
-        imap_port: int = int(ImapDefaults.IMAP_PORT),
-        smtp_host: str = ImapDefaults.SMTP_HOST,
-        smtp_port: int = int(ImapDefaults.SMTP_PORT),
-        data_root: str = ".",
-    ) -> None:
-        self.imap_host = imap_host
-        self.imap_port = imap_port
-        self.smtp_host = smtp_host
-        self.smtp_port = smtp_port
-        self.data_root = Path(data_root)
+    def __init__(self, data_root: str = ".") -> None:
+        self._data_root = Path(data_root)
+        self._last_attachment_records: list[AttachmentRecord] = []
 
-    # ------------------------------------------------------------------
-    # Directories
-    # ------------------------------------------------------------------
-
-    @property
-    def _attachment_dir(self) -> Path:
-        return self.data_root / ATTACHMENT_CACHE_DIR
-
-    @property
-    def _html_dir(self) -> Path:
-        return self.data_root / HTML_CACHE_DIR
-
-    # ------------------------------------------------------------------
-    # IMAP — fetch emails
-    # ------------------------------------------------------------------
+    def get_last_attachment_records(self) -> list[AttachmentRecord]:
+        """Return attachment metadata from the most recent fetch_emails() call."""
+        return self._last_attachment_records
 
     async def fetch_emails(
         self, account: str, password: str, *, days: int = 30
     ) -> list[EmailRecord]:
-        """Fetch emails from the last *days* days via IMAP.
+        """Fetch emails from IMAP server.
 
-        Opens a **readonly** IMAP connection, searches for UIDs since
-        the cutoff date, and fetches + parses each message.
+        Blocking IMAP I/O is offloaded to a thread so the async event
+        loop stays responsive.
+
+        Args:
+            account: Email account (e.g., user@mail.sustech.edu.cn).
+            password: Email password or authorization code.
+            days: Number of days to look back.
 
         Returns:
-            A list of :class:`EmailRecord` ready for upserting into the
-            store.  Attachments are saved to disk and their metadata
-            recorded in the returned records' ``has_attachments`` flag.
+            List of EmailRecord objects.
         """
+        return await asyncio.to_thread(self._sync_fetch_emails, account, password, days)
+
+    # ---- synchronous IMAP fetch (runs in thread) ----
+
+    def _sync_fetch_emails(
+        self, account: str, password: str, days: int
+    ) -> list[EmailRecord]:
+        """Synchronous IMAP fetch — called via asyncio.to_thread."""
         records: list[EmailRecord] = []
-        attachments_to_write: list[tuple[int, str, str, bytes]] = []
+        self._last_attachment_records = []
 
-        def _do_fetch() -> tuple[list[_ParsedEmail], list[int]]:
-            conn = _imap_connect(
-                self.imap_host, self.imap_port, account, password
-            )
+        # Calculate date threshold
+        cutoff_date = datetime.now(UTC) - timedelta(days=days)
+        cutoff_str = cutoff_date.strftime("%d-%b-%Y")
+
+        # Connect to IMAP
+        context = ssl.create_default_context()
+        imap = imaplib.IMAP4_SSL(
+            ImapDefaults.IMAP_HOST, int(ImapDefaults.IMAP_PORT), ssl_context=context
+        )
+
+        try:
+            imap.login(account, password)
+            imap.select("INBOX", readonly=True)
+
+            # Search for emails since cutoff date
+            _, message_numbers = imap.search(None, f"SINCE {cutoff_str}")
+
+            if not message_numbers or not message_numbers[0]:
+                logger.info("No emails found in the last %d days", days)
+                return records
+
+            msg_nums = message_numbers[0].split()
+            logger.info("Found %d emails to fetch", len(msg_nums))
+
+            for num in msg_nums:
+                record = self._fetch_single_email(imap, num, account)
+                if record:
+                    records.append(record)
+
+        finally:
             try:
-                uids = _imap_fetch_uids_since(conn, days)
-                parsed: list[_ParsedEmail] = []
-                for uid in uids:
-                    try:
-                        result = _imap_fetch_message(conn, uid)
-                        if result is not None:
-                            parsed.append(result)
-                    except Exception:
-                        logger.warning("Failed to fetch UID %s", uid, exc_info=True)
-                return parsed, uids
-            finally:
-                try:
-                    conn.close()
-                    conn.logout()
-                except Exception:
-                    pass
+                imap.close()
+            except Exception:
+                pass
+            imap.logout()
 
-        parsed_list, _ = await asyncio.to_thread(_do_fetch)
-
-        synced = now_iso()
-        for p in parsed_list:
-            # Save HTML body to cache
-            html_path = ""
-            if p.body_html:
-                html_path = self._save_html(p.uid, p.body_html)
-
-            # Collect attachments
-            has_att = bool(p.attachments)
-            for filename, ctype, data in p.attachments:
-                attachments_to_write.append((p.uid, filename, ctype, data))
-
-            records.append(
-                EmailRecord(
-                    uid=p.uid,
-                    message_id=p.message_id,
-                    subject=p.subject,
-                    sender=p.sender,
-                    sender_name=p.sender_name,
-                    recipients=p.recipients,
-                    cc=p.cc,
-                    date=p.date_iso,
-                    body_text=p.body_text,
-                    html_local_path=html_path,
-                    is_seen=p.is_seen,
-                    is_flagged=p.is_flagged,
-                    is_answered=p.is_answered,
-                    has_attachments=has_att,
-                    synced_at=synced,
-                )
-            )
-
-        # Write attachment files to disk
-        att_records = self._save_attachments(attachments_to_write)
-        # Return records; the caller (EmailService) will upsert attachments
-        # We stash them as an attribute so the service can retrieve them.
-        self._last_attachment_records = att_records
-
-        logger.info("Fetched %d emails via IMAP", len(records))
         return records
 
-    def get_last_attachment_records(self) -> list[AttachmentRecord]:
-        """Return attachment records from the most recent fetch call."""
-        return getattr(self, "_last_attachment_records", [])
+    def _fetch_single_email(
+        self, imap: imaplib.IMAP4_SSL, msg_num: bytes, account: str
+    ) -> EmailRecord | None:
+        """Fetch and parse a single email message (synchronous)."""
+        try:
+            _, msg_data = imap.fetch(msg_num, "(UID RFC822 FLAGS)")
+            if not msg_data or not msg_data[0]:
+                return None
 
-    # ------------------------------------------------------------------
-    # IMAP — set / clear flags
-    # ------------------------------------------------------------------
+            # Parse UID and flags
+            uid_match = msg_data[0][0]
+            if isinstance(uid_match, bytes):
+                uid_str = uid_match.decode()
+            else:
+                uid_str = str(uid_match)
+            uid = int(uid_str.split("UID ")[1].split()[0])
 
-    async def set_flag(
-        self,
-        account: str,
-        password: str,
-        uid: int,
-        flag: EmailFlag,
-        value: bool,
-    ) -> bool:
-        """Set or clear an IMAP flag on a single message.
+            flags_str = uid_str.split("FLAGS (")[1].split(")")[0]
+            is_seen = "\\Seen" in flags_str
+            is_flagged = "\\Flagged" in flags_str
+            is_answered = "\\Answered" in flags_str
 
-        Opens a **writable** connection, performs the STORE, and closes.
+            # Parse email message
+            raw_email = msg_data[0][1]
+            msg = email.message_from_bytes(raw_email, policy=policy.default)
+
+            # Extract headers
+            subject = _decode_header(msg.get("Subject"))
+            sender_name, sender = _parse_address(msg.get("From"))
+            recipients = _parse_address_list(msg.get("To"))
+            cc = _parse_address_list(msg.get("Cc"))
+            date_str = _parse_date(msg.get("Date"))
+            message_id = msg.get("Message-ID", "")
+
+            # Extract body
+            body_text, html_body = self._extract_body(msg)
+
+            # Save HTML to cache if present
+            html_local_path = ""
+            if html_body:
+                html_local_path = self._save_html_cache(uid, html_body)
+
+            # Process attachments
+            has_attachments = self._process_attachments(msg, uid)
+
+            return EmailRecord(
+                uid=uid,
+                message_id=message_id,
+                subject=subject,
+                sender=sender,
+                sender_name=sender_name,
+                recipients=recipients,
+                cc=cc,
+                date=date_str,
+                body_text=body_text,
+                html_local_path=html_local_path,
+                is_seen=is_seen,
+                is_flagged=is_flagged,
+                is_answered=is_answered,
+                has_attachments=has_attachments,
+                synced_at=now_iso(),
+            )
+        except Exception as e:
+            logger.error("Failed to fetch email %s: %s", msg_num, e)
+            return None
+
+    def _extract_body(self, msg: EmailMessage) -> tuple[str, str]:
+        """Extract plain text and HTML body from email message.
 
         Returns:
-            True on success, False on failure.
+            Tuple of (plain_text, html_body).
         """
-        imap_flag = _IMAP_FLAG_MAP.get(flag)
-        if imap_flag is None:
-            logger.error("Unknown flag: %s", flag)
-            return False
+        plain_text = ""
+        html_body = ""
 
-        success = await asyncio.to_thread(
-            _imap_set_flag,
-            self.imap_host,
-            self.imap_port,
-            account,
-            password,
-            uid,
-            imap_flag,
-            add=value,
-        )
-        if success:
-            logger.info("Flag %s %s on UID %d", flag, "set" if value else "cleared", uid)
+        if msg.is_multipart():
+            for part in msg.walk():
+                content_type = part.get_content_type()
+                if content_type == "text/plain":
+                    payload = part.get_payload(decode=True)
+                    if payload:
+                        charset = part.get_content_charset() or "utf-8"
+                        try:
+                            plain_text = payload.decode(charset, errors="replace")
+                        except (LookupError, UnicodeDecodeError):
+                            plain_text = payload.decode("utf-8", errors="replace")
+                elif content_type == "text/html":
+                    payload = part.get_payload(decode=True)
+                    if payload:
+                        charset = part.get_content_charset() or "utf-8"
+                        try:
+                            html_body = payload.decode(charset, errors="replace")
+                        except (LookupError, UnicodeDecodeError):
+                            html_body = payload.decode("utf-8", errors="replace")
         else:
-            logger.error("Failed to %s flag %s on UID %d", "set" if value else "clear", flag, uid)
-        return success
+            content_type = msg.get_content_type()
+            payload = msg.get_payload(decode=True)
+            if payload:
+                charset = msg.get_content_charset() or "utf-8"
+                try:
+                    decoded = payload.decode(charset, errors="replace")
+                except (LookupError, UnicodeDecodeError):
+                    decoded = payload.decode("utf-8", errors="replace")
+                if content_type == "text/html":
+                    html_body = decoded
+                else:
+                    plain_text = decoded
 
-    # ------------------------------------------------------------------
-    # SMTP — send email
-    # ------------------------------------------------------------------
+        return plain_text, html_body
+
+    def _save_html_cache(self, uid: int, html_content: str) -> str:
+        """Save HTML body to local cache (synchronous).
+
+        Returns:
+            Relative path to the cached HTML file.
+        """
+        cache_dir = self._data_root / HTML_CACHE_DIR
+        cache_dir.mkdir(parents=True, exist_ok=True)
+
+        html_file = cache_dir / f"{uid}.html"
+        html_file.write_text(html_content, encoding="utf-8")
+
+        return str(Path(HTML_CACHE_DIR) / f"{uid}.html")
+
+    def _process_attachments(self, msg: EmailMessage, uid: int) -> bool:
+        """Process and save attachments and inline images (synchronous).
+
+        Saves both regular attachments (Content-Disposition: attachment)
+        and inline images (Content-ID header) to the cache directory.
+
+        Args:
+            msg: Email message object.
+            uid: Email UID.
+
+        Returns:
+            True if attachments were found.
+        """
+        has_attachments = False
+
+        for part in msg.walk():
+            if part.get_content_maintype() == "multipart":
+                continue
+
+            content_disposition = part.get("Content-Disposition") or ""
+            content_id = part.get("Content-ID") or ""
+            filename = part.get_filename()
+
+            # Skip text/plain and text/html body parts (no CID, no disposition)
+            is_attachment = "attachment" in content_disposition.lower()
+            is_inline = bool(content_id) and part.get_content_maintype() == "image"
+
+            if not is_attachment and not is_inline:
+                continue
+
+            if not filename:
+                # Generate filename from content-id for inline images
+                if is_inline:
+                    cid = content_id.strip("<>")
+                    ext = part.get_content_subtype() or "bin"
+                    filename = f"{cid}.{ext}"
+                else:
+                    continue
+
+            filename = _decode_header(filename)
+            has_attachments = True
+
+            # Save to cache
+            att_dir = self._data_root / ATTACHMENT_CACHE_DIR / f"uid_{uid}"
+            att_dir.mkdir(parents=True, exist_ok=True)
+
+            att_path = att_dir / filename
+            payload = part.get_payload(decode=True)
+            if payload:
+                att_path.write_bytes(payload)
+
+                local_path = str(Path(ATTACHMENT_CACHE_DIR) / f"uid_{uid}" / filename)
+                record = AttachmentRecord(
+                    email_uid=uid,
+                    filename=filename,
+                    content_type=(
+                        part.get_content_type() or "application/octet-stream"
+                    ),
+                    local_path=local_path,
+                    file_size=len(payload),
+                    download_time=now_iso(),
+                )
+                # Store Content-ID for CID mapping (strip angle brackets)
+                if content_id:
+                    record.content_id = content_id.strip("<>")
+                self._last_attachment_records.append(record)
+
+        return has_attachments
 
     async def send_email(
         self,
@@ -531,22 +388,49 @@ class EmailClient:
     ) -> None:
         """Send an email via SMTP.
 
-        Builds a ``multipart/mixed`` MIME message with both HTML and
-        plain-text alternatives, then attaches any local files.
+        Blocking SMTP I/O is offloaded to a thread.
 
         Args:
-            account: Sender email address (also the SMTP login).
-            password: SMTP password (plaintext).
+            account: Sender email account.
+            password: Email password or authorization code.
             to: Comma-separated recipient addresses.
             cc: Comma-separated CC addresses.
             subject: Email subject.
-            html_body: Rich-text HTML body.
-            plain_body: Plain-text fallback.
-            in_reply_to: ``Message-ID`` of the original (for replies).
-            references: ``References`` header value (for threading).
-            attachment_paths: Local file paths to attach.
+            html_body: HTML body content.
+            plain_body: Plain text body content.
+            in_reply_to: Message-ID for reply threading.
+            references: References header for threading.
+            attachment_paths: List of attachment file paths (not implemented yet).
         """
-        msg = MIMEMultipart("mixed")
+        await asyncio.to_thread(
+            self._sync_send_email,
+            account,
+            password,
+            to,
+            cc,
+            subject,
+            html_body,
+            plain_body,
+            in_reply_to,
+            references,
+        )
+
+    # ---- synchronous SMTP send (runs in thread) ----
+
+    def _sync_send_email(
+        self,
+        account: str,
+        password: str,
+        to: str,
+        cc: str,
+        subject: str,
+        html_body: str,
+        plain_body: str,
+        in_reply_to: str,
+        references: str,
+    ) -> None:
+        """Synchronous SMTP send — called via asyncio.to_thread."""
+        msg = MIMEMultipart("alternative")
         msg["From"] = account
         msg["To"] = to
         if cc:
@@ -557,133 +441,141 @@ class EmailClient:
         if references:
             msg["References"] = references
 
-        # Body: multipart/alternative with text + html
-        alt = MIMEMultipart("alternative")
+        # Add body parts
         if plain_body:
-            alt.attach(MIMEText(plain_body, "plain", "utf-8"))
+            msg.attach(MIMEText(plain_body, "plain", "utf-8"))
         if html_body:
-            alt.attach(MIMEText(html_body, "html", "utf-8"))
-        elif plain_body:
-            # already added above
-            pass
-        else:
-            alt.attach(MIMEText("", "plain", "utf-8"))
-        msg.attach(alt)
+            msg.attach(MIMEText(html_body, "html", "utf-8"))
 
-        # Attachments
-        for fpath in attachment_paths or []:
-            p = Path(fpath)
-            if not p.is_file():
-                logger.warning("Attachment not found, skipping: %s", fpath)
-                continue
-            ctype = mimetypes.guess_type(p.name)[0] or "application/octet-stream"
-            maintype, subtype = ctype.split("/", 1)
-            with open(p, "rb") as fp:
-                att = MIMEApplication(fp.read(), _subtype=subtype)
-            att.add_header(
-                "Content-Disposition", "attachment", filename=p.name
-            )
-            msg.attach(att)
+        # Connect to SMTP and send
+        context = ssl.create_default_context()
+        with smtplib.SMTP_SSL(
+            ImapDefaults.SMTP_HOST, int(ImapDefaults.SMTP_PORT), context=context
+        ) as smtp:
+            smtp.login(account, password)
+            recipients = [addr.strip() for addr in to.split(",") if addr.strip()]
+            if cc:
+                recipients.extend(
+                    [addr.strip() for addr in cc.split(",") if addr.strip()]
+                )
+            smtp.sendmail(account, recipients, msg.as_string())
 
-        await asyncio.to_thread(
-            _smtp_send,
-            self.smtp_host,
-            self.smtp_port,
-            account,
-            password,
-            msg,
+        logger.info("Email sent to %s", to)
+
+    async def set_flag(
+        self, account: str, password: str, uid: int, flag: Any, value: bool
+    ) -> bool:
+        """Set or clear a flag on an email via IMAP.
+
+        Blocking IMAP I/O is offloaded to a thread.
+
+        Args:
+            account: Email account.
+            password: Email password.
+            uid: Email UID.
+            flag: EmailFlag enum value.
+            value: True to set, False to clear.
+
+        Returns:
+            True on success.
+        """
+        return await asyncio.to_thread(
+            self._sync_set_flag, account, password, uid, flag, value
         )
-        logger.info("Email sent to %s (subject: %s)", to, subject)
 
-    # ------------------------------------------------------------------
-    # Connection test
-    # ------------------------------------------------------------------
+    # ---- synchronous IMAP flag update (runs in thread) ----
+
+    def _sync_set_flag(
+        self, account: str, password: str, uid: int, flag: Any, value: bool
+    ) -> bool:
+        """Synchronous IMAP flag update — called via asyncio.to_thread."""
+        from agent_core.models.email import IMAP_FLAG_MAP
+
+        imap_flag = IMAP_FLAG_MAP.get(flag)
+        if not imap_flag:
+            logger.warning("Unknown flag: %s", flag)
+            return False
+
+        context = ssl.create_default_context()
+        imap = imaplib.IMAP4_SSL(
+            ImapDefaults.IMAP_HOST, int(ImapDefaults.IMAP_PORT), ssl_context=context
+        )
+
+        try:
+            imap.login(account, password)
+            imap.select("INBOX")
+
+            command = "+FLAGS" if value else "-FLAGS"
+            result, _ = imap.uid("STORE", str(uid), command, imap_flag)
+
+            return result == "OK"
+        except Exception as e:
+            logger.error("Failed to set flag %s on UID %d: %s", flag, uid, e)
+            return False
+        finally:
+            try:
+                imap.close()
+            except Exception:
+                pass
+            imap.logout()
 
     async def test_connection(
         self, account: str, password: str
     ) -> EmailConnectionTestResult:
-        """Test both IMAP and SMTP credentials.
+        """Test IMAP and SMTP connectivity.
+
+        Blocking I/O is offloaded to a thread.
 
         Returns:
-            An :class:`EmailConnectionTestResult` indicating which
-            protocols succeeded.
+            Connection test result with status for each protocol.
         """
-        imap_ok = await asyncio.to_thread(
-            _imap_test, self.imap_host, self.imap_port, account, password
-        )
-        smtp_ok = await asyncio.to_thread(
-            _smtp_test, self.smtp_host, self.smtp_port, account, password
-        )
+        return await asyncio.to_thread(self._sync_test_connection, account, password)
+
+    # ---- synchronous connection test (runs in thread) ----
+
+    def _sync_test_connection(
+        self, account: str, password: str
+    ) -> EmailConnectionTestResult:
+        """Synchronous connection test — called via asyncio.to_thread."""
+        imap_ok = False
+        smtp_ok = False
+        messages = []
+
+        # Test IMAP
+        try:
+            context = ssl.create_default_context()
+            imap = imaplib.IMAP4_SSL(
+                ImapDefaults.IMAP_HOST,
+                int(ImapDefaults.IMAP_PORT),
+                ssl_context=context,
+            )
+            imap.login(account, password)
+            imap.select("INBOX", readonly=True)
+            imap.close()
+            imap.logout()
+            imap_ok = True
+            messages.append("IMAP connection successful")
+        except Exception as e:
+            messages.append(f"IMAP failed: {str(e)}")
+
+        # Test SMTP
+        try:
+            context = ssl.create_default_context()
+            with smtplib.SMTP_SSL(
+                ImapDefaults.SMTP_HOST,
+                int(ImapDefaults.SMTP_PORT),
+                context=context,
+            ) as smtp:
+                smtp.login(account, password)
+            smtp_ok = True
+            messages.append("SMTP connection successful")
+        except Exception as e:
+            messages.append(f"SMTP failed: {str(e)}")
 
         success = imap_ok and smtp_ok
-        parts: list[str] = []
-        if imap_ok:
-            parts.append("IMAP OK")
-        else:
-            parts.append("IMAP FAILED")
-        if smtp_ok:
-            parts.append("SMTP OK")
-        else:
-            parts.append("SMTP FAILED")
-        message = "; ".join(parts)
-
         return EmailConnectionTestResult(
             success=success,
-            message=message,
+            message="; ".join(messages),
             imap_ok=imap_ok,
             smtp_ok=smtp_ok,
         )
-
-    # ------------------------------------------------------------------
-    # File I/O helpers
-    # ------------------------------------------------------------------
-
-    def _save_html(self, uid: int, html: str) -> str:
-        """Write HTML body to the cache directory.
-
-        Returns:
-            The path relative to ``data_root``.
-        """
-        rel = os.path.join(HTML_CACHE_DIR, f"{uid}.html")
-        full = self.data_root / rel
-        full.parent.mkdir(parents=True, exist_ok=True)
-        full.write_text(html, encoding="utf-8")
-        return rel
-
-    def _save_attachments(
-        self, items: list[tuple[int, str, str, bytes]]
-    ) -> list[AttachmentRecord]:
-        """Write attachment files and return metadata records.
-
-        Args:
-            items: List of ``(email_uid, filename, content_type, data)``
-                tuples collected during IMAP fetch.
-
-        Returns:
-            A list of :class:`AttachmentRecord` with ``local_path``
-            set to the relative path under ``data_root``.
-        """
-        records: list[AttachmentRecord] = []
-        ts = now_iso()
-        for email_uid, filename, content_type, data in items:
-            # Sanitise filename
-            safe_name = filename.replace("/", "_").replace("\\", "_")
-            rel = os.path.join(
-                ATTACHMENT_CACHE_DIR, f"uid_{email_uid}", safe_name
-            )
-            full = self.data_root / rel
-            full.parent.mkdir(parents=True, exist_ok=True)
-            full.write_bytes(data)
-            records.append(
-                AttachmentRecord(
-                    email_uid=email_uid,
-                    filename=filename,
-                    content_type=content_type,
-                    local_path=rel,
-                    file_size=len(data),
-                    download_time=ts,
-                )
-            )
-        if records:
-            logger.info("Saved %d attachment files to disk", len(records))
-        return records

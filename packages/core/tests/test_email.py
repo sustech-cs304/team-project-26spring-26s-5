@@ -5,7 +5,6 @@ REST API endpoints, LLM tools, and skill registration.
 """
 
 import json
-import os
 from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -144,7 +143,9 @@ class TestEmailModels:
         assert result.total_count == 0
 
     def test_connection_test_result(self) -> None:
-        result = EmailConnectionTestResult(success=True, message="OK", imap_ok=True, smtp_ok=True)
+        result = EmailConnectionTestResult(
+            success=True, message="OK", imap_ok=True, smtp_ok=True
+        )
         assert result.success is True
 
     def test_settings_info_defaults(self) -> None:
@@ -423,9 +424,7 @@ class TestEmailService:
         mock_profile.get_profile = AsyncMock(
             return_value=MagicMock(email_account="user@example.com")
         )
-        mock_profile.get_decrypted_email_password = AsyncMock(
-            return_value="secret"
-        )
+        mock_profile.get_decrypted_email_password = AsyncMock(return_value="secret")
 
         mock_client = AsyncMock(spec=EmailClient)
         mock_client.fetch_emails = AsyncMock(return_value=[])
@@ -538,9 +537,7 @@ class TestEmailService:
         assert await service.count_emails() == 1
 
     @pytest.mark.asyncio
-    async def test_clear_cache(
-        self, service: EmailService, tmp_path: Path
-    ) -> None:
+    async def test_clear_cache(self, service: EmailService, tmp_path: Path) -> None:
         # Create some cache files
         html_dir = tmp_path / HTML_CACHE_DIR
         html_dir.mkdir(parents=True)
@@ -559,9 +556,7 @@ class TestEmailService:
         self, email_store: EmailStore, tmp_path: Path
     ) -> None:
         mock_profile = AsyncMock()
-        mock_profile.get_profile = AsyncMock(
-            return_value=MagicMock(email_account="")
-        )
+        mock_profile.get_profile = AsyncMock(return_value=MagicMock(email_account=""))
         mock_profile.get_decrypted_email_password = AsyncMock(return_value="")
         svc = EmailService(
             email_store=email_store,
@@ -588,9 +583,7 @@ class TestEmailTools:
         mock_profile.get_profile = AsyncMock(
             return_value=MagicMock(email_account="user@example.com")
         )
-        mock_profile.get_decrypted_email_password = AsyncMock(
-            return_value="secret"
-        )
+        mock_profile.get_decrypted_email_password = AsyncMock(return_value="secret")
         mock_client = AsyncMock(spec=EmailClient)
         mock_client.fetch_emails = AsyncMock(return_value=[])
         mock_client.get_last_attachment_records = MagicMock(return_value=[])
@@ -736,7 +729,6 @@ class TestEmailAPI:
     @pytest.fixture
     def client(self):
         """TestClient with mocked email service."""
-        from unittest.mock import patch
 
         from fastapi.testclient import TestClient
 

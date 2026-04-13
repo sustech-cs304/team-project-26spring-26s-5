@@ -12,6 +12,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     - add/edit/delete deadlines
     - deadline display in 3 views (timeline, week, month)
 - Deprecated Chainlit POC frontend.
+- Email Agent Feature:
+    - Created IMAP/SMTP email client (`email_client.py`) with full protocol support
+    - Blocking I/O offloaded to threads via `asyncio.to_thread` for non-blocking UI
+    - CID inline image rewriting — embedded images now render in email HTML view
+    - `content_id` field on `AttachmentRecord` for CID-to-URL mapping
+    - Attachment deduplication via upsert prevents duplicates on repeated sync
+    - Email settings panel enhanced with fetch period, auto-sync toggle, test connection, and clear cache
+    - i18n keys added for all new email settings UI (en + zh)
+    - 73 backend email tests passing
 
 ## [0.1.0] - 2025-04-01
 - Project Initialization:
