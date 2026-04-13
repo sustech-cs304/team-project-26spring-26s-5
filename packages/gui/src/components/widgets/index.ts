@@ -12,7 +12,7 @@ import { WIDGET_TYPES, type WidgetType } from '@/stores/chatConstants'
 
 /** Lazy-loaded Vue component per widget type. */
 export const WIDGET_COMPONENTS: Record<WidgetType, Component> = {
-  [WIDGET_TYPES.CALENDAR]: defineAsyncComponent(() => import('./CalendarWidget.vue')),
+  [WIDGET_TYPES.CALENDAR]: defineAsyncComponent(() => import('./DeadlinePanelWidget.vue')),
   [WIDGET_TYPES.DOCUMENT]: defineAsyncComponent(() => import('./DocumentWidget.vue')),
   [WIDGET_TYPES.COURSE_CARDS]: defineAsyncComponent(() => import('./CourseCardsWidget.vue')),
   [WIDGET_TYPES.SOURCES]: defineAsyncComponent(() => import('./SourcesWidget.vue')),
