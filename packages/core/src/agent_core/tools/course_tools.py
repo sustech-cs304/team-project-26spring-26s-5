@@ -453,6 +453,10 @@ def register_course_tools(registry: ToolRegistry) -> None:
             "correct_answer is the word(s) to fill the blank, e.g. 'interpreted'.\n"
             "For 'short_answer': question is a complete question; "
             "correct_answer is a concise answer, e.g. '因为它简洁易读'."
+            "For 'multiple_choice': correct_answer must be the FULL TEXT of "
+            "the correct option, e.g. if options are ['静态类型', '动态类型', "
+            "'强类型', '弱类型'], correct_answer must be '动态类型', "
+            "NOT 'B' or '2'."
             "Call this after you have generated the question data. "
             "Returns QuizWidgetData JSON that triggers the frontend quiz panel."
         ),
