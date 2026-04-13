@@ -185,9 +185,7 @@ async def evaluate_quiz(
 
         if question.type == "fill_blank" and not use_ai:
             # No AI: exact match scoring for fill_blank
-            max_score = (
-                question.score if question.score is not None else 5.0
-            )
+            max_score = question.score if question.score is not None else 5.0
             correct = user_answer.strip() == question.correct_answer.strip()
             evaluations[question_id] = QuestionEvaluation(
                 score=max_score if correct else 0.0,
@@ -222,25 +220,19 @@ async def evaluate_quiz(
             ],
         )
 
-        content = (
-            response.content if hasattr(response, "content") else str(response)
-        )
+        content = response.content if hasattr(response, "content") else str(response)
 
         try:
             json_start = content.find("{")
             json_end = content.rfind("}") + 1
             if json_start != -1 and json_end > json_start:
-                parsed: dict[str, Any] = json.loads(
-                    content[json_start:json_end]
-                )
+                parsed: dict[str, Any] = json.loads(content[json_start:json_end])
             else:
                 parsed = json.loads(content)
 
             if question.type == "fill_blank":
                 correct = parsed.get("correct", False)
-                max_score_for_q = (
-                    question.score if question.score is not None else 5.0
-                )
+                max_score_for_q = question.score if question.score is not None else 5.0
                 evaluations[question_id] = QuestionEvaluation(
                     score=max_score_for_q if correct else 0.0,
                     standard_answer=question.correct_answer,

@@ -87,15 +87,16 @@ const maxScore = computed(() => {
   return questions.value.reduce((sum, q) => {
     const eval_ = evaluationResults.value[String(q.id)]
     if (eval_ && eval_.total_score_included === false) return sum
-    return sum + (
-      q.score ??
-      (q.type === 'multiple_choice'
-        ? 3
-        : q.type === 'true_false'
-          ? 1
-          : q.type === 'fill_blank'
-            ? 5
-            : 10)
+    return (
+      sum +
+      (q.score ??
+        (q.type === 'multiple_choice'
+          ? 3
+          : q.type === 'true_false'
+            ? 1
+            : q.type === 'fill_blank'
+              ? 5
+              : 10))
     )
   }, 0)
 })
@@ -162,7 +163,11 @@ async function submitQuiz(): Promise<void> {
               : 10),
     }))
 
-    const result: QuizEvaluationResult = await evaluateQuiz(questionsForApi, userAnswersForApi, useAiGrading.value)
+    const result: QuizEvaluationResult = await evaluateQuiz(
+      questionsForApi,
+      userAnswersForApi,
+      useAiGrading.value,
+    )
     evaluationResults.value = result.evaluations
   } catch (err) {
     console.error('Evaluation failed:', err)
