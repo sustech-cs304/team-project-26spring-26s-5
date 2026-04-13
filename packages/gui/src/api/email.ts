@@ -5,6 +5,46 @@
 
 const API_BASE = import.meta.env.VITE_API_BASE_URL || '/api'
 const EMAIL_ENDPOINT = `${API_BASE}/email`
+const CREDENTIALS_MISSING_CODE = 'EMAIL_CREDENTIALS_MISSING'
+
+interface ApiErrorPayload {
+  detail?:
+    | string
+    | {
+        code?: string
+        message?: string
+      }
+}
+
+async function buildApiError(response: Response, fallback: string): Promise<Error> {
+  let detailMessage = ''
+  let detailCode = ''
+
+  try {
+    const payload = (await response.json()) as ApiErrorPayload
+    if (typeof payload.detail === 'string') {
+      detailMessage = payload.detail
+    } else if (payload.detail && typeof payload.detail === 'object') {
+      detailCode = payload.detail.code ?? ''
+      detailMessage = payload.detail.message ?? ''
+    }
+  } catch {
+    // ignore non-JSON error bodies
+  }
+
+  if (detailMessage) {
+    if (detailCode) {
+      return new Error(`${fallback} [${detailCode}]: ${detailMessage}`)
+    }
+    return new Error(`${fallback}: ${detailMessage}`)
+  }
+
+  if (response.status === 428) {
+    return new Error(`${fallback} [${CREDENTIALS_MISSING_CODE}]`)
+  }
+
+  return new Error(`${fallback}: ${response.status}`)
+}
 
 // ---------------------------------------------------------------------------
 // Types
@@ -105,7 +145,7 @@ export async function syncEmails(days?: number): Promise<EmailSyncResult> {
   const response = await fetch(`${EMAIL_ENDPOINT}/sync${params}`, {
     method: 'POST',
   })
-  if (!response.ok) throw new Error(`Sync failed: ${response.status}`)
+  if (!response.ok) throw await buildApiError(response, 'Sync failed')
   return (await response.json()) as EmailSyncResult
 }
 
@@ -124,14 +164,14 @@ export async function listEmails(options?: {
 
   const qs = params.toString()
   const response = await fetch(`${EMAIL_ENDPOINT}${qs ? `?${qs}` : ''}`)
-  if (!response.ok) throw new Error(`List emails failed: ${response.status}`)
+  if (!response.ok) throw await buildApiError(response, 'List emails failed')
   return (await response.json()) as EmailSummary[]
 }
 
 /** Get email count. */
 export async function countEmails(): Promise<number> {
   const response = await fetch(`${EMAIL_ENDPOINT}/count`)
-  if (!response.ok) throw new Error(`Count failed: ${response.status}`)
+  if (!response.ok) throw await buildApiError(response, 'Count failed')
   const data = (await response.json()) as { total: number }
   return data.total
 }
@@ -139,7 +179,7 @@ export async function countEmails(): Promise<number> {
 /** Get full email detail by UID. */
 export async function getEmailDetail(uid: number): Promise<EmailDetail> {
   const response = await fetch(`${EMAIL_ENDPOINT}/${uid}`)
-  if (!response.ok) throw new Error(`Get email failed: ${response.status}`)
+  if (!response.ok) throw await buildApiError(response, 'Get email failed')
   return (await response.json()) as EmailDetail
 }
 
@@ -164,7 +204,7 @@ export async function updateEmailFlag(
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ flag, value }),
   })
-  if (!response.ok) throw new Error(`Update flag failed: ${response.status}`)
+  if (!response.ok) throw await buildApiError(response, 'Update flag failed')
   return (await response.json()) as { success: boolean }
 }
 
@@ -175,7 +215,7 @@ export async function sendEmail(request: SendEmailRequest): Promise<void> {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(request),
   })
-  if (!response.ok) throw new Error(`Send email failed: ${response.status}`)
+  if (!response.ok) throw await buildApiError(response, 'Send email failed')
 }
 
 /** Test IMAP/SMTP connection. */
@@ -183,14 +223,14 @@ export async function testEmailConnection(): Promise<EmailConnectionTestResult> 
   const response = await fetch(`${EMAIL_ENDPOINT}/test-connection`, {
     method: 'POST',
   })
-  if (!response.ok) throw new Error(`Connection test failed: ${response.status}`)
+  if (!response.ok) throw await buildApiError(response, 'Connection test failed')
   return (await response.json()) as EmailConnectionTestResult
 }
 
 /** Get email-specific settings. */
 export async function getEmailSettings(): Promise<EmailSettingsInfo> {
   const response = await fetch(`${EMAIL_ENDPOINT}/settings/email`)
-  if (!response.ok) throw new Error(`Get settings failed: ${response.status}`)
+  if (!response.ok) throw await buildApiError(response, 'Get settings failed')
   return (await response.json()) as EmailSettingsInfo
 }
 
@@ -201,7 +241,7 @@ export async function updateEmailSettings(settings: EmailSettingsInfo): Promise<
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(settings),
   })
-  if (!response.ok) throw new Error(`Update settings failed: ${response.status}`)
+  if (!response.ok) throw await buildApiError(response, 'Update settings failed')
   return (await response.json()) as EmailSettingsInfo
 }
 
@@ -210,6 +250,6 @@ export async function clearEmailCache(): Promise<ClearCacheResult> {
   const response = await fetch(`${EMAIL_ENDPOINT}/cache`, {
     method: 'DELETE',
   })
-  if (!response.ok) throw new Error(`Clear cache failed: ${response.status}`)
+  if (!response.ok) throw await buildApiError(response, 'Clear cache failed')
   return (await response.json()) as ClearCacheResult
 }

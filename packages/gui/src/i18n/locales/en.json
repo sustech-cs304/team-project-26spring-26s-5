@@ -133,16 +133,17 @@
     "sync": "Sync emails",
     "syncNow": "Sync now",
     "to": "To",
-    "toPlaceholder": "recipient@example.com",
+    "toPlaceholder": "Enter recipient email (example: recipient at example.com)",
     "cc": "Cc",
-    "ccPlaceholder": "cc@example.com (optional)",
+    "ccPlaceholder": "Enter CC email (optional)",
     "subject": "Subject",
     "body": "Body",
     "attachments": "Attachments",
     "noSubject": "(No Subject)",
     "empty": "No emails",
     "syncSuccess": "Synced {new} new email(s), {total} total",
-    "sendSuccess": "Email sent successfully"
+    "sendSuccess": "Email sent successfully",
+    "credentialsRequired": "Please configure your email account and password in Settings first."
   },
   "errors": {
     "loadSettings": "Failed to load settings",

@@ -12,6 +12,7 @@ from __future__ import annotations
 import asyncio
 import email
 import imaplib
+import re
 import smtplib
 import ssl
 from datetime import UTC, datetime, timedelta
@@ -36,6 +37,9 @@ from agent_core.models.email import (
 )
 
 logger = get_logger("services.email_client")
+
+_UID_PATTERN = re.compile(r"UID\s+(\d+)")
+_FLAGS_PATTERN = re.compile(r"FLAGS\s+\(([^)]*)\)")
 
 
 # ---------------------------------------------------------------------------
@@ -184,25 +188,28 @@ class EmailClient:
     ) -> EmailRecord | None:
         """Fetch and parse a single email message (synchronous)."""
         try:
-            _, msg_data = imap.fetch(msg_num, "(UID RFC822 FLAGS)")
-            if not msg_data or not msg_data[0]:
+            status, msg_data = imap.fetch(msg_num, "(UID RFC822 FLAGS)")
+            if status != "OK" or not msg_data:
                 return None
 
-            # Parse UID and flags
-            uid_match = msg_data[0][0]
-            if isinstance(uid_match, bytes):
-                uid_str = uid_match.decode()
-            else:
-                uid_str = str(uid_match)
-            uid = int(uid_str.split("UID ")[1].split()[0])
+            uid_meta, raw_email = self._extract_fetch_payload(msg_data)
+            if not raw_email:
+                logger.warning("Skipping email %s: missing RFC822 payload", msg_num)
+                return None
 
-            flags_str = uid_str.split("FLAGS (")[1].split(")")[0]
+            uid = self._parse_uid_from_meta(uid_meta)
+            if uid is None:
+                uid = self._fetch_uid_fallback(imap, msg_num)
+            if uid is None:
+                logger.warning("Skipping email %s: unable to parse UID", msg_num)
+                return None
+
+            flags_str = self._parse_flags_from_meta(uid_meta)
             is_seen = "\\Seen" in flags_str
             is_flagged = "\\Flagged" in flags_str
             is_answered = "\\Answered" in flags_str
 
             # Parse email message
-            raw_email = msg_data[0][1]
             msg = email.message_from_bytes(raw_email, policy=policy.default)
 
             # Extract headers
@@ -244,6 +251,59 @@ class EmailClient:
         except Exception as e:
             logger.error("Failed to fetch email %s: %s", msg_num, e)
             return None
+
+    def _extract_fetch_payload(self, msg_data: list[Any]) -> tuple[str, bytes | None]:
+        """Extract IMAP metadata line and RFC822 payload from fetch response."""
+        uid_meta = ""
+        raw_email: bytes | None = None
+
+        for item in msg_data:
+            if not isinstance(item, tuple) or len(item) < 2:
+                continue
+            meta_part, body_part = item[0], item[1]
+            if isinstance(meta_part, bytes):
+                uid_meta = meta_part.decode(errors="replace")
+            elif meta_part is not None:
+                uid_meta = str(meta_part)
+            if isinstance(body_part, (bytes, bytearray)):
+                raw_email = bytes(body_part)
+                break
+
+        return uid_meta, raw_email
+
+    def _parse_uid_from_meta(self, uid_meta: str) -> int | None:
+        """Parse UID from an IMAP fetch metadata line."""
+        match = _UID_PATTERN.search(uid_meta)
+        if not match:
+            return None
+        return int(match.group(1))
+
+    def _parse_flags_from_meta(self, uid_meta: str) -> str:
+        """Parse FLAGS content from an IMAP fetch metadata line."""
+        match = _FLAGS_PATTERN.search(uid_meta)
+        if not match:
+            return ""
+        return match.group(1)
+
+    def _fetch_uid_fallback(
+        self, imap: imaplib.IMAP4_SSL, msg_num: bytes
+    ) -> int | None:
+        """Fallback: fetch UID only when full fetch metadata is incomplete."""
+        status, uid_data = imap.fetch(msg_num, "(UID)")
+        if status != "OK" or not uid_data:
+            return None
+
+        for item in uid_data:
+            if not isinstance(item, tuple) or not item:
+                continue
+            meta = item[0]
+            meta_text = (
+                meta.decode(errors="replace") if isinstance(meta, bytes) else str(meta)
+            )
+            uid = self._parse_uid_from_meta(meta_text)
+            if uid is not None:
+                return uid
+        return None
 
     def _extract_body(self, msg: EmailMessage) -> tuple[str, str]:
         """Extract plain text and HTML body from email message.

@@ -33,8 +33,18 @@ _ERR_SYNC_FAILED = "Email sync failed"
 _ERR_SEND_FAILED = "Failed to send email"
 _ERR_FLAG_FAILED = "Failed to update flag"
 _ERR_CONNECTION_FAILED = "Connection test failed"
-_ERR_CREDENTIALS_MISSING = "Email credentials not configured"
 _ERR_FILE_NOT_FOUND = "File not found"
+_ERR_CREDENTIALS_CODE = "EMAIL_CREDENTIALS_MISSING"
+
+
+def _raise_credentials_http_error(exc: ValueError) -> None:
+    raise HTTPException(
+        status_code=428,
+        detail={
+            "code": _ERR_CREDENTIALS_CODE,
+            "message": str(exc),
+        },
+    ) from exc
 
 
 # ------------------------------------------------------------------
@@ -59,7 +69,7 @@ async def sync_emails(
     try:
         return await service.sync_emails(days=days)
     except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
+        _raise_credentials_http_error(exc)
     except Exception as exc:
         logger.exception("Sync failed: %s", exc)
         raise HTTPException(status_code=500, detail=_ERR_SYNC_FAILED) from exc
@@ -173,7 +183,7 @@ async def update_flag(
         ok = await service.update_flag(uid, request.flag, request.value)
         return {"success": ok}
     except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
+        _raise_credentials_http_error(exc)
     except Exception as exc:
         logger.exception("Flag update failed: %s", exc)
         raise HTTPException(status_code=500, detail=_ERR_FLAG_FAILED) from exc
@@ -194,7 +204,7 @@ async def send_email(
         await service.send_email(request)
         return {"status": "sent"}
     except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
+        _raise_credentials_http_error(exc)
     except Exception as exc:
         logger.exception("Send failed: %s", exc)
         raise HTTPException(status_code=500, detail=_ERR_SEND_FAILED) from exc
@@ -213,7 +223,7 @@ async def test_connection(
     try:
         return await service.test_connection()
     except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
+        _raise_credentials_http_error(exc)
     except Exception as exc:
         logger.exception("Connection test failed: %s", exc)
         raise HTTPException(status_code=500, detail=_ERR_CONNECTION_FAILED) from exc

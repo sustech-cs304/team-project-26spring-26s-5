@@ -133,16 +133,17 @@
     "sync": "同步邮件",
     "syncNow": "立即同步",
     "to": "收件人",
-    "toPlaceholder": "收件人@example.com",
+    "toPlaceholder": "请输入收件人邮箱（示例：student at example.com）",
     "cc": "抄送",
-    "ccPlaceholder": "抄送@example.com（可选）",
+    "ccPlaceholder": "请输入抄送邮箱（可选）",
     "subject": "主题",
     "body": "正文",
     "attachments": "附件",
     "noSubject": "（无主题）",
     "empty": "暂无邮件",
     "syncSuccess": "已同步 {new} 封新邮件，共 {total} 封",
-    "sendSuccess": "邮件发送成功"
+    "sendSuccess": "邮件发送成功",
+    "credentialsRequired": "请先在设置中配置邮箱账号与密码后再同步或发送邮件。"
   },
   "errors": {
     "loadSettings": "加载设置失败",

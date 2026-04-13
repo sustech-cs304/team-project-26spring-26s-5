@@ -36,6 +36,9 @@ const composeCc = ref('')
 const composeSubject = ref('')
 const composeBody = ref('')
 
+// Credentials error banner (shown instead of window.alert)
+const credentialsError = ref('')
+
 onMounted(async () => {
   await emailStore.fetchEmails()
 })
@@ -61,7 +64,15 @@ function formatFileSize(bytes: number): string {
 }
 
 async function handleSync(): Promise<void> {
-  await emailStore.sync()
+  credentialsError.value = ''
+  try {
+    await emailStore.sync()
+  } catch (e: unknown) {
+    const message = e instanceof Error ? e.message : String(e)
+    if (message.includes('EMAIL_CREDENTIALS_MISSING')) {
+      credentialsError.value = t('email.credentialsRequired')
+    }
+  }
 }
 
 async function handleSelectEmail(uid: number): Promise<void> {
@@ -95,18 +106,38 @@ function handleNewEmail(): void {
 }
 
 async function handleSend(): Promise<void> {
-  await emailStore.send({
-    to: composeTo.value,
-    cc: composeCc.value || undefined,
-    subject: composeSubject.value,
-    plain_body: composeBody.value,
-    in_reply_to: emailStore.replyTo?.message_id || undefined,
-  })
+  credentialsError.value = ''
+  try {
+    await emailStore.send({
+      to: composeTo.value,
+      cc: composeCc.value || undefined,
+      subject: composeSubject.value,
+      plain_body: composeBody.value,
+      in_reply_to: emailStore.replyTo?.message_id || undefined,
+    })
+  } catch (e: unknown) {
+    const message = e instanceof Error ? e.message : String(e)
+    if (message.includes('EMAIL_CREDENTIALS_MISSING')) {
+      credentialsError.value = t('email.credentialsRequired')
+    }
+  }
 }
 </script>
 
 <template>
   <div class="flex flex-col h-full">
+    <!-- Credentials error banner -->
+    <div
+      v-if="credentialsError"
+      class="flex items-center justify-between gap-2 px-4 py-2 bg-amber-50 border-b border-amber-200 text-amber-800 text-xs"
+      role="alert"
+    >
+      <span>{{ credentialsError }}</span>
+      <button class="ml-2 text-amber-600 hover:text-amber-800" @click="credentialsError = ''">
+        ✕
+      </button>
+    </div>
+
     <!-- ===== COMPOSE VIEW ===== -->
     <div v-if="emailStore.composeOpen" class="flex flex-col h-full">
       <!-- Compose header -->

@@ -408,6 +408,30 @@ class TestEmailClientHelpers:
         result = _parse_date("not a date")
         assert result == "not a date"
 
+    def test_parse_uid_from_meta(self) -> None:
+        client = EmailClient()
+        assert client._parse_uid_from_meta("1 (UID 123 FLAGS (\\Seen))") == 123
+        assert client._parse_uid_from_meta("1 (FLAGS (\\Seen))") is None
+
+    def test_parse_flags_from_meta(self) -> None:
+        client = EmailClient()
+        assert (
+            client._parse_flags_from_meta("1 (UID 123 FLAGS (\\Seen \\Flagged))")
+            == "\\Seen \\Flagged"
+        )
+        assert client._parse_flags_from_meta("1 (UID 123 RFC822 {100})") == ""
+
+    def test_extract_fetch_payload(self) -> None:
+        client = EmailClient()
+        msg_data = [
+            b")",
+            (b"1 (UID 123 FLAGS (\\Seen) RFC822 {3}", b"abc"),
+            b")",
+        ]
+        uid_meta, raw_email = client._extract_fetch_payload(msg_data)
+        assert "UID 123" in uid_meta
+        assert raw_email == b"abc"
+
 
 # ===========================================================================
 # EmailService tests (mocked client)
@@ -774,3 +798,22 @@ class TestEmailAPI:
         data = resp.json()
         assert data["email_fetch_days"] == 7
         assert data["auto_sync"] is False
+
+    def test_sync_returns_428_when_credentials_missing(self, client) -> None:
+        from unittest.mock import AsyncMock
+
+        from agent_core.api.dependencies import get_email_service
+
+        mock_service = AsyncMock()
+        mock_service.sync_emails = AsyncMock(
+            side_effect=ValueError("Email credentials not configured")
+        )
+        client.app.dependency_overrides[get_email_service] = lambda: mock_service
+        try:
+            resp = client.post("/email/sync")
+        finally:
+            client.app.dependency_overrides.clear()
+
+        assert resp.status_code == 428
+        detail = resp.json().get("detail", {})
+        assert detail.get("code") == "EMAIL_CREDENTIALS_MISSING"
