@@ -69,14 +69,32 @@ const totalScore = computed(() => {
     if (q.type === 'fill_blank' && eval_) {
       return sum + eval_.score
     }
-    const questionScore = q.score ?? (q.type === 'multiple_choice' ? 3 : q.type === 'true_false' ? 1 : q.type === 'fill_blank' ? 5 : 10)
+    const questionScore =
+      q.score ??
+      (q.type === 'multiple_choice'
+        ? 3
+        : q.type === 'true_false'
+          ? 1
+          : q.type === 'fill_blank'
+            ? 5
+            : 10)
     return sum + (userAnswers.value[q.id] === q.correct_answer ? questionScore : 0)
   }, 0)
 })
 
 const maxScore = computed(() => {
   return questions.value.reduce((sum, q) => {
-    return sum + (q.score ?? (q.type === 'multiple_choice' ? 3 : q.type === 'true_false' ? 1 : q.type === 'fill_blank' ? 5 : 10))
+    return (
+      sum +
+      (q.score ??
+        (q.type === 'multiple_choice'
+          ? 3
+          : q.type === 'true_false'
+            ? 1
+            : q.type === 'fill_blank'
+              ? 5
+              : 10))
+    )
   }, 0)
 })
 
@@ -131,7 +149,15 @@ async function submitQuiz(): Promise<void> {
       options: q.options,
       correct_answer: q.correct_answer,
       explanation: q.explanation,
-      score: q.score ?? (q.type === 'multiple_choice' ? 3 : q.type === 'true_false' ? 1 : q.type === 'fill_blank' ? 5 : 10),
+      score:
+        q.score ??
+        (q.type === 'multiple_choice'
+          ? 3
+          : q.type === 'true_false'
+            ? 1
+            : q.type === 'fill_blank'
+              ? 5
+              : 10),
     }))
 
     const result: QuizEvaluationResult = await evaluateQuiz(questionsForApi, userAnswersForApi)
@@ -337,7 +363,11 @@ function getEvaluation(questionId: number): QuestionEvaluation | null {
               </span>
               <!-- fill_blank and short_answer score badge -->
               <span
-                v-if="submitted && (question.type === 'fill_blank' || question.type === 'short_answer') && getEvaluation(question.id)"
+                v-if="
+                  submitted &&
+                  (question.type === 'fill_blank' || question.type === 'short_answer') &&
+                  getEvaluation(question.id)
+                "
                 class="inline-block ml-1.5 px-2 py-0.5 text-xs rounded-full"
                 :class="
                   getEvaluation(question.id)!.score >= 7
@@ -347,7 +377,9 @@ function getEvaluation(questionId: number): QuestionEvaluation | null {
                       : 'bg-red-100 text-red-700'
                 "
               >
-                {{ getEvaluation(question.id)!.score }}/{{ question.score ?? (question.type === 'fill_blank' ? 5 : 10) }}
+                {{ getEvaluation(question.id)!.score }}/{{
+                  question.score ?? (question.type === 'fill_blank' ? 5 : 10)
+                }}
               </span>
             </div>
             <!-- Result icon -->
@@ -429,7 +461,9 @@ function getEvaluation(questionId: number): QuestionEvaluation | null {
               v-model="userAnswers[question.id]"
               class="w-full p-3 border border-gray-200 rounded-lg text-sm resize-none focus:outline-none focus:ring-2 focus:ring-purple-300 focus:border-purple-300 transition-colors"
               rows="3"
-              :placeholder="question.type === 'fill_blank' ? '请填入空白处的答案...' : '请输入你的答案...'"
+              :placeholder="
+                question.type === 'fill_blank' ? '请填入空白处的答案...' : '请输入你的答案...'
+              "
             />
           </div>
 
@@ -471,7 +505,9 @@ function getEvaluation(questionId: number): QuestionEvaluation | null {
                 >
                   {{ getEvaluation(question.id)!.score }}
                 </span>
-                <span class="text-gray-400 text-lg">/{{ question.score ?? (question.type === 'fill_blank' ? 5 : 10) }}</span>
+                <span class="text-gray-400 text-lg"
+                  >/{{ question.score ?? (question.type === 'fill_blank' ? 5 : 10) }}</span
+                >
               </div>
 
               <!-- Analysis -->
@@ -496,7 +532,12 @@ function getEvaluation(questionId: number): QuestionEvaluation | null {
 
         <!-- Explanation (for non fill_blank/short_answer, shown after submit) -->
         <div
-          v-if="submitted && question.type !== 'fill_blank' && question.type !== 'short_answer' && question.explanation"
+          v-if="
+            submitted &&
+            question.type !== 'fill_blank' &&
+            question.type !== 'short_answer' &&
+            question.explanation
+          "
           class="px-4 pb-4"
         >
           <div class="p-3 bg-purple-50 border border-purple-100 rounded-lg">

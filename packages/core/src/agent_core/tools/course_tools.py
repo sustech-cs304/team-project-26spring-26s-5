@@ -65,7 +65,8 @@ def generate_quiz(questions_json: str, quiz_title: str = "练习题") -> str:
         questions_json: JSON string containing a list of quiz questions.
             Each question should have:
             - question (str): The question text
-            - type (str): "multiple_choice" | "true_false" | "fill_blank" | "short_answer"
+            - type (str): "multiple_choice" | "true_false" |
+                "fill_blank" | "short_answer"
             - options (list[str], optional): For choice questions
             - correct_answer (str): The correct answer
             - explanation (str, optional): Explanation/answer outline
@@ -124,7 +125,8 @@ def generate_quiz(questions_json: str, quiz_title: str = "练习题") -> str:
             continue
 
         q_type = q.get("type", "multiple_choice")
-        if q_type not in ("multiple_choice", "true_false", "fill_blank", "short_answer"):
+        valid_types = ("multiple_choice", "true_false", "fill_blank", "short_answer")
+        if q_type not in valid_types:
             errors.append(
                 f"Question {i + 1}: unknown type '{q_type}', using 'multiple_choice'"
             )
@@ -415,13 +417,19 @@ def register_course_tools(registry: ToolRegistry) -> None:
             "for frontend display. IMPORTANT: This does NOT analyze content — "
             "it ONLY formats already-generated analysis data into widget format. "
             "Args: summary (str, required) — 2-3 sentence overview of the document; "
-            "key_points (list[str], required) — 5-8 key knowledge points, one sentence each; "
-            "difficult_concepts (list[str], optional) — 3-5 concepts students often find confusing; "
+            "key_points (list[str], required) — "
+            "5-8 key knowledge points, one sentence each; "
+            "difficult_concepts (list[str], optional) — "
+            "3-5 concepts students often find confusing; "
             "suggested_topics (list[str], optional) — 3-5 follow-up study topics; "
-            "doc_type (str, optional, default 'text') — document type (text/markdown/pdf/slides); "
-            "original_length (int, optional, default 0) — original content length in characters. "
-            "Call this after you have analyzed the material and generated the analysis data. "
-            "Returns DocumentAnalysisWidgetData JSON that triggers the frontend analysis panel."
+            "doc_type (str, optional, default 'text') — "
+            "document type (text/markdown/pdf/slides); "
+            "original_length (int, optional, default 0) — "
+            "original content length in characters. "
+            "Call this after you have analyzed the material "
+            "and generated the analysis data. "
+            "Returns DocumentAnalysisWidgetData JSON "
+            "that triggers the frontend analysis panel."
         ),
     )
     registry.add_tool(
@@ -440,7 +448,8 @@ def register_course_tools(registry: ToolRegistry) -> None:
             "answer is the word(s) that fill the blank; "
             "'short_answer' = short answer question, no placeholder, "
             "answer is a concise response.\n"
-            "For 'fill_blank': question text must contain ___, e.g. 'Python is a ___ language'; "
+            "For 'fill_blank': question text must contain ___, "
+            "e.g. 'Python is a ___ language'; "
             "correct_answer is the word(s) to fill the blank, e.g. 'interpreted'.\n"
             "For 'short_answer': question is a complete question; "
             "correct_answer is a concise answer, e.g. '因为它简洁易读'."
