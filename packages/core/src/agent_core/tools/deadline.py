@@ -5,20 +5,20 @@ All tools follow the ``register_*_tools(registry)`` convention so they
 are auto-discovered by :func:`agent_core.tools.auto_discover_and_register`.
 
 Business logic lives in :mod:`agent_core.services.deadline_service`.
-This module is a thin adapter that formats service results as JSON
-strings for LLM consumption and holds tool registration metadata.
+This module is a thin adapter: it parses LLM string inputs into typed
+values, delegates to the service, and formats results as JSON strings.
 """
 
 import json
 from typing import Any
 
 from agent_core.logging_utils import get_logger
-from agent_core.models.deadline import DeadlineSource
+from agent_core.models.deadline import DateType, DeadlinePriority, DeadlineSource
 from agent_core.persistence.deadline_provider import (
     get_deadline_store,
 )
 from agent_core.persistence.deadline_provider import (
-    set_deadline_store as set_deadline_store,  # noqa: F401 — re-export for tests/DI
+    set_deadline_store as set_deadline_store,  # noqa: F401 — re-export
 )
 from agent_core.services.deadline_service import (
     VALID_DATE_TYPES as _VALID_DATE_TYPES,
@@ -32,10 +32,7 @@ from agent_core.services.deadline_service import (
     DeadlineValidationError,
 )
 from agent_core.services.deadline_service import (
-    is_valid_iso_date as _is_valid_iso_date,  # noqa: F401 — re-export
-)
-from agent_core.services.deadline_service import (
-    sanitise_date_fields as _sanitise_date_fields,  # noqa: F401 — re-export
+    sanitise_date_fields as _sanitise_date_fields,  # noqa: F401
 )
 from agent_core.tools.registry import ToolRegistry, ToolSensitivity
 from agent_core.tools.widgets import CalendarWidgetData
@@ -191,7 +188,7 @@ async def save_deadlines(deadlines_json: str) -> str:
     result: dict[str, Any] = {
         "status": "success",
         "count": len(saved),
-        "deadlines": [r.model_dump() for r in saved],
+        "deadlines": [r.model_dump(mode="json") for r in saved],
     }
     if skipped:
         result["skipped"] = skipped
@@ -211,12 +208,18 @@ async def list_deadlines(course: str = "", priority: str = "") -> str:
         JSON array of matching deadline records.
     """
     svc = await _get_service()
+    pri: DeadlinePriority | None = None
+    if priority:
+        try:
+            pri = DeadlinePriority(priority.strip().lower())
+        except ValueError:
+            pri = None
     records = await svc.list_deadlines(
         course=course or None,
-        priority=priority or None,
+        priority=pri,
     )
     return json.dumps(
-        [r.model_dump() for r in records],
+        [r.model_dump(mode="json") for r in records],
         ensure_ascii=False,
     )
 
@@ -225,9 +228,9 @@ async def add_deadline(
     title: str,
     course: str = "",
     due_date: str = "",
-    priority: str = "medium",
+    priority: str = DeadlinePriority.MEDIUM.value,
     description: str = "",
-    date_type: str = "moment_day",
+    date_type: str = DateType.MOMENT_DAY.value,
     start_date: str = "",
 ) -> str:
     """Add a single deadline from natural language input.
@@ -272,7 +275,7 @@ async def add_deadline(
     }
     svc = await _get_service()
     record, warnings = await svc.create_from_dict(data, source=DeadlineSource.MANUAL)
-    result: dict[str, Any] = record.model_dump()
+    result: dict[str, Any] = record.model_dump(mode="json")
     if warnings:
         result["warnings"] = warnings
     return json.dumps(result, ensure_ascii=False)
@@ -292,7 +295,7 @@ async def show_deadline_dashboard() -> str:
     events: list[dict[str, Any]] = [
         {
             "title": r.title,
-            "date": r.due_date,
+            "date": r.due_date.isoformat() if r.due_date else "",
             "priority": r.priority.value,
             "course": r.course,
         }
@@ -363,7 +366,7 @@ async def update_deadline(
     except DeadlineValidationError as exc:
         return json.dumps({"error": exc.detail})
 
-    result: dict[str, Any] = updated.model_dump()
+    result: dict[str, Any] = updated.model_dump(mode="json")
     if not any(v for k, v in {
         "title": title, "course": course, "due_date": due_date,
         "priority": priority, "description": description,

@@ -5,6 +5,8 @@ the HTTP / tool-function adapters, ensuring that the single source of
 truth for deadline rules is well-covered.
 """
 
+from datetime import date
+
 import pytest
 
 from agent_core.models.deadline import (
@@ -12,6 +14,7 @@ from agent_core.models.deadline import (
     DeadlinePriority,
     DeadlineRecord,
     DeadlineSource,
+    parse_date_field,
 )
 from agent_core.persistence.deadline_store import DeadlineStore
 from agent_core.services.deadline_service import (
@@ -19,7 +22,6 @@ from agent_core.services.deadline_service import (
     DeadlineService,
     DeadlineValidationError,
     build_record_from_dict,
-    is_valid_iso_date,
     sanitise_date_fields,
 )
 
@@ -48,74 +50,74 @@ async def svc(store: DeadlineStore):
 # ---------------------------------------------------------------------------
 
 
-class TestIsValidIsoDate:
-    """Tests for :func:`is_valid_iso_date`."""
+class TestParseDateField:
+    """Tests for :func:`parse_date_field`."""
 
     def test_date_only(self) -> None:
-        assert is_valid_iso_date("2026-04-15") is True
+        assert parse_date_field("2026-04-15") == date(2026, 4, 15)
 
     def test_datetime_hm(self) -> None:
-        assert is_valid_iso_date("2026-04-15T14:30") is True
+        assert parse_date_field("2026-04-15T14:30") == date(2026, 4, 15)
 
     def test_datetime_hms(self) -> None:
-        assert is_valid_iso_date("2026-04-15T14:30:00") is True
+        assert parse_date_field("2026-04-15T14:30:00") == date(2026, 4, 15)
 
     def test_empty(self) -> None:
-        assert is_valid_iso_date("") is False
+        assert parse_date_field("") is None
 
     def test_natural_language(self) -> None:
-        assert is_valid_iso_date("next week") is False
+        assert parse_date_field("next week") is None
 
     def test_tbd(self) -> None:
-        assert is_valid_iso_date("TBD") is False
+        assert parse_date_field("TBD") is None
+
+    def test_date_passthrough(self) -> None:
+        d = date(2026, 4, 15)
+        assert parse_date_field(d) is d
+
+    def test_none_passthrough(self) -> None:
+        assert parse_date_field(None) is None
 
 
 class TestSanitiseDateFields:
-    """Tests for :func:`sanitise_date_fields`."""
+    """Tests for :func:`sanitise_date_fields` (now takes date | None)."""
 
     def test_valid_dates_pass_through(self) -> None:
         due, start, dt, warnings = sanitise_date_fields(
-            "2026-04-15", "2026-04-01", DateType.PERIOD_DAY
+            date(2026, 4, 15), date(2026, 4, 1), DateType.PERIOD_DAY
         )
-        assert due == "2026-04-15"
-        assert start == "2026-04-01"
+        assert due == date(2026, 4, 15)
+        assert start == date(2026, 4, 1)
         assert dt == DateType.PERIOD_DAY
         assert warnings == []
 
-    def test_bad_due_date_cleared(self) -> None:
+    def test_none_due_downgrades_to_no_date(self) -> None:
         due, start, dt, warnings = sanitise_date_fields(
-            "pending", "", DateType.MOMENT_DAY
+            None, None, DateType.MOMENT_DAY
         )
-        assert due == ""
+        assert due is None
         assert dt == DateType.NO_DATE
-        assert any("pending" in w for w in warnings)
-
-    def test_bad_start_date_cleared(self) -> None:
-        due, start, dt, warnings = sanitise_date_fields(
-            "2026-04-15", "someday", DateType.PERIOD_DAY
-        )
-        assert start == ""
-        assert len(warnings) == 1
+        assert len(warnings) >= 1
 
     def test_no_date_stays(self) -> None:
         due, start, dt, warnings = sanitise_date_fields(
-            "", "", DateType.NO_DATE
+            None, None, DateType.NO_DATE
         )
         assert dt == DateType.NO_DATE
         assert warnings == []
 
     def test_start_after_due_cleared(self) -> None:
         due, start, dt, warnings = sanitise_date_fields(
-            "2026-04-10", "2026-04-15", DateType.PERIOD_DAY
+            date(2026, 4, 10), date(2026, 4, 15), DateType.PERIOD_DAY
         )
-        assert start == ""
+        assert start is None
         assert any("after" in w for w in warnings)
 
     def test_equal_dates_ok(self) -> None:
         due, start, dt, warnings = sanitise_date_fields(
-            "2026-04-10", "2026-04-10", DateType.PERIOD_DAY
+            date(2026, 4, 10), date(2026, 4, 10), DateType.PERIOD_DAY
         )
-        assert start == "2026-04-10"
+        assert start == date(2026, 4, 10)
         assert warnings == []
 
 
@@ -161,7 +163,7 @@ class TestBuildRecordFromDict:
         record, warnings = build_record_from_dict({
             "title": "Test", "due_date": "TBD"
         })
-        assert record.due_date == ""
+        assert record.due_date is None
         assert record.date_type == DateType.NO_DATE
         assert len(warnings) >= 1
 
@@ -181,10 +183,10 @@ class TestServiceCreate:
     @pytest.mark.asyncio
     async def test_create_basic(self, svc: DeadlineService) -> None:
         record, warnings = await svc.create(
-            title="HW1", due_date="2026-04-15"
+            title="HW1", due_date=date(2026, 4, 15)
         )
         assert record.title == "HW1"
-        assert record.due_date == "2026-04-15"
+        assert record.due_date == date(2026, 4, 15)
         assert record.id
         assert warnings == []
 
@@ -193,28 +195,23 @@ class TestServiceCreate:
         record, _ = await svc.create(
             title="Sprint",
             course="CS302",
-            due_date="2026-04-20",
+            due_date=date(2026, 4, 20),
             priority=DeadlinePriority.HIGH,
             description="Important",
             date_type=DateType.PERIOD_DAY,
-            start_date="2026-04-10",
+            start_date=date(2026, 4, 10),
         )
         assert record.priority == DeadlinePriority.HIGH
         assert record.date_type == DateType.PERIOD_DAY
-        assert record.start_date == "2026-04-10"
-
-    @pytest.mark.asyncio
-    async def test_create_invalid_date_raises(self, svc: DeadlineService) -> None:
-        with pytest.raises(DeadlineValidationError, match="due_date"):
-            await svc.create(title="Bad", due_date="not-a-date")
+        assert record.start_date == date(2026, 4, 10)
 
     @pytest.mark.asyncio
     async def test_create_range_violation_raises(self, svc: DeadlineService) -> None:
         with pytest.raises(DeadlineValidationError, match="start_date"):
             await svc.create(
                 title="Bad",
-                due_date="2026-04-10",
-                start_date="2026-04-15",
+                due_date=date(2026, 4, 10),
+                start_date=date(2026, 4, 15),
                 date_type=DateType.PERIOD_DAY,
             )
 
@@ -235,7 +232,7 @@ class TestServiceCreateFromDict:
         record, warnings = await svc.create_from_dict(
             {"title": "Test", "due_date": "undecided"}
         )
-        assert record.due_date == ""
+        assert record.due_date is None
         assert record.date_type == DateType.NO_DATE
         assert len(warnings) >= 1
 
@@ -255,22 +252,22 @@ class TestServiceRead:
 
     @pytest.mark.asyncio
     async def test_list_with_data(self, svc: DeadlineService) -> None:
-        await svc.create(title="A", due_date="2026-04-10")
-        await svc.create(title="B", due_date="2026-04-20")
+        await svc.create(title="A", due_date=date(2026, 4, 10))
+        await svc.create(title="B", due_date=date(2026, 4, 20))
         records = await svc.list_deadlines()
         assert len(records) == 2
 
     @pytest.mark.asyncio
     async def test_list_filter_course(self, svc: DeadlineService) -> None:
-        await svc.create(title="A", course="CS302", due_date="2026-04-10")
-        await svc.create(title="B", course="MATH201", due_date="2026-04-20")
+        await svc.create(title="A", course="CS302", due_date=date(2026, 4, 10))
+        await svc.create(title="B", course="MATH201", due_date=date(2026, 4, 20))
         records = await svc.list_deadlines(course="CS302")
         assert len(records) == 1
         assert records[0].course == "CS302"
 
     @pytest.mark.asyncio
     async def test_get_existing(self, svc: DeadlineService) -> None:
-        created, _ = await svc.create(title="X", due_date="2026-04-10")
+        created, _ = await svc.create(title="X", due_date=date(2026, 4, 10))
         fetched = await svc.get(created.id)
         assert fetched.title == "X"
 
@@ -290,17 +287,17 @@ class TestServiceUpdate:
 
     @pytest.mark.asyncio
     async def test_update_single_field(self, svc: DeadlineService) -> None:
-        created, _ = await svc.create(title="Old", due_date="2026-04-10")
+        created, _ = await svc.create(title="Old", due_date=date(2026, 4, 10))
         updated, warnings = await svc.update(created.id, {"title": "New"})
         assert updated.title == "New"
-        assert updated.due_date == "2026-04-10"
+        assert updated.due_date == date(2026, 4, 10)
         assert warnings == []
 
     @pytest.mark.asyncio
     async def test_update_empty_dict_returns_existing(
         self, svc: DeadlineService
     ) -> None:
-        created, _ = await svc.create(title="Test", due_date="2026-04-10")
+        created, _ = await svc.create(title="Test", due_date=date(2026, 4, 10))
         updated, warnings = await svc.update(created.id, {})
         assert updated.title == "Test"
         assert warnings == []
@@ -311,23 +308,17 @@ class TestServiceUpdate:
             await svc.update("no-such-id", {"title": "X"})
 
     @pytest.mark.asyncio
-    async def test_update_invalid_date_raises(self, svc: DeadlineService) -> None:
-        created, _ = await svc.create(title="T", due_date="2026-04-15")
-        with pytest.raises(DeadlineValidationError, match="due_date"):
-            await svc.update(created.id, {"due_date": "not-a-date"})
-
-    @pytest.mark.asyncio
     async def test_update_date_range_violation_raises(
         self, svc: DeadlineService
     ) -> None:
         created, _ = await svc.create(
             title="T",
-            due_date="2026-04-15",
-            start_date="2026-04-10",
+            due_date=date(2026, 4, 15),
+            start_date=date(2026, 4, 10),
             date_type=DateType.PERIOD_DAY,
         )
         with pytest.raises(DeadlineValidationError, match="start_date"):
-            await svc.update(created.id, {"start_date": "2026-04-20"})
+            await svc.update(created.id, {"start_date": date(2026, 4, 20)})
 
 
 class TestServiceUpdateFromTool:
@@ -335,7 +326,7 @@ class TestServiceUpdateFromTool:
 
     @pytest.mark.asyncio
     async def test_update_title(self, svc: DeadlineService) -> None:
-        created, _ = await svc.create(title="Old", due_date="2026-04-15")
+        created, _ = await svc.create(title="Old", due_date=date(2026, 4, 15))
         updated, warnings = await svc.update_from_tool(created.id, title="New")
         assert updated.title == "New"
         assert warnings == []
@@ -344,7 +335,7 @@ class TestServiceUpdateFromTool:
     async def test_update_invalid_priority_raises(
         self, svc: DeadlineService
     ) -> None:
-        created, _ = await svc.create(title="T", due_date="2026-04-15")
+        created, _ = await svc.create(title="T", due_date=date(2026, 4, 15))
         with pytest.raises(DeadlineValidationError, match="priority"):
             await svc.update_from_tool(created.id, priority="urgent")
 
@@ -359,20 +350,20 @@ class TestServiceUpdateFromTool:
     ) -> None:
         created, _ = await svc.create(
             title="T",
-            due_date="2026-04-15",
-            start_date="2026-04-10",
+            due_date=date(2026, 4, 15),
+            start_date=date(2026, 4, 10),
             date_type=DateType.PERIOD_DAY,
         )
         # start_date after due_date -> sanitised (cleared + warning)
         updated, warnings = await svc.update_from_tool(
             created.id, start_date="2026-04-20"
         )
-        assert updated.start_date != "2026-04-20"
+        assert updated.start_date != date(2026, 4, 20)
         assert len(warnings) >= 1
 
     @pytest.mark.asyncio
     async def test_update_no_fields(self, svc: DeadlineService) -> None:
-        created, _ = await svc.create(title="T", due_date="2026-04-15")
+        created, _ = await svc.create(title="T", due_date=date(2026, 4, 15))
         updated, warnings = await svc.update_from_tool(created.id)
         assert updated.title == "T"
         assert warnings == []
@@ -388,7 +379,7 @@ class TestServiceDelete:
 
     @pytest.mark.asyncio
     async def test_delete_existing(self, svc: DeadlineService) -> None:
-        created, _ = await svc.create(title="ToDelete", due_date="2026-04-10")
+        created, _ = await svc.create(title="ToDelete", due_date=date(2026, 4, 10))
         result = await svc.delete(created.id)
         assert result is True
         # Verify gone
@@ -411,13 +402,13 @@ class TestServiceToggleCompleted:
 
     @pytest.mark.asyncio
     async def test_toggle_on(self, svc: DeadlineService) -> None:
-        created, _ = await svc.create(title="T", due_date="2026-04-10")
+        created, _ = await svc.create(title="T", due_date=date(2026, 4, 10))
         updated = await svc.toggle_completed(created.id, True)
         assert updated.completed is True
 
     @pytest.mark.asyncio
     async def test_toggle_off(self, svc: DeadlineService) -> None:
-        created, _ = await svc.create(title="T", due_date="2026-04-10")
+        created, _ = await svc.create(title="T", due_date=date(2026, 4, 10))
         await svc.toggle_completed(created.id, True)
         updated = await svc.toggle_completed(created.id, False)
         assert updated.completed is False
@@ -439,7 +430,7 @@ class TestServiceSync:
     @pytest.mark.asyncio
     async def test_preview_all_new(self, svc: DeadlineService) -> None:
         candidates = [
-            DeadlineRecord(title="A", due_date="2026-04-20"),
+            DeadlineRecord(title="A", due_date=date(2026, 4, 20)),
         ]
         new_tasks, duplicates = await svc.sync_preview(candidates)
         assert len(new_tasks) == 1
@@ -447,10 +438,10 @@ class TestServiceSync:
 
     @pytest.mark.asyncio
     async def test_preview_detects_duplicates(self, svc: DeadlineService) -> None:
-        await svc.create(title="HW1", due_date="2026-04-15")
+        await svc.create(title="HW1", due_date=date(2026, 4, 15))
         candidates = [
-            DeadlineRecord(title="HW1", due_date="2026-04-15"),
-            DeadlineRecord(title="HW2", due_date="2026-04-20"),
+            DeadlineRecord(title="HW1", due_date=date(2026, 4, 15)),
+            DeadlineRecord(title="HW2", due_date=date(2026, 4, 20)),
         ]
         new_tasks, duplicates = await svc.sync_preview(candidates)
         assert len(new_tasks) == 1
@@ -460,8 +451,8 @@ class TestServiceSync:
     @pytest.mark.asyncio
     async def test_commit(self, svc: DeadlineService) -> None:
         tasks = [
-            DeadlineRecord(title="Task1", due_date="2026-04-25"),
-            DeadlineRecord(title="Task2", due_date="2026-04-26"),
+            DeadlineRecord(title="Task1", due_date=date(2026, 4, 25)),
+            DeadlineRecord(title="Task2", due_date=date(2026, 4, 26)),
         ]
         added = await svc.sync_commit(tasks)
         assert len(added) == 2
@@ -503,7 +494,7 @@ class TestServiceSaveBatch:
         items = [{"title": "T", "due_date": "TBD"}]
         saved, warnings, skipped = await svc.save_batch(items)
         assert len(saved) == 1
-        assert saved[0].due_date == ""
+        assert saved[0].due_date is None
         assert len(warnings) >= 1
 
     @pytest.mark.asyncio

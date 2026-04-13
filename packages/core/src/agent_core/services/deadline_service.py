@@ -1,13 +1,18 @@
 """Deadline management service — single source of truth for deadline business logic.
 
-Encapsulates validation, date sanitisation, record construction, and
-CRUD orchestration.  Both the REST API controller and the LLM tool
+Encapsulates business-rule validation, date sanitisation, record construction,
+and CRUD orchestration.  Both the REST API controller and the LLM tool
 functions delegate to this service so that business rules are defined
 in exactly one place.
+
+Architecture note (validation layers):
+  - Controller/DTO: format validation (Pydantic ``date`` type, enum types)
+  - Service (this file): semantic/business validation (range checks, logic)
+  - Store: pure executor — receives well-typed objects, never validates format
 """
 
-import re
 import uuid
+from datetime import date
 from typing import Any
 
 from agent_core.logging_utils import get_logger
@@ -16,6 +21,7 @@ from agent_core.models.deadline import (
     DeadlinePriority,
     DeadlineRecord,
     DeadlineSource,
+    parse_date_field,
 )
 from agent_core.persistence.deadline_store import DeadlineStore
 
@@ -24,7 +30,6 @@ logger = get_logger("services.deadline")
 # ---------------------------------------------------------------------------
 # Constants (single source — no longer duplicated across modules)
 # ---------------------------------------------------------------------------
-_ISO_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}(?::\d{2})?)?$")
 
 VALID_DATE_TYPES = ", ".join(dt.value for dt in DateType)
 VALID_PRIORITIES = ", ".join(p.value for p in DeadlinePriority)
@@ -35,57 +40,46 @@ VALID_PRIORITIES = ", ".join(p.value for p in DeadlinePriority)
 # ---------------------------------------------------------------------------
 
 
-def is_valid_iso_date(value: str) -> bool:
-    """Return *True* if *value* matches a recognised ISO-8601 date/datetime."""
-    return bool(_ISO_DATE_RE.match(value))
-
-
 def sanitise_date_fields(
-    due_date: str,
-    start_date: str,
+    due_date: date | None,
+    start_date: date | None,
     date_type: DateType,
-) -> tuple[str, str, DateType, list[str]]:
-    """Validate and sanitise date strings.
+) -> tuple[date | None, date | None, DateType, list[str]]:
+    """Sanitise already-parsed date values and enforce business rules.
 
-    Returns ``(due_date, start_date, date_type, warnings)`` where
-    *warnings* collects human-readable messages about any corrections
-    applied.  Invalid dates are cleared and ``date_type`` is
-    downgraded to ``NO_DATE`` when both dates are absent.
+    This helper is called by the Service layer after Pydantic / the tool
+    layer has already parsed raw strings into ``date`` objects (or
+    ``None``).  It applies business-level corrections only:
+
+    - Downgrade ``date_type`` to ``NO_DATE`` when ``due_date`` is absent
+    - Clear ``start_date`` when it is after ``due_date``
+
+    Args:
+        due_date: Parsed end date, or ``None`` for tasks with no date.
+        start_date: Parsed start date, or ``None``.
+        date_type: The date classification to use/validate.
+
+    Returns:
+        ``(due_date, start_date, date_type, warnings)`` where *warnings*
+        collects human-readable messages about corrections applied.
     """
     warnings: list[str] = []
 
-    if due_date and not is_valid_iso_date(due_date):
+    # Downgrade date_type when due_date is absent
+    if due_date is None and date_type != DateType.NO_DATE:
         warnings.append(
-            f"due_date '{due_date}' is not a valid ISO-8601 string "
-            "(expected YYYY-MM-DD or YYYY-MM-DDTHH:MM:SS). "
-            "Cleared to empty and date_type set to 'no_date'. "
-            "If the date is unknown, use date_type='no_date' with due_date=''."
+            "due_date is empty — date_type automatically set to 'no_date'."
         )
-        due_date = ""
-
-    if start_date and not is_valid_iso_date(start_date):
-        warnings.append(
-            f"start_date '{start_date}' is not a valid ISO-8601 string. "
-            "Cleared to empty."
-        )
-        start_date = ""
-
-    # If due_date was cleared, downgrade date_type to NO_DATE
-    if not due_date and date_type != DateType.NO_DATE:
         date_type = DateType.NO_DATE
-        if not any("date_type set to 'no_date'" in w for w in warnings):
-            warnings.append(
-                "due_date is empty — date_type automatically set to 'no_date'."
-            )
 
-    # Date range validation: start_date must not be after due_date
-    if start_date and due_date and start_date > due_date:
+    # Date range: start must not be after due
+    if start_date is not None and due_date is not None and start_date > due_date:
         warnings.append(
             f"start_date '{start_date}' is after due_date '{due_date}'. "
             "start_date must be on or before due_date. "
-            "Cleared start_date to empty."
+            "Cleared start_date to None."
         )
-        start_date = ""
+        start_date = None
 
     return due_date, start_date, date_type, warnings
 
@@ -97,28 +91,32 @@ def build_record_from_dict(
 ) -> tuple[DeadlineRecord, list[str]]:
     """Construct a sanitised :class:`DeadlineRecord` from a loose dict.
 
-    Handles enum parsing with safe fallback defaults, date sanitisation,
-    and UUID generation.  Used by both ``save_deadlines`` (batch) and
-    ``add_deadline`` (single) code paths.
+    This path is used by the LLM tool layer (``save_deadlines`` batch and
+    ``add_deadline``), where inputs arrive as untyped dicts from JSON.
+    Enum values are parsed with safe fallback defaults; date strings are
+    converted to ``date | None`` objects via :func:`parse_date_field`.
+
+    Args:
+        data: Loose dictionary of deadline fields.
+        source: Default source when the dict does not specify one.
 
     Returns:
         ``(record, warnings)`` where *warnings* lists human-readable
-        corrections that were applied (e.g. invalid dates cleared).
+        corrections applied (e.g. invalid dates cleared).
     """
     title = str(data.get("title", "")).strip() or "Untitled"
     course = str(data.get("course", "")).strip()
-    due_date = str(data.get("due_date", "")).strip()
-    start_date = str(data.get("start_date", "")).strip()
     description = str(data.get("description", "")).strip()
 
     # -- enum parsing with safe fallbacks --
-    raw_priority = str(data.get("priority", "medium")).strip().lower()
+    _default_pri = DeadlinePriority.MEDIUM.value
+    raw_priority = str(data.get("priority", _default_pri)).strip().lower()
     try:
         priority = DeadlinePriority(raw_priority)
     except ValueError:
         priority = DeadlinePriority.MEDIUM
 
-    raw_dt = str(data.get("date_type", "moment_day")).strip().lower()
+    raw_dt = str(data.get("date_type", DateType.MOMENT_DAY.value)).strip().lower()
     try:
         date_type = DateType(raw_dt)
     except ValueError:
@@ -130,10 +128,33 @@ def build_record_from_dict(
     except ValueError:
         src = source
 
-    # -- date sanitisation --
-    due_date, start_date, date_type, warnings = sanitise_date_fields(
+    # -- date parsing (string → date | None) --
+    warnings: list[str] = []
+    raw_due = data.get("due_date", "")
+    raw_start = data.get("start_date", "")
+
+    due_date = parse_date_field(raw_due)
+    start_date = parse_date_field(raw_start)
+
+    # Emit warnings for non-empty values that failed to parse
+    if raw_due and not due_date:
+        warnings.append(
+            f"due_date '{raw_due}' is not a valid ISO-8601 string "
+            "(expected YYYY-MM-DD). "
+            "Set to None and date_type changed to 'no_date'. "
+            "If the date is unknown, use date_type='no_date' with due_date=''."
+        )
+    if raw_start and not start_date:
+        warnings.append(
+            f"start_date '{raw_start}' is not a valid ISO-8601 string. "
+            "Set to None."
+        )
+
+    # -- business-level sanitisation (range, downgrade) --
+    due_date, start_date, date_type, extra_warnings = sanitise_date_fields(
         due_date, start_date, date_type
     )
+    warnings.extend(extra_warnings)
 
     record = DeadlineRecord(
         id=str(uuid.uuid4()),
@@ -218,24 +239,38 @@ class DeadlineService:
         *,
         title: str,
         course: str = "",
-        due_date: str = "",
+        due_date: date | None = None,
         priority: DeadlinePriority = DeadlinePriority.MEDIUM,
         description: str = "",
         date_type: DateType = DateType.MOMENT_DAY,
-        start_date: str = "",
+        start_date: date | None = None,
         source: DeadlineSource = DeadlineSource.MANUAL,
     ) -> tuple[DeadlineRecord, list[str]]:
         """Create a deadline with typed parameters (used by API).
 
-        Performs ISO-date validation, date-range checks, and persists
-        the record.
+        The Controller layer (Pydantic) already validated format.
+        This method applies only business-rule validation (date range).
+
+        Args:
+            title: Short description of the deadline.
+            course: Course code or name.
+            due_date: End date (``None`` for NO_DATE tasks).
+            priority: Urgency level.
+            description: Optional longer notes.
+            date_type: Date classification.
+            start_date: Period start date (for PERIOD types).
+            source: Origin of the deadline.
+
+        Returns:
+            ``(saved_record, warnings)``
 
         Raises:
-            DeadlineValidationError: If dates are malformed or range-invalid.
+            DeadlineValidationError: If date range is invalid.
         """
-        _strict_validate_iso("due_date", due_date)
-        _strict_validate_iso("start_date", start_date)
-        _strict_validate_date_range(start_date, due_date)
+        _validate_date_range(start_date, due_date)
+        due_date, start_date, date_type, warnings = sanitise_date_fields(
+            due_date, start_date, date_type
+        )
 
         record = DeadlineRecord(
             id=str(uuid.uuid4()),
@@ -249,7 +284,7 @@ class DeadlineService:
             start_date=start_date,
         )
         saved = await self._store.add(record)
-        return saved, []
+        return saved, warnings
 
     # ----- Read -----
 
@@ -257,7 +292,7 @@ class DeadlineService:
         self,
         *,
         course: str | None = None,
-        priority: str | None = None,
+        priority: DeadlinePriority | None = None,
     ) -> list[DeadlineRecord]:
         """List deadlines, optionally filtered by course or priority."""
         return await self._store.list_all(course=course, priority=priority)
@@ -278,15 +313,16 @@ class DeadlineService:
     ) -> tuple[DeadlineRecord, list[str]]:
         """Apply a partial update to an existing deadline.
 
-        *update_fields* maps field names to new values.  Empty dict is
-        acceptable — returns the current record unchanged.
+        *update_fields* maps field names to strongly-typed values
+        (e.g. ``date`` for date fields, enum instances for enum fields).
+        Empty dict returns the current record unchanged.
 
         Returns:
             ``(updated_record, warnings)``
 
         Raises:
             DeadlineNotFoundError: If the deadline does not exist.
-            DeadlineValidationError: For invalid enum or date values.
+            DeadlineValidationError: If date range is violated.
         """
         existing = await self._store.get(deadline_id)
         if existing is None:
@@ -295,23 +331,14 @@ class DeadlineService:
         if not update_fields:
             return existing, []
 
-        # Validate ISO dates if being changed
-        for field in ("due_date", "start_date"):
-            if field in update_fields:
-                _strict_validate_iso(field, str(update_fields[field]))
-
-        # Convert bool completed to int for storage
-        if "completed" in update_fields:
-            update_fields["completed"] = int(update_fields["completed"])
-
-        # Date range validation: resolve effective dates
-        effective_start = str(
-            update_fields.get("start_date", existing.start_date)
+        # Business-rule: validate effective date range
+        effective_start: date | None = update_fields.get(  # type: ignore[assignment]
+            "start_date", existing.start_date
         )
-        effective_due = str(
-            update_fields.get("due_date", existing.due_date)
+        effective_due: date | None = update_fields.get(  # type: ignore[assignment]
+            "due_date", existing.due_date
         )
-        _strict_validate_date_range(effective_start, effective_due)
+        _validate_date_range(effective_start, effective_due)
 
         updated = await self._store.update(deadline_id, update_fields)
         if updated is None:  # pragma: no cover — should not happen
@@ -330,23 +357,26 @@ class DeadlineService:
         date_type: str = "",
         start_date: str = "",
     ) -> tuple[DeadlineRecord, list[str]]:
-        """Update a deadline from LLM tool parameters.
+        """Update a deadline from LLM tool parameters (string inputs).
 
         Empty-string parameters are treated as "no change".  Invalid
-        enum values produce error dicts; invalid dates are sanitised
-        with warnings.
+        enum values raise :class:`DeadlineValidationError`; invalid date
+        strings are sanitised with warnings (not rejected).
 
         Returns:
             ``(updated_record, warnings)``
 
         Raises:
             DeadlineNotFoundError: If the deadline does not exist.
+            DeadlineValidationError: For invalid enum values.
         """
         existing = await self._store.get(deadline_id)
         if existing is None:
             raise DeadlineNotFoundError(deadline_id)
 
         fields: dict[str, object] = {}
+        all_warnings: list[str] = []
+
         if title:
             fields["title"] = title
         if course:
@@ -356,8 +386,7 @@ class DeadlineService:
 
         if priority:
             try:
-                prio = DeadlinePriority(priority)
-                fields["priority"] = prio.value
+                fields["priority"] = DeadlinePriority(priority)
             except ValueError:
                 raise DeadlineValidationError(
                     f"Invalid priority '{priority}'. Use: {VALID_PRIORITIES}."
@@ -365,35 +394,53 @@ class DeadlineService:
 
         if date_type:
             try:
-                dt = DateType(date_type)
-                fields["date_type"] = dt.value
+                fields["date_type"] = DateType(date_type)
             except ValueError:
                 raise DeadlineValidationError(
                     f"Invalid date_type '{date_type}'. Use: {VALID_DATE_TYPES}."
                 ) from None
 
-        # Validate and apply date fields
-        effective_due = due_date if due_date else existing.due_date
-        effective_start = start_date if start_date else existing.start_date
-        eff_dt = DateType(fields.get("date_type", existing.date_type.value))
-
-        all_warnings: list[str] = []
+        # Parse and sanitise date strings
         if due_date or start_date:
-            validated_due, validated_start, eff_dt, warnings = sanitise_date_fields(
-                effective_due, effective_start, eff_dt
+            parsed_due = parse_date_field(due_date) if due_date else existing.due_date
+            parsed_start = (
+                parse_date_field(start_date) if start_date else existing.start_date
             )
-            for w in warnings:
+
+            if due_date and not parsed_due:
+                all_warnings.append(
+                    f"due_date '{due_date}' is not a valid ISO-8601 string. "
+                    "Left unchanged."
+                )
+            if start_date and not parsed_start:
+                all_warnings.append(
+                    f"start_date '{start_date}' is not a valid ISO-8601 string. "
+                    "Left unchanged."
+                )
+
+            eff_dt = DateType(
+                fields.get("date_type", existing.date_type)  # type: ignore[arg-type]
+            )
+            validated_due, validated_start, eff_dt, range_warnings = (
+                sanitise_date_fields(
+                    parsed_due if due_date else existing.due_date,
+                    parsed_start if start_date else existing.start_date,
+                    eff_dt,
+                )
+            )
+            for w in range_warnings:
                 logger.warning("update_from_tool: %s", w)
-            all_warnings.extend(warnings)
-            if due_date:
+            all_warnings.extend(range_warnings)
+
+            if due_date and parsed_due:
                 fields["due_date"] = validated_due
-            if start_date:
+            if start_date and parsed_start:
                 fields["start_date"] = validated_start
-            if warnings:
-                fields["date_type"] = eff_dt.value
+            if range_warnings:
+                fields["date_type"] = eff_dt
 
         if not fields:
-            return existing, []
+            return existing, all_warnings
 
         updated = await self._store.update(deadline_id, fields)
         if updated is None:  # pragma: no cover
@@ -502,22 +549,13 @@ class DeadlineService:
 
 
 # ---------------------------------------------------------------------------
-# Module-level strict validators (raise DeadlineValidationError)
+# Module-level business-rule validator
 # ---------------------------------------------------------------------------
 
 
-def _strict_validate_iso(field_name: str, value: str) -> None:
-    """Raise :class:`DeadlineValidationError` if non-empty *value* is not ISO-8601."""
-    if value and not is_valid_iso_date(value):
-        raise DeadlineValidationError(
-            f"Invalid {field_name} '{value}'. "
-            "Must be ISO-8601 (YYYY-MM-DD or YYYY-MM-DDTHH:MM:SS)."
-        )
-
-
-def _strict_validate_date_range(start_date: str, due_date: str) -> None:
+def _validate_date_range(start_date: date | None, due_date: date | None) -> None:
     """Raise :class:`DeadlineValidationError` if *start_date* > *due_date*."""
-    if start_date and due_date and start_date > due_date:
+    if start_date is not None and due_date is not None and start_date > due_date:
         raise DeadlineValidationError(
             f"start_date '{start_date}' must be on or before due_date '{due_date}'."
         )

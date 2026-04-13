@@ -27,3 +27,5 @@ ReAct Agent 核心功能的架构和设计决策。
 - [CLI 实现详解](zh-CN_cli_implementation.md) — argparse 子命令设计、交互式对话循环、服务器启动的实现细节
 - [Chainlit POC 前端实现详解](zh-CN_poc_frontend_implementation.md) — Chainlit 会话管理、流式思维链可视化、工具调用步骤展示的实现细节
 - [Vue3 前端实现详解](zh-CN_vue_frontend_implementation.md) — API 客户端层、Pinia 状态管理、ChatView 组件、SSE 解析、Vite 代理配置的实现细节
+- [Deadline 管理设计](zh-CN_deadline_management.md) — 三层架构参考实现：Controller–Service–Store 分层、SQLModel ORM、类型安全校验
+- [CRUD 开发指南](zh-CN_crud_development_guide.md) — SQLModel 异步 ORM 标准模式、三层校验分工、常见陷阱和检查清单

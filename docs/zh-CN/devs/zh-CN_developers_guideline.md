@@ -77,6 +77,24 @@ SYSTEM_PROMPT=You are a helpful AI assistant with calculator tools.
 task test    # 运行所有测试，确认环境正常
 ```
 
+## 后端架构参考
+
+后端采用 **Controller – Service – Store** 三层架构。新增或修改 CRUD 功能前，请务必阅读以下文档：
+
+| 文档 | 内容 |
+|------|------|
+| [Python 代码规范](zh-CN_code_conventions_python.md) | 分层架构规范、数据校验要求、枚举/类型安全 |
+| [CRUD 开发指南](../design/zh-CN_crud_development_guide.md) | SQLModel ORM 模式、三层校验分工、常见陷阱 |
+| [Deadline 管理设计](../design/zh-CN_deadline_management.md) | Deadline 模块作为三层架构的参考实现 |
+
+### 关键原则
+
+1. **Service 层是唯一的业务逻辑层**——REST Controller 和 Tool 函数都委托给同一个 Service
+2. **层间传递强类型对象**（`DeadlineRecord` 等），禁止裸 `dict`
+3. **Store 层只做 DB 操作**——不做格式校验，只接收 `date`、`Enum` 等强类型
+4. **Pydantic 自动拦截格式错误**——Controller 层利用类型注解自动返回 422
+5. **状态字符串使用 `StrEnum`**——消除散落的 magic string
+
 ## 开发工作流
 
 ### 完整流程

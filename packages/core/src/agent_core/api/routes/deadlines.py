@@ -3,11 +3,16 @@
 Provides endpoints for the frontend dashboard to list, delete, toggle
 completion, create, update, and preview/commit sync operations on deadlines.
 
-All business logic (validation, date sanitisation, record construction)
-lives in :mod:`agent_core.services.deadline_service`.  This module is
-responsible only for HTTP semantics: status codes, request parsing, and
-response shaping.
+All business logic (business-rule validation, date sanitisation, record
+construction) lives in :mod:`agent_core.services.deadline_service`.
+This module is responsible only for HTTP semantics: status codes, request
+parsing, and response shaping.
+
+Format validation (date format, enum values) is handled automatically by
+Pydantic — invalid inputs produce HTTP 422 before reaching the service.
 """
+
+from datetime import date
 
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
@@ -17,6 +22,7 @@ from agent_core.models.deadline import (
     DateType,
     DeadlinePriority,
     DeadlineRecord,
+    DeadlineRecordCreate,
 )
 from agent_core.persistence.deadline_provider import get_deadline_store
 from agent_core.services.deadline_service import (
@@ -67,15 +73,17 @@ class UpdateDeadlineRequest(BaseModel):
     All fields are optional; only provided (non-``None``) fields are
     updated.  ``priority`` and ``date_type`` use their respective enums
     so FastAPI returns a standard 422 for invalid values automatically.
+    ``due_date`` and ``start_date`` use ``date`` so Pydantic validates
+    the date format automatically (422 for non-YYYY-MM-DD values).
     """
 
     title: str | None = None
     course: str | None = None
-    due_date: str | None = None
+    due_date: date | None = None
     priority: DeadlinePriority | None = None
     description: str | None = None
     date_type: DateType | None = None
-    start_date: str | None = None
+    start_date: date | None = None
     completed: bool | None = None
 
 
@@ -85,15 +93,17 @@ class CreateDeadlineRequest(BaseModel):
     ``title`` is required; all other fields have sensible defaults.
     ``priority`` and ``date_type`` use their respective enums so FastAPI
     returns a standard 422 for invalid values automatically.
+    ``due_date`` and ``start_date`` use ``date | None`` so Pydantic
+    validates the format automatically.
     """
 
     title: str
     course: str = ""
-    due_date: str = ""
+    due_date: date | None = None
     priority: DeadlinePriority = DeadlinePriority.MEDIUM
     description: str = ""
     date_type: DateType = DateType.MOMENT_DAY
-    start_date: str = ""
+    start_date: date | None = None
 
 
 class DuplicateEntry(BaseModel):
@@ -106,7 +116,7 @@ class DuplicateEntry(BaseModel):
 class SyncPreviewRequest(BaseModel):
     """Request body for sync-preview: list of candidate deadlines."""
 
-    deadlines: list[DeadlineRecord]
+    deadlines: list[DeadlineRecordCreate]
 
 
 class SyncPreviewResponse(BaseModel):
@@ -119,7 +129,7 @@ class SyncPreviewResponse(BaseModel):
 class SyncCommitRequest(BaseModel):
     """Request body for sync-commit: tasks the user confirmed to add."""
 
-    tasks: list[DeadlineRecord]
+    tasks: list[DeadlineRecordCreate]
 
 
 class SyncCommitResponse(BaseModel):
@@ -158,11 +168,10 @@ async def list_deadlines(
     Raises:
         HTTPException: 422 if priority is provided but not a valid value.
     """
-    normalized_priority: str | None = None
+    normalized_priority: DeadlinePriority | None = None
     if priority is not None:
-        normalized_priority = priority.strip().lower()
         try:
-            DeadlinePriority(normalized_priority)
+            normalized_priority = DeadlinePriority(priority.strip().lower())
         except ValueError:
             raise HTTPException(
                 status_code=422,
@@ -244,25 +253,16 @@ async def update_deadline(
     """Update one or more fields of a deadline.
 
     Only the fields provided in the request body are updated; omitted
-    fields keep their current values.  Enum fields (``priority``,
-    ``date_type``) are validated by Pydantic automatically.
+    fields keep their current values.  All field types are validated
+    automatically by Pydantic (enums, date format).
 
     Raises:
         HTTPException: 404 if the deadline does not exist.
-        HTTPException: 422 if a date value is invalid or range-violated.
+        HTTPException: 422 if date range is violated.
     """
     # Build fields dict from only the fields the caller actually sent
-    raw = body.model_dump(exclude_unset=True)
-
-    # Convert enum instances to their string values for the store
-    fields: dict[str, object] = {}
-    for key, value in raw.items():
-        if isinstance(value, DeadlinePriority):
-            fields[key] = value.value
-        elif isinstance(value, DateType):
-            fields[key] = value.value
-        else:
-            fields[key] = value
+    # Values are already strongly typed (date, DeadlinePriority, DateType, etc.)
+    fields: dict[str, object] = body.model_dump(exclude_unset=True)
 
     svc = await _get_service()
     try:
@@ -278,7 +278,8 @@ async def update_deadline(
 async def sync_preview(body: SyncPreviewRequest) -> SyncPreviewResponse:
     """Preview which candidate deadlines are new vs duplicates."""
     svc = await _get_service()
-    new_tasks, dup_entries = await svc.sync_preview(body.deadlines)
+    records = [DeadlineRecord.model_validate(d.model_dump()) for d in body.deadlines]
+    new_tasks, dup_entries = await svc.sync_preview(records)
     duplicate_tasks = [
         DuplicateEntry(candidate=d["candidate"], existing_id=d["existing_id"])
         for d in dup_entries
@@ -290,5 +291,6 @@ async def sync_preview(body: SyncPreviewRequest) -> SyncPreviewResponse:
 async def sync_commit(body: SyncCommitRequest) -> SyncCommitResponse:
     """Persist the set of tasks the user confirmed after sync preview."""
     svc = await _get_service()
-    added = await svc.sync_commit(body.tasks)
+    records = [DeadlineRecord.model_validate(t.model_dump()) for t in body.tasks]
+    added = await svc.sync_commit(records)
     return SyncCommitResponse(added=added)
