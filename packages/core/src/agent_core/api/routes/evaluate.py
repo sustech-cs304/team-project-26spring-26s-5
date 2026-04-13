@@ -127,14 +127,13 @@ async def evaluate_quiz(
     for question in request.questions:
         question_id = str(question.id)
 
-        # Skip non-short-answer questions (auto-scored on frontend)
         if question.type != "short_answer":
+            max_score = question.score if question.score is not None else (
+                10.0 if question.type == "multiple_choice" else 1.0
+            )
+            user_answered = request.user_answers.get(question_id) == question.correct_answer
             evaluations[question_id] = QuestionEvaluation(
-                score=float(
-                    10.0
-                    if request.user_answers.get(question_id) == question.correct_answer
-                    else 0.0
-                ),
+                score=max_score if user_answered else 0.0,
                 standard_answer=question.correct_answer,
                 analysis="（自动评分）"
                 if question.type == "true_false"
