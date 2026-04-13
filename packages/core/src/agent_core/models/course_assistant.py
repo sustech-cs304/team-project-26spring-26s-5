@@ -20,6 +20,7 @@ class QuizQuestion(BaseModel):
     options: list[str] | None = None
     correct_answer: str
     explanation: str | None = None
+    score: float | None = None  # Question score, None means use default
 
 
 class QuizWidgetData(WidgetData):
