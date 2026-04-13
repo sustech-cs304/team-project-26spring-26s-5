@@ -67,9 +67,7 @@ def sanitise_date_fields(
 
     # Downgrade date_type when due_date is absent
     if due_date is None and date_type != DateType.NO_DATE:
-        warnings.append(
-            "due_date is empty — date_type automatically set to 'no_date'."
-        )
+        warnings.append("due_date is empty — date_type automatically set to 'no_date'.")
         date_type = DateType.NO_DATE
 
     # Date range: start must not be after due
@@ -146,8 +144,7 @@ def build_record_from_dict(
         )
     if raw_start and not start_date:
         warnings.append(
-            f"start_date '{raw_start}' is not a valid ISO-8601 string. "
-            "Set to None."
+            f"start_date '{raw_start}' is not a valid ISO-8601 string. Set to None."
         )
 
     # -- business-level sanitisation (range, downgrade) --
@@ -403,9 +400,7 @@ class DeadlineService:
         # Parse and sanitise date strings
         if due_date or start_date:
             parsed_due = (
-                parse_datetime_field(due_date)
-                if due_date
-                else existing.due_date
+                parse_datetime_field(due_date) if due_date else existing.due_date
             )
             parsed_start = (
                 parse_datetime_field(start_date) if start_date else existing.start_date
@@ -501,9 +496,7 @@ class DeadlineService:
                 candidate.title, candidate.due_date
             )
             if existing:
-                duplicates.append(
-                    {"candidate": candidate, "existing_id": existing.id}
-                )
+                duplicates.append({"candidate": candidate, "existing_id": existing.id})
             else:
                 new_tasks.append(candidate)
 

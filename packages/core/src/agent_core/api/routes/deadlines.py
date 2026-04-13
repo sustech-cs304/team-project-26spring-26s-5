@@ -176,15 +176,12 @@ async def list_deadlines(
             raise HTTPException(
                 status_code=422,
                 detail=(
-                    f"Invalid priority '{priority}'. "
-                    "Must be one of: high, medium, low."
+                    f"Invalid priority '{priority}'. Must be one of: high, medium, low."
                 ),
             ) from None
 
     svc = await _get_service()
-    records = await svc.list_deadlines(
-        course=course, priority=normalized_priority
-    )
+    records = await svc.list_deadlines(course=course, priority=normalized_priority)
     return DeadlineListResponse(deadlines=records)
 
 

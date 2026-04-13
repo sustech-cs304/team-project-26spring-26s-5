@@ -52,7 +52,9 @@ class TestDeadlineEndpoints:
 
         await deadline_store.add(
             DeadlineRecord(
-                id="d1", title="HW1", course="CS302",
+                id="d1",
+                title="HW1",
+                course="CS302",
                 due_date=datetime(2026, 4, 10),
             )
         )
@@ -68,13 +70,17 @@ class TestDeadlineEndpoints:
 
         await deadline_store.add(
             DeadlineRecord(
-                id="a", title="A", course="CS302",
+                id="a",
+                title="A",
+                course="CS302",
                 due_date=datetime(2026, 4, 10),
             )
         )
         await deadline_store.add(
             DeadlineRecord(
-                id="b", title="B", course="MATH201",
+                id="b",
+                title="B",
+                course="MATH201",
                 due_date=datetime(2026, 4, 12),
             )
         )

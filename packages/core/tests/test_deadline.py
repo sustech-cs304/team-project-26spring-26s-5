@@ -105,13 +105,17 @@ class TestDeadlineStore:
     async def test_filter_by_course(self, store: DeadlineStore) -> None:
         await store.add(
             DeadlineRecord(
-                id="a", title="HW1", course="CS302",
+                id="a",
+                title="HW1",
+                course="CS302",
                 due_date=datetime(2026, 4, 10),
             )
         )
         await store.add(
             DeadlineRecord(
-                id="b", title="HW2", course="MATH201",
+                id="b",
+                title="HW2",
+                course="MATH201",
                 due_date=datetime(2026, 4, 12),
             )
         )
@@ -131,7 +135,8 @@ class TestDeadlineStore:
         )
         await store.add(
             DeadlineRecord(
-                id="b", title="HW",
+                id="b",
+                title="HW",
                 priority=DeadlinePriority.LOW,
                 due_date=datetime(2026, 4, 25),
             )
@@ -144,7 +149,8 @@ class TestDeadlineStore:
     async def test_get_by_id(self, store: DeadlineStore) -> None:
         await store.add(
             DeadlineRecord(
-                id="d1", title="Test",
+                id="d1",
+                title="Test",
                 due_date=datetime(2026, 4, 10),
             )
         )
@@ -161,7 +167,8 @@ class TestDeadlineStore:
     async def test_delete(self, store: DeadlineStore) -> None:
         await store.add(
             DeadlineRecord(
-                id="d1", title="Test",
+                id="d1",
+                title="Test",
                 due_date=datetime(2026, 4, 10),
             )
         )
@@ -179,13 +186,15 @@ class TestDeadlineStore:
     async def test_list_ordered_by_due_date(self, store: DeadlineStore) -> None:
         await store.add(
             DeadlineRecord(
-                id="a", title="Later",
+                id="a",
+                title="Later",
                 due_date=datetime(2026, 5, 1),
             )
         )
         await store.add(
             DeadlineRecord(
-                id="b", title="Earlier",
+                id="b",
+                title="Earlier",
                 due_date=datetime(2026, 4, 1),
             )
         )
@@ -485,7 +494,8 @@ class TestDeadlineStoreA006:
     async def test_toggle_completed(self, store: DeadlineStore) -> None:
         await store.add(
             DeadlineRecord(
-                id="d1", title="Test",
+                id="d1",
+                title="Test",
                 due_date=datetime(2026, 4, 10),
             )
         )
@@ -507,7 +517,8 @@ class TestDeadlineStoreA006:
     async def test_toggle_completed_back_to_false(self, store: DeadlineStore) -> None:
         await store.add(
             DeadlineRecord(
-                id="d1", title="Test",
+                id="d1",
+                title="Test",
                 due_date=datetime(2026, 4, 10),
             )
         )
@@ -520,7 +531,8 @@ class TestDeadlineStoreA006:
     async def test_find_duplicate_match(self, store: DeadlineStore) -> None:
         await store.add(
             DeadlineRecord(
-                id="d1", title="HW1",
+                id="d1",
+                title="HW1",
                 due_date=datetime(2026, 4, 15),
             )
         )
@@ -545,7 +557,8 @@ class TestDeadlineStoreA006:
     async def test_find_duplicate_no_match(self, store: DeadlineStore) -> None:
         await store.add(
             DeadlineRecord(
-                id="d1", title="HW1",
+                id="d1",
+                title="HW1",
                 due_date=datetime(2026, 4, 15),
             )
         )
@@ -556,7 +569,8 @@ class TestDeadlineStoreA006:
     async def test_find_duplicate_different_date(self, store: DeadlineStore) -> None:
         await store.add(
             DeadlineRecord(
-                id="d1", title="HW1",
+                id="d1",
+                title="HW1",
                 due_date=datetime(2026, 4, 15),
             )
         )
@@ -844,13 +858,12 @@ class TestStoreUpdateA007:
     async def test_update_ignores_unknown_fields(self, store: DeadlineStore) -> None:
         await store.add(
             DeadlineRecord(
-                id="d1", title="Test",
+                id="d1",
+                title="Test",
                 due_date=datetime(2026, 4, 10),
             )
         )
-        updated = await store.update(
-            "d1", {"bogus_column": "value", "title": "OK"}
-        )
+        updated = await store.update("d1", {"bogus_column": "value", "title": "OK"})
         assert updated is not None
         assert updated.title == "OK"
 
@@ -860,7 +873,8 @@ class TestStoreUpdateA007:
     ) -> None:
         await store.add(
             DeadlineRecord(
-                id="d1", title="Test",
+                id="d1",
+                title="Test",
                 due_date=datetime(2026, 4, 10),
             )
         )

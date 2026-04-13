@@ -49,6 +49,7 @@ _DEFAULT_SINCE_DAYS = 7
 # Helper: obtain a service instance
 # ---------------------------------------------------------------------------
 
+
 async def _get_service() -> DeadlineService:
     """Build a :class:`DeadlineService` backed by the shared store."""
     store = await get_deadline_store()
@@ -367,11 +368,21 @@ async def update_deadline(
         return json.dumps({"error": exc.detail})
 
     result: dict[str, Any] = updated.model_dump(mode="json")
-    if not any(v for k, v in {
-        "title": title, "course": course, "due_date": due_date,
-        "priority": priority, "description": description,
-        "date_type": date_type, "start_date": start_date,
-    }.items()) and not warnings:
+    if (
+        not any(
+            v
+            for k, v in {
+                "title": title,
+                "course": course,
+                "due_date": due_date,
+                "priority": priority,
+                "description": description,
+                "date_type": date_type,
+                "start_date": start_date,
+            }.items()
+        )
+        and not warnings
+    ):
         result["info"] = "No fields to update."
 
     if warnings:

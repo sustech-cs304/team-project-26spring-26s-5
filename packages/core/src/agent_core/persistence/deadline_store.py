@@ -23,9 +23,7 @@ from agent_core.models.deadline import (
 logger = get_logger("persistence.deadline")
 
 # Columns that callers may update (all DeadlineRecord fields except ``id``).
-_UPDATABLE_FIELDS = frozenset(
-    set(DeadlineRecord.model_fields) - {"id"}
-)
+_UPDATABLE_FIELDS = frozenset(set(DeadlineRecord.model_fields) - {"id"})
 
 
 class DeadlineStore:
@@ -111,9 +109,7 @@ class DeadlineStore:
                 func.lower(DeadlineRecord.course) == course.lower()
             )
         if priority is not None:
-            statement = statement.where(
-                DeadlineRecord.priority == priority
-            )
+            statement = statement.where(DeadlineRecord.priority == priority)
         # Sort: rows with due_date=None last, then ascending
         statement = statement.order_by(
             col(DeadlineRecord.due_date).is_(None),
