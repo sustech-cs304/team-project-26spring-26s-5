@@ -1,7 +1,7 @@
 """Tests for deadline management tools and persistence."""
 
 import json
-from datetime import date
+from datetime import date, datetime
 
 import pytest
 
@@ -53,7 +53,7 @@ class TestDeadlineModels:
             id="test-1",
             title="HW1",
             course="CS302",
-            due_date=date(2026, 4, 15),
+            due_date=datetime(2026, 4, 15),
             priority=DeadlinePriority.HIGH,
             source=DeadlineSource.BLACKBOARD,
             description="Submit via BB",
@@ -91,7 +91,7 @@ class TestDeadlineStore:
             id="d1",
             title="Project 1",
             course="CS302",
-            due_date=date(2026, 4, 15),
+            due_date=datetime(2026, 4, 15),
             priority=DeadlinePriority.HIGH,
             source=DeadlineSource.BLACKBOARD,
         )
@@ -106,13 +106,13 @@ class TestDeadlineStore:
         await store.add(
             DeadlineRecord(
                 id="a", title="HW1", course="CS302",
-                due_date=date(2026, 4, 10),
+                due_date=datetime(2026, 4, 10),
             )
         )
         await store.add(
             DeadlineRecord(
                 id="b", title="HW2", course="MATH201",
-                due_date=date(2026, 4, 12),
+                due_date=datetime(2026, 4, 12),
             )
         )
         results = await store.list_all(course="CS302")
@@ -126,14 +126,14 @@ class TestDeadlineStore:
                 id="a",
                 title="Exam",
                 priority=DeadlinePriority.HIGH,
-                due_date=date(2026, 4, 20),
+                due_date=datetime(2026, 4, 20),
             )
         )
         await store.add(
             DeadlineRecord(
                 id="b", title="HW",
                 priority=DeadlinePriority.LOW,
-                due_date=date(2026, 4, 25),
+                due_date=datetime(2026, 4, 25),
             )
         )
         results = await store.list_all(priority=DeadlinePriority.HIGH)
@@ -145,7 +145,7 @@ class TestDeadlineStore:
         await store.add(
             DeadlineRecord(
                 id="d1", title="Test",
-                due_date=date(2026, 4, 10),
+                due_date=datetime(2026, 4, 10),
             )
         )
         item = await store.get("d1")
@@ -162,7 +162,7 @@ class TestDeadlineStore:
         await store.add(
             DeadlineRecord(
                 id="d1", title="Test",
-                due_date=date(2026, 4, 10),
+                due_date=datetime(2026, 4, 10),
             )
         )
         deleted = await store.delete("d1")
@@ -180,13 +180,13 @@ class TestDeadlineStore:
         await store.add(
             DeadlineRecord(
                 id="a", title="Later",
-                due_date=date(2026, 5, 1),
+                due_date=datetime(2026, 5, 1),
             )
         )
         await store.add(
             DeadlineRecord(
                 id="b", title="Earlier",
-                due_date=date(2026, 4, 1),
+                due_date=datetime(2026, 4, 1),
             )
         )
         items = await store.list_all()
@@ -424,13 +424,13 @@ class TestDateType:
             id="t1",
             title="Sprint",
             date_type=DateType.PERIOD_DAY,
-            start_date=date(2026, 4, 1),
-            due_date=date(2026, 4, 15),
+            start_date=datetime(2026, 4, 1),
+            due_date=datetime(2026, 4, 15),
             completed=True,
         )
         data = record.model_dump(mode="json")
         assert data["date_type"] == "period_day"
-        assert data["start_date"] == "2026-04-01"
+        assert data["start_date"] == "2026-04-01T00:00:00"
         assert data["completed"] is True
 
 
@@ -467,18 +467,18 @@ class TestDeadlineStoreA006:
             id="p1",
             title="Sprint 1",
             date_type=DateType.PERIOD_DAY,
-            start_date=date(2026, 4, 1),
-            due_date=date(2026, 4, 15),
+            start_date=datetime(2026, 4, 1),
+            due_date=datetime(2026, 4, 15),
             completed=False,
         )
         saved = await store.add(record)
         assert saved.date_type == DateType.PERIOD_DAY
-        assert saved.start_date == date(2026, 4, 1)
+        assert saved.start_date == datetime(2026, 4, 1)
 
         items = await store.list_all()
         assert len(items) == 1
         assert items[0].date_type == DateType.PERIOD_DAY
-        assert items[0].start_date == date(2026, 4, 1)
+        assert items[0].start_date == datetime(2026, 4, 1)
         assert items[0].completed is False
 
     @pytest.mark.asyncio
@@ -486,7 +486,7 @@ class TestDeadlineStoreA006:
         await store.add(
             DeadlineRecord(
                 id="d1", title="Test",
-                due_date=date(2026, 4, 10),
+                due_date=datetime(2026, 4, 10),
             )
         )
         updated = await store.toggle_completed("d1", True)
@@ -508,7 +508,7 @@ class TestDeadlineStoreA006:
         await store.add(
             DeadlineRecord(
                 id="d1", title="Test",
-                due_date=date(2026, 4, 10),
+                due_date=datetime(2026, 4, 10),
             )
         )
         await store.toggle_completed("d1", True)
@@ -521,19 +521,19 @@ class TestDeadlineStoreA006:
         await store.add(
             DeadlineRecord(
                 id="d1", title="HW1",
-                due_date=date(2026, 4, 15),
+                due_date=datetime(2026, 4, 15),
             )
         )
-        dup = await store.find_duplicate("HW1", date(2026, 4, 15))
+        dup = await store.find_duplicate("HW1", datetime(2026, 4, 15))
         assert dup is not None
         assert dup.id == "d1"
 
     @pytest.mark.asyncio
     async def test_find_duplicate_case_insensitive(self, store: DeadlineStore) -> None:
         await store.add(
-            DeadlineRecord(id="d1", title="Homework One", due_date=date(2026, 4, 15))
+            DeadlineRecord(id="d1", title="Homework One", due_date=datetime(2026, 4, 15))
         )
-        dup = await store.find_duplicate("homework one", date(2026, 4, 15))
+        dup = await store.find_duplicate("homework one", datetime(2026, 4, 15))
         assert dup is not None
         assert dup.id == "d1"
 
@@ -542,10 +542,10 @@ class TestDeadlineStoreA006:
         await store.add(
             DeadlineRecord(
                 id="d1", title="HW1",
-                due_date=date(2026, 4, 15),
+                due_date=datetime(2026, 4, 15),
             )
         )
-        dup = await store.find_duplicate("HW2", date(2026, 4, 15))
+        dup = await store.find_duplicate("HW2", datetime(2026, 4, 15))
         assert dup is None
 
     @pytest.mark.asyncio
@@ -553,10 +553,10 @@ class TestDeadlineStoreA006:
         await store.add(
             DeadlineRecord(
                 id="d1", title="HW1",
-                due_date=date(2026, 4, 15),
+                due_date=datetime(2026, 4, 15),
             )
         )
-        dup = await store.find_duplicate("HW1", date(2026, 4, 16))
+        dup = await store.find_duplicate("HW1", datetime(2026, 4, 16))
         assert dup is None
 
     @pytest.mark.asyncio
@@ -604,7 +604,7 @@ class TestToolsA006:
         result = json.loads(await save_deadlines(items))
         assert result["count"] == 1
         assert result["deadlines"][0]["date_type"] == "period_day"
-        assert result["deadlines"][0]["start_date"] == "2026-04-01"
+        assert result["deadlines"][0]["start_date"] == "2026-04-01T00:00:00"
 
     @pytest.mark.asyncio
     async def test_save_deadlines_invalid_date_type_defaults(self) -> None:
@@ -643,7 +643,7 @@ class TestToolsA006:
             )
         )
         assert result["date_type"] == "period_hm"
-        assert result["start_date"] == "2026-04-18"
+        assert result["start_date"] == "2026-04-18T09:00:00"
 
     @pytest.mark.asyncio
     async def test_add_deadline_invalid_date_type_defaults(self) -> None:
@@ -691,7 +691,7 @@ class TestDateValidation:
 
     def test_date_passthrough(self) -> None:
         d = date(2026, 4, 15)
-        assert parse_date_field(d) is d
+        assert parse_date_field(d) == d
 
     def test_sanitise_downgrades_when_no_due(self) -> None:
         due, start, dt, warnings = _sanitise_date_fields(
@@ -705,12 +705,12 @@ class TestDateValidation:
 
     def test_sanitise_no_op_for_valid_dates(self) -> None:
         due, start, dt, warnings = _sanitise_date_fields(
-            date(2026, 4, 15),
-            date(2026, 4, 1),
+            datetime(2026, 4, 15),
+            datetime(2026, 4, 1),
             DateType.PERIOD_DAY,
         )
-        assert due == date(2026, 4, 15)
-        assert start == date(2026, 4, 1)
+        assert due == datetime(2026, 4, 15)
+        assert start == datetime(2026, 4, 1)
         assert dt == DateType.PERIOD_DAY
         assert warnings == []
 
@@ -753,7 +753,7 @@ class TestToolsA007:
     @pytest.mark.asyncio
     async def test_add_deadline_valid_date_no_warnings(self) -> None:
         result = json.loads(await add_deadline(title="HW1", due_date="2026-04-15"))
-        assert result["due_date"] == "2026-04-15"
+        assert result["due_date"] == "2026-04-15T00:00:00"
         assert result["date_type"] == "moment_day"
         assert "warnings" not in result
 
@@ -778,7 +778,7 @@ class TestToolsA007:
         )
         result = json.loads(await save_deadlines(items))
         assert result["count"] == 2
-        assert result["deadlines"][0]["due_date"] == "2026-04-15"
+        assert result["deadlines"][0]["due_date"] == "2026-04-15T00:00:00"
         assert result["deadlines"][1]["due_date"] is None
         assert result["deadlines"][1]["date_type"] == "no_date"
 
@@ -801,12 +801,12 @@ class TestStoreUpdateA007:
     @pytest.mark.asyncio
     async def test_update_single_field(self, store: DeadlineStore) -> None:
         await store.add(
-            DeadlineRecord(id="d1", title="Old Title", due_date=date(2026, 4, 10))
+            DeadlineRecord(id="d1", title="Old Title", due_date=datetime(2026, 4, 10))
         )
         updated = await store.update("d1", {"title": "New Title"})
         assert updated is not None
         assert updated.title == "New Title"
-        assert updated.due_date == date(2026, 4, 10)  # Unchanged
+        assert updated.due_date == datetime(2026, 4, 10)  # Unchanged
 
     @pytest.mark.asyncio
     async def test_update_multiple_fields(self, store: DeadlineStore) -> None:
@@ -815,7 +815,7 @@ class TestStoreUpdateA007:
                 id="d1",
                 title="Test",
                 course="CS302",
-                due_date=date(2026, 4, 10),
+                due_date=datetime(2026, 4, 10),
             )
         )
         updated = await store.update(
@@ -841,7 +841,7 @@ class TestStoreUpdateA007:
         await store.add(
             DeadlineRecord(
                 id="d1", title="Test",
-                due_date=date(2026, 4, 10),
+                due_date=datetime(2026, 4, 10),
             )
         )
         updated = await store.update(
@@ -857,7 +857,7 @@ class TestStoreUpdateA007:
         await store.add(
             DeadlineRecord(
                 id="d1", title="Test",
-                due_date=date(2026, 4, 10),
+                due_date=datetime(2026, 4, 10),
             )
         )
         updated = await store.update("d1", {})
@@ -875,47 +875,47 @@ class TestDateRangeValidation:
 
     def test_sanitise_rejects_start_after_due(self) -> None:
         due, start, dt, warnings = _sanitise_date_fields(
-            date(2026, 4, 10),
-            date(2026, 4, 15),
+            datetime(2026, 4, 10),
+            datetime(2026, 4, 15),
             DateType.PERIOD_DAY,
         )
         assert start is None
-        assert due == date(2026, 4, 10)
+        assert due == datetime(2026, 4, 10)
         assert any("start_date" in w and "after" in w for w in warnings)
 
     def test_sanitise_accepts_start_equal_due(self) -> None:
         due, start, dt, warnings = _sanitise_date_fields(
-            date(2026, 4, 10),
-            date(2026, 4, 10),
+            datetime(2026, 4, 10),
+            datetime(2026, 4, 10),
             DateType.PERIOD_DAY,
         )
-        assert start == date(2026, 4, 10)
-        assert due == date(2026, 4, 10)
+        assert start == datetime(2026, 4, 10)
+        assert due == datetime(2026, 4, 10)
         assert warnings == []
 
     def test_sanitise_accepts_start_before_due(self) -> None:
         due, start, dt, warnings = _sanitise_date_fields(
-            date(2026, 4, 15),
-            date(2026, 4, 10),
+            datetime(2026, 4, 15),
+            datetime(2026, 4, 10),
             DateType.PERIOD_DAY,
         )
-        assert start == date(2026, 4, 10)
-        assert due == date(2026, 4, 15)
+        assert start == datetime(2026, 4, 10)
+        assert due == datetime(2026, 4, 15)
         assert warnings == []
 
     def test_sanitise_range_check_same_date(self) -> None:
         """When both dates parse to the same date, range is OK."""
         due, start, dt, warnings = _sanitise_date_fields(
-            date(2026, 4, 10),
-            date(2026, 4, 10),
+            datetime(2026, 4, 10),
+            datetime(2026, 4, 10),
             DateType.PERIOD_HM,
         )
-        assert start == date(2026, 4, 10)
+        assert start == datetime(2026, 4, 10)
         assert warnings == []
 
     def test_sanitise_skips_range_check_when_start_none(self) -> None:
         due, start, dt, warnings = _sanitise_date_fields(
-            date(2026, 4, 15),
+            datetime(2026, 4, 15),
             None,
             DateType.MOMENT_DAY,
         )
@@ -924,7 +924,7 @@ class TestDateRangeValidation:
     def test_sanitise_skips_range_check_when_due_none(self) -> None:
         due, start, dt, warnings = _sanitise_date_fields(
             None,
-            date(2026, 4, 10),
+            datetime(2026, 4, 10),
             DateType.PERIOD_DAY,
         )
         # due_date None means date_type downgraded
@@ -990,7 +990,7 @@ class TestUpdateDeadlineTool:
         created = json.loads(await add_deadline(title="Old", due_date="2026-04-15"))
         result = json.loads(await update_deadline(created["id"], title="New"))
         assert result["title"] == "New"
-        assert result["due_date"] == "2026-04-15"
+        assert result["due_date"] == "2026-04-15T00:00:00"
 
     @pytest.mark.asyncio
     async def test_update_nonexistent(self) -> None:
@@ -1041,7 +1041,7 @@ class TestUpdateDeadlineTool:
         result = json.loads(
             await update_deadline(created["id"], start_date="2026-04-12")
         )
-        assert result["start_date"] == "2026-04-12"
+        assert result["start_date"] == "2026-04-12T00:00:00"
         assert "warnings" not in result
 
 
@@ -1085,8 +1085,8 @@ class TestAddDeadlineDateRange:
                 date_type="period_day",
             )
         )
-        assert result["start_date"] == "2026-04-10"
-        assert result["due_date"] == "2026-04-15"
+        assert result["start_date"] == "2026-04-10T00:00:00"
+        assert result["due_date"] == "2026-04-15T00:00:00"
         assert "warnings" not in result
 
 

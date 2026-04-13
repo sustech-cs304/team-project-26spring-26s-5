@@ -8,11 +8,11 @@ construction) lives in :mod:`agent_core.services.deadline_service`.
 This module is responsible only for HTTP semantics: status codes, request
 parsing, and response shaping.
 
-Format validation (date format, enum values) is handled automatically by
+Format validation (datetime format, enum values) is handled automatically by
 Pydantic — invalid inputs produce HTTP 422 before reaching the service.
 """
 
-from datetime import date
+from datetime import datetime
 
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
@@ -73,17 +73,17 @@ class UpdateDeadlineRequest(BaseModel):
     All fields are optional; only provided (non-``None``) fields are
     updated.  ``priority`` and ``date_type`` use their respective enums
     so FastAPI returns a standard 422 for invalid values automatically.
-    ``due_date`` and ``start_date`` use ``date`` so Pydantic validates
-    the date format automatically (422 for non-YYYY-MM-DD values).
+    ``due_date`` and ``start_date`` use ``datetime`` so Pydantic validates
+    the format automatically (422 for non-ISO-8601 values).
     """
 
     title: str | None = None
     course: str | None = None
-    due_date: date | None = None
+    due_date: datetime | None = None
     priority: DeadlinePriority | None = None
     description: str | None = None
     date_type: DateType | None = None
-    start_date: date | None = None
+    start_date: datetime | None = None
     completed: bool | None = None
 
 
@@ -93,17 +93,17 @@ class CreateDeadlineRequest(BaseModel):
     ``title`` is required; all other fields have sensible defaults.
     ``priority`` and ``date_type`` use their respective enums so FastAPI
     returns a standard 422 for invalid values automatically.
-    ``due_date`` and ``start_date`` use ``date | None`` so Pydantic
+    ``due_date`` and ``start_date`` use ``datetime | None`` so Pydantic
     validates the format automatically.
     """
 
     title: str
     course: str = ""
-    due_date: date | None = None
+    due_date: datetime | None = None
     priority: DeadlinePriority = DeadlinePriority.MEDIUM
     description: str = ""
     date_type: DateType = DateType.MOMENT_DAY
-    start_date: date | None = None
+    start_date: datetime | None = None
 
 
 class DuplicateEntry(BaseModel):

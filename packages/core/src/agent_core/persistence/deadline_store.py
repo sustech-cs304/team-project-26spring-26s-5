@@ -7,7 +7,7 @@ objects from the Service layer and translates them into DB operations.
 """
 
 import uuid
-from datetime import date
+from datetime import datetime
 
 from sqlalchemy import func
 from sqlalchemy.ext.asyncio import create_async_engine
@@ -165,8 +165,8 @@ class DeadlineStore:
         *fields* maps attribute names to strongly-typed values.  Only
         whitelisted columns are accepted; unknown keys are silently
         ignored.  Callers (the Service layer) are responsible for
-        passing correct types — e.g. ``date`` objects for date fields
-        and enum instances for enum fields.
+        passing correct types — e.g. ``datetime`` objects for date/time
+        fields and enum instances for enum fields.
 
         Returns the updated record, or ``None`` if the id does not exist.
         """
@@ -187,7 +187,7 @@ class DeadlineStore:
         return record
 
     async def find_duplicate(
-        self, title: str, due_date: date | None
+        self, title: str, due_date: datetime | None
     ) -> DeadlineRecord | None:
         """Find an existing deadline with the same title and due_date.
 

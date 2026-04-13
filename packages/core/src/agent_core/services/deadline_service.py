@@ -1,18 +1,18 @@
 """Deadline management service — single source of truth for deadline business logic.
 
-Encapsulates business-rule validation, date sanitisation, record construction,
+Encapsulates business-rule validation, datetime sanitisation, record construction,
 and CRUD orchestration.  Both the REST API controller and the LLM tool
 functions delegate to this service so that business rules are defined
 in exactly one place.
 
 Architecture note (validation layers):
-  - Controller/DTO: format validation (Pydantic ``date`` type, enum types)
+  - Controller/DTO: format validation (Pydantic ``datetime`` type, enum types)
   - Service (this file): semantic/business validation (range checks, logic)
   - Store: pure executor — receives well-typed objects, never validates format
 """
 
 import uuid
-from datetime import date
+from datetime import datetime
 from typing import Any
 
 from agent_core.logging_utils import get_logger
@@ -21,7 +21,7 @@ from agent_core.models.deadline import (
     DeadlinePriority,
     DeadlineRecord,
     DeadlineSource,
-    parse_date_field,
+    parse_datetime_field,
 )
 from agent_core.persistence.deadline_store import DeadlineStore
 
@@ -41,22 +41,22 @@ VALID_PRIORITIES = ", ".join(p.value for p in DeadlinePriority)
 
 
 def sanitise_date_fields(
-    due_date: date | None,
-    start_date: date | None,
+    due_date: datetime | None,
+    start_date: datetime | None,
     date_type: DateType,
-) -> tuple[date | None, date | None, DateType, list[str]]:
-    """Sanitise already-parsed date values and enforce business rules.
+) -> tuple[datetime | None, datetime | None, DateType, list[str]]:
+    """Sanitise already-parsed datetime values and enforce business rules.
 
     This helper is called by the Service layer after Pydantic / the tool
-    layer has already parsed raw strings into ``date`` objects (or
+    layer has already parsed raw strings into ``datetime`` objects (or
     ``None``).  It applies business-level corrections only:
 
     - Downgrade ``date_type`` to ``NO_DATE`` when ``due_date`` is absent
     - Clear ``start_date`` when it is after ``due_date``
 
     Args:
-        due_date: Parsed end date, or ``None`` for tasks with no date.
-        start_date: Parsed start date, or ``None``.
+        due_date: Parsed end datetime, or ``None`` for tasks with no date.
+        start_date: Parsed start datetime, or ``None``.
         date_type: The date classification to use/validate.
 
     Returns:
@@ -94,7 +94,7 @@ def build_record_from_dict(
     This path is used by the LLM tool layer (``save_deadlines`` batch and
     ``add_deadline``), where inputs arrive as untyped dicts from JSON.
     Enum values are parsed with safe fallback defaults; date strings are
-    converted to ``date | None`` objects via :func:`parse_date_field`.
+    converted to ``datetime | None`` objects via :func:`parse_datetime_field`.
 
     Args:
         data: Loose dictionary of deadline fields.
@@ -133,14 +133,14 @@ def build_record_from_dict(
     raw_due = data.get("due_date", "")
     raw_start = data.get("start_date", "")
 
-    due_date = parse_date_field(raw_due)
-    start_date = parse_date_field(raw_start)
+    due_date = parse_datetime_field(raw_due)
+    start_date = parse_datetime_field(raw_start)
 
     # Emit warnings for non-empty values that failed to parse
     if raw_due and not due_date:
         warnings.append(
             f"due_date '{raw_due}' is not a valid ISO-8601 string "
-            "(expected YYYY-MM-DD). "
+            "(expected YYYY-MM-DD or YYYY-MM-DDTHH:MM). "
             "Set to None and date_type changed to 'no_date'. "
             "If the date is unknown, use date_type='no_date' with due_date=''."
         )
@@ -239,11 +239,11 @@ class DeadlineService:
         *,
         title: str,
         course: str = "",
-        due_date: date | None = None,
+        due_date: datetime | None = None,
         priority: DeadlinePriority = DeadlinePriority.MEDIUM,
         description: str = "",
         date_type: DateType = DateType.MOMENT_DAY,
-        start_date: date | None = None,
+        start_date: datetime | None = None,
         source: DeadlineSource = DeadlineSource.MANUAL,
     ) -> tuple[DeadlineRecord, list[str]]:
         """Create a deadline with typed parameters (used by API).
@@ -254,11 +254,11 @@ class DeadlineService:
         Args:
             title: Short description of the deadline.
             course: Course code or name.
-            due_date: End date (``None`` for NO_DATE tasks).
+            due_date: End datetime (``None`` for NO_DATE tasks).
             priority: Urgency level.
             description: Optional longer notes.
             date_type: Date classification.
-            start_date: Period start date (for PERIOD types).
+            start_date: Period start datetime (for PERIOD types).
             source: Origin of the deadline.
 
         Returns:
@@ -332,10 +332,10 @@ class DeadlineService:
             return existing, []
 
         # Business-rule: validate effective date range
-        effective_start: date | None = update_fields.get(  # type: ignore[assignment]
+        effective_start: datetime | None = update_fields.get(  # type: ignore[assignment]
             "start_date", existing.start_date
         )
-        effective_due: date | None = update_fields.get(  # type: ignore[assignment]
+        effective_due: datetime | None = update_fields.get(  # type: ignore[assignment]
             "due_date", existing.due_date
         )
         _validate_date_range(effective_start, effective_due)
@@ -402,9 +402,9 @@ class DeadlineService:
 
         # Parse and sanitise date strings
         if due_date or start_date:
-            parsed_due = parse_date_field(due_date) if due_date else existing.due_date
+            parsed_due = parse_datetime_field(due_date) if due_date else existing.due_date
             parsed_start = (
-                parse_date_field(start_date) if start_date else existing.start_date
+                parse_datetime_field(start_date) if start_date else existing.start_date
             )
 
             if due_date and not parsed_due:
@@ -553,7 +553,7 @@ class DeadlineService:
 # ---------------------------------------------------------------------------
 
 
-def _validate_date_range(start_date: date | None, due_date: date | None) -> None:
+def _validate_date_range(start_date: datetime | None, due_date: datetime | None) -> None:
     """Raise :class:`DeadlineValidationError` if *start_date* > *due_date*."""
     if start_date is not None and due_date is not None and start_date > due_date:
         raise DeadlineValidationError(

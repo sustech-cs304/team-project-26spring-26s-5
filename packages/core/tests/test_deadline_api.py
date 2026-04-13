@@ -1,6 +1,6 @@
 """Tests for the deadline REST API endpoints."""
 
-from datetime import date
+from datetime import datetime
 
 import pytest
 from fastapi.testclient import TestClient
@@ -53,7 +53,7 @@ class TestDeadlineEndpoints:
         await deadline_store.add(
             DeadlineRecord(
                 id="d1", title="HW1", course="CS302",
-                due_date=date(2026, 4, 10),
+                due_date=datetime(2026, 4, 10),
             )
         )
         response = client.get("/deadlines")
@@ -69,13 +69,13 @@ class TestDeadlineEndpoints:
         await deadline_store.add(
             DeadlineRecord(
                 id="a", title="A", course="CS302",
-                due_date=date(2026, 4, 10),
+                due_date=datetime(2026, 4, 10),
             )
         )
         await deadline_store.add(
             DeadlineRecord(
                 id="b", title="B", course="MATH201",
-                due_date=date(2026, 4, 12),
+                due_date=datetime(2026, 4, 12),
             )
         )
         response = client.get("/deadlines?course=CS302")
@@ -94,7 +94,7 @@ class TestDeadlineEndpoints:
                 id="a",
                 title="Exam",
                 priority=DeadlinePriority.HIGH,
-                due_date=date(2026, 4, 20),
+                due_date=datetime(2026, 4, 20),
             )
         )
         await deadline_store.add(
@@ -102,7 +102,7 @@ class TestDeadlineEndpoints:
                 id="b",
                 title="HW",
                 priority=DeadlinePriority.LOW,
-                due_date=date(2026, 4, 25),
+                due_date=datetime(2026, 4, 25),
             )
         )
         response = client.get("/deadlines?priority=high")
@@ -122,7 +122,7 @@ class TestDeadlineEndpoints:
                 id="a",
                 title="Exam",
                 priority=DeadlinePriority.HIGH,
-                due_date=date(2026, 4, 20),
+                due_date=datetime(2026, 4, 20),
             )
         )
         response = client.get("/deadlines?priority=HIGH")
@@ -143,7 +143,7 @@ class TestDeadlineEndpoints:
         from agent_core.models.deadline import DeadlineRecord
 
         await deadline_store.add(
-            DeadlineRecord(id="d1", title="Test", due_date=date(2026, 4, 10))
+            DeadlineRecord(id="d1", title="Test", due_date=datetime(2026, 4, 10))
         )
         response = client.delete("/deadlines/d1")
         assert response.status_code == 200
@@ -174,14 +174,14 @@ class TestDeadlineEndpoints:
                 id="p1",
                 title="Sprint",
                 date_type=DateType.PERIOD_DAY,
-                start_date=date(2026, 4, 1),
-                due_date=date(2026, 4, 15),
+                start_date=datetime(2026, 4, 1),
+                due_date=datetime(2026, 4, 15),
             )
         )
         response = client.get("/deadlines")
         d = response.json()["deadlines"][0]
         assert d["date_type"] == "period_day"
-        assert d["start_date"] == "2026-04-01"
+        assert d["start_date"] == "2026-04-01T00:00:00"
         assert d["completed"] is False
 
     # ------------------------------------------------------------------
@@ -193,7 +193,7 @@ class TestDeadlineEndpoints:
         from agent_core.models.deadline import DeadlineRecord
 
         await deadline_store.add(
-            DeadlineRecord(id="d1", title="Test", due_date=date(2026, 4, 10))
+            DeadlineRecord(id="d1", title="Test", due_date=datetime(2026, 4, 10))
         )
         response = client.patch(
             "/deadlines/d1/complete",
@@ -226,7 +226,7 @@ class TestDeadlineEndpoints:
 
         # Existing record in store
         await deadline_store.add(
-            DeadlineRecord(id="e1", title="HW1", due_date=date(2026, 4, 15))
+            DeadlineRecord(id="e1", title="HW1", due_date=datetime(2026, 4, 15))
         )
         # Candidates: one duplicate, one new
         candidates = [
@@ -291,13 +291,13 @@ class TestDeadlineEndpoints:
         from agent_core.models.deadline import DeadlineRecord
 
         await deadline_store.add(
-            DeadlineRecord(id="d1", title="Old Title", due_date=date(2026, 4, 10))
+            DeadlineRecord(id="d1", title="Old Title", due_date=datetime(2026, 4, 10))
         )
         response = client.patch("/deadlines/d1", json={"title": "New Title"})
         assert response.status_code == 200
         data = response.json()
         assert data["title"] == "New Title"
-        assert data["due_date"] == "2026-04-10"  # unchanged
+        assert data["due_date"] == "2026-04-10T00:00:00"  # unchanged
 
     @pytest.mark.asyncio
     async def test_update_multiple_fields(
@@ -310,7 +310,7 @@ class TestDeadlineEndpoints:
                 id="d1",
                 title="Test",
                 course="CS302",
-                due_date=date(2026, 4, 10),
+                due_date=datetime(2026, 4, 10),
             )
         )
         response = client.patch(
@@ -337,7 +337,7 @@ class TestDeadlineEndpoints:
         from agent_core.models.deadline import DeadlineRecord
 
         await deadline_store.add(
-            DeadlineRecord(id="d1", title="Test", due_date=date(2026, 4, 10))
+            DeadlineRecord(id="d1", title="Test", due_date=datetime(2026, 4, 10))
         )
         response = client.patch("/deadlines/d1", json={"priority": "urgent"})
         assert response.status_code == 422
@@ -349,7 +349,7 @@ class TestDeadlineEndpoints:
         from agent_core.models.deadline import DeadlineRecord
 
         await deadline_store.add(
-            DeadlineRecord(id="d1", title="Test", due_date=date(2026, 4, 10))
+            DeadlineRecord(id="d1", title="Test", due_date=datetime(2026, 4, 10))
         )
         response = client.patch("/deadlines/d1", json={"date_type": "invalid"})
         assert response.status_code == 422
@@ -361,7 +361,7 @@ class TestDeadlineEndpoints:
         from agent_core.models.deadline import DeadlineRecord
 
         await deadline_store.add(
-            DeadlineRecord(id="d1", title="Test", due_date=date(2026, 4, 10))
+            DeadlineRecord(id="d1", title="Test", due_date=datetime(2026, 4, 10))
         )
         response = client.patch(
             "/deadlines/d1", json={"date_type": "no_date", "due_date": None}
@@ -384,7 +384,7 @@ class TestDeadlineEndpoints:
         assert response.status_code == 201
         data = response.json()
         assert data["title"] == "New Task"
-        assert data["due_date"] == "2026-05-01"
+        assert data["due_date"] == "2026-05-01T00:00:00"
         assert data["priority"] == "medium"
         assert data["source"] == "manual"
         assert data["id"]  # UUID was generated
@@ -411,7 +411,7 @@ class TestDeadlineEndpoints:
         assert data["course"] == "CS302"
         assert data["priority"] == "high"
         assert data["date_type"] == "period_day"
-        assert data["start_date"] == "2026-05-01"
+        assert data["start_date"] == "2026-05-01T00:00:00"
 
     @pytest.mark.asyncio
     async def test_create_deadline_invalid_priority(
@@ -463,8 +463,8 @@ class TestDeadlineEndpoints:
             DeadlineRecord(
                 id="d1",
                 title="Period Task",
-                due_date=date(2026, 4, 15),
-                start_date=date(2026, 4, 10),
+                due_date=datetime(2026, 4, 15),
+                start_date=datetime(2026, 4, 10),
                 date_type="period_day",
             )
         )
@@ -486,8 +486,8 @@ class TestDeadlineEndpoints:
             DeadlineRecord(
                 id="d1",
                 title="Period Task",
-                due_date=date(2026, 4, 15),
-                start_date=date(2026, 4, 10),
+                due_date=datetime(2026, 4, 15),
+                start_date=datetime(2026, 4, 10),
                 date_type="period_day",
             )
         )
@@ -496,7 +496,7 @@ class TestDeadlineEndpoints:
             json={"start_date": "2026-04-12"},
         )
         assert response.status_code == 200
-        assert response.json()["start_date"] == "2026-04-12"
+        assert response.json()["start_date"] == "2026-04-12T00:00:00"
 
     @pytest.mark.asyncio
     async def test_update_due_date_before_existing_start(
@@ -508,8 +508,8 @@ class TestDeadlineEndpoints:
             DeadlineRecord(
                 id="d1",
                 title="Period Task",
-                due_date=date(2026, 4, 15),
-                start_date=date(2026, 4, 10),
+                due_date=datetime(2026, 4, 15),
+                start_date=datetime(2026, 4, 10),
                 date_type="period_day",
             )
         )
@@ -568,7 +568,7 @@ class TestDeadlineEndpoints:
         from agent_core.models.deadline import DeadlineRecord
 
         await deadline_store.add(
-            DeadlineRecord(id="d1", title="Task", due_date=date(2026, 4, 15))
+            DeadlineRecord(id="d1", title="Task", due_date=datetime(2026, 4, 15))
         )
         response = client.patch(
             "/deadlines/d1",
@@ -584,7 +584,7 @@ class TestDeadlineEndpoints:
         from agent_core.models.deadline import DeadlineRecord
 
         await deadline_store.add(
-            DeadlineRecord(id="d1", title="Task", due_date=date(2026, 4, 15))
+            DeadlineRecord(id="d1", title="Task", due_date=datetime(2026, 4, 15))
         )
         response = client.patch(
             "/deadlines/d1",
