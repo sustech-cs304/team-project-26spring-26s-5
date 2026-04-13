@@ -24,7 +24,7 @@ const props = defineProps<{
 // State
 const userAnswers = ref<Record<number, string>>({})
 const submitted = ref(false)
-const showAnswers = ref(true) // 提交后默认显示答案
+const showAnswers = ref(false)
 const isEvaluating = ref(false)
 const useAiGrading = ref(true)
 const evaluationResults = ref<Record<string, QuestionEvaluation>>({})
@@ -177,6 +177,7 @@ async function submitQuiz(): Promise<void> {
   } finally {
     isEvaluating.value = false
     submitted.value = true
+    showAnswers.value = true
   }
 
   // If evaluation failed, mark all short_answer and fill_blank questions so they show a friendly message
