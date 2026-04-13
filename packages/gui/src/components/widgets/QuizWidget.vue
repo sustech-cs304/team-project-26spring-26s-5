@@ -26,6 +26,7 @@ const userAnswers = ref<Record<number, string>>({})
 const submitted = ref(false)
 const showAnswers = ref(false)
 const isEvaluating = ref(false)
+const useAiGrading = ref(true)
 const evaluationResults = ref<Record<string, QuestionEvaluation>>({})
 
 // Computed
@@ -84,16 +85,17 @@ const totalScore = computed(() => {
 
 const maxScore = computed(() => {
   return questions.value.reduce((sum, q) => {
-    return (
-      sum +
-      (q.score ??
-        (q.type === 'multiple_choice'
-          ? 3
-          : q.type === 'true_false'
-            ? 1
-            : q.type === 'fill_blank'
-              ? 5
-              : 10))
+    const eval_ = evaluationResults.value[String(q.id)]
+    if (eval_ && eval_.total_score_included === false) return sum
+    return sum + (
+      q.score ??
+      (q.type === 'multiple_choice'
+        ? 3
+        : q.type === 'true_false'
+          ? 1
+          : q.type === 'fill_blank'
+            ? 5
+            : 10)
     )
   }, 0)
 })
@@ -160,7 +162,7 @@ async function submitQuiz(): Promise<void> {
               : 10),
     }))
 
-    const result: QuizEvaluationResult = await evaluateQuiz(questionsForApi, userAnswersForApi)
+    const result: QuizEvaluationResult = await evaluateQuiz(questionsForApi, userAnswersForApi, useAiGrading.value)
     evaluationResults.value = result.evaluations
   } catch (err) {
     console.error('Evaluation failed:', err)
@@ -183,6 +185,7 @@ async function submitQuiz(): Promise<void> {
           score: 0,
           standard_answer: q.correct_answer,
           analysis: '（评估服务暂时不可用，请查看参考答案后自行评判）',
+          total_score_included: q.type === 'short_answer' ? false : true,
         }
       }
     }
@@ -360,6 +363,16 @@ function getEvaluation(questionId: number): QuestionEvaluation | null {
                         ? '填空题'
                         : '简答题'
                 }}
+                {{
+                  question.score ??
+                  (question.type === 'multiple_choice'
+                    ? 3
+                    : question.type === 'true_false'
+                      ? 1
+                      : question.type === 'fill_blank'
+                        ? 5
+                        : 10)
+                }}分
               </span>
               <!-- fill_blank and short_answer score badge -->
               <span
@@ -492,7 +505,10 @@ function getEvaluation(questionId: number): QuestionEvaluation | null {
               </div>
 
               <!-- Score -->
-              <div class="mb-2 text-center">
+              <div
+                v-if="getEvaluation(question.id)!.total_score_included !== false"
+                class="mb-2 text-center"
+              >
                 <span
                   class="text-2xl font-bold"
                   :class="
@@ -508,6 +524,12 @@ function getEvaluation(questionId: number): QuestionEvaluation | null {
                 <span class="text-gray-400 text-lg"
                   >/{{ question.score ?? (question.type === 'fill_blank' ? 5 : 10) }}</span
                 >
+              </div>
+              <div
+                v-if="getEvaluation(question.id)!.total_score_included === false"
+                class="text-center text-gray-400 text-sm mb-2"
+              >
+                （未启用AI评分，不计入总分）
               </div>
 
               <!-- Analysis -->
@@ -553,20 +575,25 @@ function getEvaluation(questionId: number): QuestionEvaluation | null {
       v-if="!submitted && questions.length > 0"
       class="bg-white border-t border-gray-200 px-4 py-3 flex-shrink-0"
     >
+      <div class="mb-3 flex items-center gap-2">
+        <input
+          id="ai-grading-toggle"
+          v-model="useAiGrading"
+          type="checkbox"
+          class="w-4 h-4 text-purple-600 rounded border-gray-300"
+        />
+        <label for="ai-grading-toggle" class="text-sm text-gray-600">
+          启用AI评分（填空题和简答题将获得详细反馈）
+        </label>
+      </div>
       <button
-        class="w-full py-2.5 rounded-lg font-medium text-white transition-colors flex items-center justify-center gap-2"
-        :class="
-          allAnswered ? 'bg-purple-600 hover:bg-purple-700' : 'bg-gray-300 cursor-not-allowed'
-        "
-        :disabled="!allAnswered || isEvaluating"
+        class="w-full py-2.5 rounded-lg font-medium text-white transition-colors flex items-center justify-center gap-2 bg-purple-600 hover:bg-purple-700"
+        :disabled="isEvaluating"
         @click="submitQuiz"
       >
         <Loader2 v-if="isEvaluating" class="w-4 h-4 animate-spin" />
         {{ isEvaluating ? 'AI 评分中...' : '提交答案' }}
       </button>
-      <p v-if="!allAnswered && !isEvaluating" class="text-xs text-gray-400 text-center mt-1.5">
-        请完成所有题目后再提交
-      </p>
     </div>
   </div>
 </template>
