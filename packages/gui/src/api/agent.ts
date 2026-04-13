@@ -292,6 +292,7 @@ export interface QuestionEvaluation {
   score: number
   standard_answer: string
   analysis: string
+  total_score_included: boolean
 }
 
 /** Evaluation result for the whole quiz. */
@@ -307,11 +308,16 @@ export interface QuizEvaluationResult {
 export async function evaluateQuiz(
   questions: QuizQuestionForEval[],
   userAnswers: Record<string, string>,
+  useAiGrading: boolean = true,
 ): Promise<QuizEvaluationResult> {
   const response = await fetch(`${API_BASE}/evaluate`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ questions, user_answers: userAnswers }),
+    body: JSON.stringify({
+      questions,
+      user_answers: userAnswers,
+      use_ai_grading: useAiGrading,
+    }),
   })
   if (!response.ok) {
     throw new Error(`API error: ${response.status}`)
