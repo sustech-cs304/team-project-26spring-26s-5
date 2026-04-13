@@ -493,8 +493,7 @@ class TestProfileService:
     ) -> None:
         await profile_service.update_profile(
             UpdateProfileRequest(
-                cas_account="mock_user_name",
-                cas_password="mock_pass_word"
+                cas_account="mock_user_name", cas_password="mock_pass_word"
             )
         )
         all_ddls = await get_all_ddls(profile_service)

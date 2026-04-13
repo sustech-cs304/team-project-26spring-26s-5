@@ -173,14 +173,13 @@ def decorate_cookies(session):
     )
     return session
 
+
 MOCK_BB_DATA = {
     "Mock Course": [
-        {
-            "title": "Mock Assignment 1",
-            "dueDate": "2026-07-02T08:00:00.000Z"
-        }
+        {"title": "Mock Assignment 1", "dueDate": "2026-07-02T08:00:00.000Z"}
     ],
 }
+
 
 async def get_all_ddls(profile_service: ProfileService = None) -> dict:
     """
@@ -199,7 +198,7 @@ async def get_all_ddls(profile_service: ProfileService = None) -> dict:
             # Fallback for contexts where API dependency singletons are not initialized.
             profile_service = ProfileService(await get_profile_store())
     user_name, pass_word = await profile_service.get_decrypted_profile()
-    if user_name == 'mock_user_name' and pass_word == 'mock_pass_word':
+    if user_name == "mock_user_name" and pass_word == "mock_pass_word":
         print(INFO + "Using mock CAS credentials, returning mock data")
         return MOCK_BB_DATA
     session = cas_login(user_name, pass_word)
