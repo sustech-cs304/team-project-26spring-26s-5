@@ -50,10 +50,10 @@ const correctCount = computed(() => {
   return questions.value.filter((q) => {
     const eval_ = evaluationResults.value[String(q.id)]
     if (q.type === 'short_answer' && eval_) {
-      return eval_.score >= 5 // half credit threshold
+      return eval_.score >= (q.score ?? 10) * 0.5 // half credit threshold
     }
     if (q.type === 'fill_blank' && eval_) {
-      return eval_.score >= 5
+      return eval_.score >= (q.score ?? 5) * 0.5
     }
     return userAnswers.value[q.id] === q.correct_answer
   }).length
@@ -69,11 +69,16 @@ const totalScore = computed(() => {
     if (q.type === 'fill_blank' && eval_) {
       return sum + eval_.score
     }
-    return sum + (userAnswers.value[q.id] === q.correct_answer ? 10 : 0)
+    const questionScore = q.score ?? (q.type === 'multiple_choice' ? 3 : q.type === 'true_false' ? 1 : q.type === 'fill_blank' ? 5 : 10)
+    return sum + (userAnswers.value[q.id] === q.correct_answer ? questionScore : 0)
   }, 0)
 })
 
-const maxScore = computed(() => totalQuestions.value * 10)
+const maxScore = computed(() => {
+  return questions.value.reduce((sum, q) => {
+    return sum + (q.score ?? (q.type === 'multiple_choice' ? 3 : q.type === 'true_false' ? 1 : q.type === 'fill_blank' ? 5 : 10))
+  }, 0)
+})
 
 const scorePercent = computed(() => {
   if (maxScore.value === 0) return 0
@@ -121,6 +126,7 @@ async function submitQuiz(): Promise<void> {
       options: q.options,
       correct_answer: q.correct_answer,
       explanation: q.explanation,
+      score: q.score ?? (q.type === 'multiple_choice' ? 3 : q.type === 'true_false' ? 1 : q.type === 'fill_blank' ? 5 : 10),
     }))
 
     const result: QuizEvaluationResult = await evaluateQuiz(questionsForApi, userAnswersForApi)
