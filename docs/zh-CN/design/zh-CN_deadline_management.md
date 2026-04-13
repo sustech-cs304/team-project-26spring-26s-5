@@ -36,7 +36,7 @@
                │  Chat SSE            │  REST
 ┌──────────────▼───────────────────────▼───────────────┐
 │             Controller Layer (FastAPI)                 │
-│  deadlines_router (Pydantic DTOs: date|None types)    │
+│  deadlines_router (Pydantic DTOs: datetime|None)      │
 │  tools/deadline.py (7 tools)                          │
 └──────────────┬───────────────────────┬───────────────┘
                │                      │
@@ -92,17 +92,18 @@ class DeadlineRecord(SQLModel, table=True):
     id: str = Field(default="", primary_key=True)
     title: str
     course: str = Field(default="")
-    due_date: date | None = Field(default=None)
+    due_date: datetime | None = Field(default=None)
     priority: DeadlinePriority = Field(default=DeadlinePriority.MEDIUM)
     source: DeadlineSource = Field(default=DeadlineSource.MANUAL)
     description: str = Field(default="")
     date_type: DateType = Field(default=DateType.MOMENT_DAY)
-    start_date: date | None = Field(default=None)
+    start_date: datetime | None = Field(default=None)
     completed: bool = Field(default=False)
 ```
 
 - **SQLModel table=True**: serves as both ORM table and Pydantic schema
-- **`date | None`** for date fields: Pydantic validates ISO format automatically
+- **`datetime | None`** for date/time fields: supports both day precision (MOMENT_DAY/PERIOD_DAY, time=00:00) and hour:minute precision (MOMENT_HM/PERIOD_HM)
+- `date_type` acts as a *type discriminator* — determines how to interpret the stored `datetime` value
 - `id` is auto-generated (UUID4) by the Store layer if empty
 
 ### 3.3 DeadlineRecordCreate (non-table DTO)
@@ -111,22 +112,27 @@ class DeadlineRecord(SQLModel, table=True):
 class DeadlineRecordCreate(SQLModel):
     title: str
     course: str = ""
-    due_date: date | None = None
+    due_date: datetime | None = None
     ...
 ```
 
 - Used for API request bodies where `id` is not needed
 - Non-table SQLModel ensures proper Pydantic validation when nested
 
-### 3.4 parse_date_field helper
+### 3.4 parse_datetime_field helper
 
 ```python
-def parse_date_field(value: str | date | datetime | None) -> date | None
+def parse_datetime_field(value: str | date | datetime | None) -> datetime | None
 ```
 
-- Converts string / date / datetime / None to `date | None`
+- Converts string / date / datetime / None to `datetime | None`
 - Empty string and None map to None
-- ISO-8601 date strings and datetimes extract the date part
+- ISO-8601 date string `"YYYY-MM-DD"` → `datetime` at midnight
+- ISO-8601 datetime string `"YYYY-MM-DDTHH:MM"` → `datetime` with time
+- `date` object → `datetime` at midnight
+
+> **Backward compatibility**: `parse_date_field` is kept as a thin wrapper
+> that calls `parse_datetime_field` and returns `date | None` (day precision only).
 
 ---
 
@@ -271,21 +277,22 @@ File: `api/routes/deadlines.py`
 class CreateDeadlineRequest(BaseModel):
     title: str
     course: str = ""
-    due_date: date | None = None        # Pydantic validates ISO format
+    due_date: datetime | None = None     # Pydantic validates ISO format
     priority: DeadlinePriority = DeadlinePriority.MEDIUM
     ...
 
 class UpdateDeadlineRequest(BaseModel):
     title: str | None = None
-    due_date: date | None = None        # Only set fields are updated
+    due_date: datetime | None = None     # Only set fields are updated
     ...
 
 class DeadlineListResponse(BaseModel):
     deadlines: list[DeadlineRecord]
 ```
 
-- Request DTOs use `date | None` for automatic format validation (422 for bad dates)
-- `SyncPreviewRequest` / `SyncCommitRequest` use `DeadlineRecordCreate` (non-table DTO) to ensure proper date coercion
+- Request DTOs use `datetime | None` for automatic format validation (422 for bad dates)
+- Accepts both `"YYYY-MM-DD"` (→ midnight) and `"YYYY-MM-DDTHH:MM"` (→ datetime with time)
+- `SyncPreviewRequest` / `SyncCommitRequest` use `DeadlineRecordCreate` (non-table DTO) to ensure proper datetime coercion
 
 ---
 
@@ -359,8 +366,8 @@ show_deadline_dashboard()
 
 - **No magic strings**: all values use `DeadlinePriority` / `DeadlineSource` / `DateType` enums
 - **SQLModel ORM**: `DeadlineRecord(SQLModel, table=True)` replaces raw SQL, serves as both DB table and Pydantic schema
-- **Typed dates**: `date | None` fields with automatic Pydantic validation (no hand-written regex)
+- **Typed datetime**: `datetime | None` fields with `date_type` discriminator for day/HM precision (no hand-written regex)
 - **Layered validation**: Controller (format) + Service (business) + Store (executor)
 - **Auto-discovery**: `register_deadline_tools` found by `auto_discover_and_register`
-- **Test coverage**: 88 unit + 50 service + 33 API tests = 171 deadline tests
-- **Pipeline green**: `check.sh --check-only` passes (315 Python + 129 Vue)
+- **Test coverage**: 88 unit + 67 service + 33 API tests = 188 deadline tests
+- **Pipeline green**: `check.sh --check-only` passes

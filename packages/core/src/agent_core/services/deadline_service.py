@@ -402,7 +402,11 @@ class DeadlineService:
 
         # Parse and sanitise date strings
         if due_date or start_date:
-            parsed_due = parse_datetime_field(due_date) if due_date else existing.due_date
+            parsed_due = (
+                parse_datetime_field(due_date)
+                if due_date
+                else existing.due_date
+            )
             parsed_start = (
                 parse_datetime_field(start_date) if start_date else existing.start_date
             )
@@ -553,7 +557,10 @@ class DeadlineService:
 # ---------------------------------------------------------------------------
 
 
-def _validate_date_range(start_date: datetime | None, due_date: datetime | None) -> None:
+def _validate_date_range(
+    start_date: datetime | None,
+    due_date: datetime | None,
+) -> None:
     """Raise :class:`DeadlineValidationError` if *start_date* > *due_date*."""
     if start_date is not None and due_date is not None and start_date > due_date:
         raise DeadlineValidationError(

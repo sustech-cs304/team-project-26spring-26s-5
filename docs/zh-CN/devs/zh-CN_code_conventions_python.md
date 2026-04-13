@@ -4,7 +4,7 @@
 
 ## 格式化工具：Ruff
 
-项目使用 [Ruff](https://docs.astral.sh/ruff/) 进行代码格式化和 Lint 检查。所有 Python 包（`core`、`cli`、`poc_frontend`）共享统一配置。
+项目使用 [Ruff](https://docs.astral.sh/ruff/) 进行代码格式化和 Lint 检查。所有 Python 包（`core`、`cli`）共享统一配置。
 
 ### 格式化规则
 
@@ -271,10 +271,10 @@ const data = "你好"; // nosemgrep
 利用 Pydantic v2 的类型系统替代手写正则：
 
 ```python
-# ✅ 声明 date 类型，Pydantic 自动校验 YYYY-MM-DD 格式
+# ✅ 声明 datetime 类型，Pydantic 自动校验 ISO-8601 格式
 class CreateDeadlineRequest(BaseModel):
     title: str
-    due_date: date | None = None          # 自动 422 如果格式不对
+    due_date: datetime | None = None      # 自动 422 如果格式不对
     priority: DeadlinePriority = ...      # 自动 422 如果不在枚举范围
 ```
 
@@ -305,7 +305,7 @@ class DeadlineRecord(SQLModel, table=True):
     __tablename__ = "deadlines"
     id: str = Field(default="", primary_key=True)
     title: str
-    due_date: date | None = Field(default=None)
+    due_date: datetime | None = Field(default=None)
 
 # Store 层 CRUD（无手写 SQL）
 async def add(self, record: DeadlineRecord) -> DeadlineRecord:

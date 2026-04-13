@@ -531,7 +531,11 @@ class TestDeadlineStoreA006:
     @pytest.mark.asyncio
     async def test_find_duplicate_case_insensitive(self, store: DeadlineStore) -> None:
         await store.add(
-            DeadlineRecord(id="d1", title="Homework One", due_date=datetime(2026, 4, 15))
+            DeadlineRecord(
+                id="d1",
+                title="Homework One",
+                due_date=datetime(2026, 4, 15),
+            )
         )
         dup = await store.find_duplicate("homework one", datetime(2026, 4, 15))
         assert dup is not None
