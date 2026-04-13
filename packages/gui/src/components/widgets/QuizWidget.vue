@@ -24,7 +24,7 @@ const props = defineProps<{
 // State
 const userAnswers = ref<Record<number, string>>({})
 const submitted = ref(false)
-const showAnswers = ref(false)
+const showAnswers = ref(true) // 提交后默认显示答案
 const isEvaluating = ref(false)
 const useAiGrading = ref(true)
 const evaluationResults = ref<Record<string, QuestionEvaluation>>({})
@@ -229,6 +229,7 @@ function getEvaluation(questionId: number): QuestionEvaluation | null {
           <h3 class="font-semibold text-gray-800">{{ title }}</h3>
         </div>
         <button
+          v-if="submitted"
           class="flex items-center gap-1 text-xs text-gray-500 hover:text-gray-700 px-2 py-1 rounded border border-gray-200 hover:bg-gray-50 transition-colors"
           @click="toggleShowAnswers"
         >
