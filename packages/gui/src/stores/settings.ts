@@ -8,7 +8,7 @@ import {
   SUCCESS_MESSAGE_TIMEOUT_MS,
   type SettingsSection,
 } from './settingsConstants'
-import { LOCALE_STORAGE_KEY, SUPPORTED_LOCALES, type SupportedLocale } from '@/i18n'
+import { LOCALE_STORAGE_KEY, type SupportedLocale } from '@/i18n'
 import i18n from '@/i18n'
 
 // Re-export constants so consumers can import from '@/stores/settings' if preferred
@@ -77,8 +77,8 @@ export const useSettingsStore = defineStore('settings', () => {
     error.value = null
     try {
       profile.value = await getSettings()
-    } catch (err) {
-      error.value = err instanceof Error ? err.message : t('errors.loadSettings')
+    } catch {
+      error.value = t('errors.loadSettings')
     } finally {
       isLoading.value = false
     }
@@ -99,8 +99,8 @@ export const useSettingsStore = defineStore('settings', () => {
       setTimeout(() => {
         successMessage.value = null
       }, SUCCESS_MESSAGE_TIMEOUT_MS)
-    } catch (err) {
-      error.value = err instanceof Error ? err.message : t('errors.saveSettings')
+    } catch {
+      error.value = t('errors.saveSettings')
     } finally {
       isSaving.value = false
     }
@@ -117,8 +117,8 @@ export const useSettingsStore = defineStore('settings', () => {
       setTimeout(() => {
         successMessage.value = null
       }, SUCCESS_MESSAGE_TIMEOUT_MS)
-    } catch (err) {
-      error.value = err instanceof Error ? err.message : t('errors.resetSettings')
+    } catch {
+      error.value = t('errors.resetSettings')
     } finally {
       isResetting.value = false
     }

@@ -1,6 +1,6 @@
 """Tests for the settings feature.
 
-Covers: encryption, ProfileStore, and settings API endpoints.
+Covers: encryption, ProfileStore, ProfileService, and settings API endpoints.
 """
 
 import os
@@ -23,6 +23,7 @@ from agent_core.security.encryption import (
     generate_key,
     reset_fernet,
 )
+from agent_core.services.profile_service import ProfileService
 
 # ===========================================================================
 # Fixtures
@@ -385,3 +386,102 @@ class TestSettingsEndpoints:
         data = response.json()
         assert data["cas_account"] == ""
         assert data["cas_password_is_set"] is False
+
+
+# ===========================================================================
+# ProfileService tests
+# ===========================================================================
+
+
+@pytest.fixture
+async def profile_service(profile_store: ProfileStore) -> ProfileService:
+    """ProfileService backed by an in-memory ProfileStore."""
+    return ProfileService(profile_store)
+
+
+class TestProfileService:
+    """Unit tests for ProfileService."""
+
+    @pytest.mark.asyncio
+    async def test_get_profile_returns_response_model(
+        self, profile_service: ProfileService
+    ) -> None:
+        result = await profile_service.get_profile()
+        assert isinstance(result, UserProfileResponse)
+        assert result.cas_account == ""
+        assert result.cas_password_is_set is False
+        assert result.email_account == ""
+        assert result.email_password_is_set is False
+
+    @pytest.mark.asyncio
+    async def test_update_profile_cas_account(
+        self, profile_service: ProfileService
+    ) -> None:
+        request = UpdateProfileRequest(cas_account="student123")
+        result = await profile_service.update_profile(request)
+        assert result.cas_account == "student123"
+        assert result.cas_password_is_set is False
+
+    @pytest.mark.asyncio
+    async def test_update_profile_sets_password_flag(
+        self, profile_service: ProfileService
+    ) -> None:
+        request = UpdateProfileRequest(cas_password="secret")
+        result = await profile_service.update_profile(request)
+        assert result.cas_password_is_set is True
+
+    @pytest.mark.asyncio
+    async def test_update_profile_password_not_in_response(
+        self, profile_service: ProfileService
+    ) -> None:
+        request = UpdateProfileRequest(cas_account="u", cas_password="pw")
+        result = await profile_service.update_profile(request)
+        # UserProfileResponse has no password fields
+        result_dict = result.model_dump()
+        assert "cas_password" not in result_dict
+        assert "cas_password_encrypted" not in result_dict
+
+    @pytest.mark.asyncio
+    async def test_update_profile_partial_preserves_other_fields(
+        self, profile_service: ProfileService
+    ) -> None:
+        await profile_service.update_profile(
+            UpdateProfileRequest(cas_account="u1", cas_password="p1")
+        )
+        await profile_service.update_profile(
+            UpdateProfileRequest(email_account="e@b.com")
+        )
+        result = await profile_service.get_profile()
+        assert result.cas_account == "u1"
+        assert result.cas_password_is_set is True
+        assert result.email_account == "e@b.com"
+
+    @pytest.mark.asyncio
+    async def test_reset_profile_clears_all(
+        self, profile_service: ProfileService
+    ) -> None:
+        await profile_service.update_profile(
+            UpdateProfileRequest(
+                cas_account="u",
+                cas_password="p",
+                email_account="e@b.com",
+                email_password="ep",
+            )
+        )
+        result = await profile_service.reset_profile()
+        assert result.cas_account == ""
+        assert result.cas_password_is_set is False
+        assert result.email_account == ""
+        assert result.email_password_is_set is False
+
+    @pytest.mark.asyncio
+    async def test_reset_profile_persists(
+        self, profile_service: ProfileService
+    ) -> None:
+        await profile_service.update_profile(
+            UpdateProfileRequest(cas_account="u", cas_password="p")
+        )
+        await profile_service.reset_profile()
+        result = await profile_service.get_profile()
+        assert result.cas_account == ""
+        assert result.cas_password_is_set is False

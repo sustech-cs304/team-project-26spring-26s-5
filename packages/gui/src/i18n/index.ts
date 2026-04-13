@@ -27,13 +27,14 @@ export const SUPPORTED_LOCALE_LIST: SupportedLocale[] = [SUPPORTED_LOCALES.EN, S
 /** Descriptive entry for the language selector UI. */
 export interface LocaleEntry {
   code: SupportedLocale
-  label: string
+  /** Vue I18n message key for the human-readable locale name. */
+  labelKey: string
 }
 
-/** Locale entries with human-readable labels for the selector dropdown. */
+/** Locale entries with i18n label keys for the selector UI. */
 export const LOCALE_ENTRIES: LocaleEntry[] = [
-  { code: SUPPORTED_LOCALES.EN, label: 'English' },
-  { code: SUPPORTED_LOCALES.ZH, label: '\u4e2d\u6587\uff08\u7b80\u4f53\uff09' },
+  { code: SUPPORTED_LOCALES.EN, labelKey: 'settings.language.english' },
+  { code: SUPPORTED_LOCALES.ZH, labelKey: 'settings.language.chinese' },
 ]
 
 /** Resolve the initial locale from localStorage (fallback: English). */

@@ -141,7 +141,7 @@ describe('useSettingsStore', () => {
       mockGetSettings.mockRejectedValue(new Error('Network error'))
       const store = useSettingsStore()
       await store.loadProfile()
-      expect(store.error).toBe('Network error')
+      expect(store.error).toBe('errors.loadSettings')
       expect(store.profile).toBeNull()
     })
 
@@ -194,7 +194,7 @@ describe('useSettingsStore', () => {
       mockUpdateSettings.mockRejectedValue(new Error('Server error'))
       const store = useSettingsStore()
       await store.saveProfile({ cas_account: 'user' })
-      expect(store.error).toBe('Server error')
+      expect(store.error).toBe('errors.saveSettings')
       expect(store.successMessage).toBeNull()
     })
 
@@ -241,7 +241,7 @@ describe('useSettingsStore', () => {
       mockResetSettings.mockRejectedValue(new Error('Reset failed'))
       const store = useSettingsStore()
       await store.resetProfile()
-      expect(store.error).toBe('Reset failed')
+      expect(store.error).toBe('errors.resetSettings')
     })
 
     it('sets isResetting to false after completion', async () => {

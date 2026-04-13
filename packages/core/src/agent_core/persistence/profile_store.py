@@ -138,11 +138,14 @@ class ProfileStore:
     async def get_profile(self) -> UserProfileRecord:
         """Load the current user profile from the database.
 
-        Encrypted password fields are **decrypted** before being placed
-        into the returned model.
+        Password fields are returned as **encrypted** ciphertext (as stored in
+        the database).  Callers that need the plaintext should use
+        :meth:`get_decrypted_cas_password` or
+        :meth:`get_decrypted_email_password` instead.
 
         Returns:
-            The current :class:`~agent_core.models.settings.UserProfileRecord`.
+            The current :class:`~agent_core.models.settings.UserProfileRecord`
+            with encrypted password fields.
         """
         cas_account = await self._get(_ProfileKey.CAS_ACCOUNT)
         cas_pw_enc = await self._get(_ProfileKey.CAS_PASSWORD_ENCRYPTED)

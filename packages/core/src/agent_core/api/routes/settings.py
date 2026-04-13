@@ -4,14 +4,17 @@ Provides endpoints for the frontend settings panel to read and update
 the user's CAS and email account credentials.  Passwords are encrypted
 at rest; they are **never** returned via the API — only a boolean flag
 indicates whether a password has been configured.
+
+Architecture: This controller delegates all business logic to
+:class:`~agent_core.services.profile_service.ProfileService`.
 """
 
 from fastapi import APIRouter, Depends, HTTPException
 
-from agent_core.api.dependencies import get_profile_store
+from agent_core.api.dependencies import get_profile_service
 from agent_core.logging_utils import get_logger
 from agent_core.models.settings import UpdateProfileRequest, UserProfileResponse
-from agent_core.persistence.profile_store import ProfileStore
+from agent_core.services.profile_service import ProfileService
 
 logger = get_logger("api.settings")
 
@@ -25,7 +28,7 @@ _ERR_RESET_FAILED = "Failed to reset settings"
 
 @router.get("", response_model=UserProfileResponse)
 async def get_settings(
-    store: ProfileStore = Depends(get_profile_store),
+    service: ProfileService = Depends(get_profile_service),
 ) -> UserProfileResponse:
     """Return the current user profile settings.
 
@@ -33,24 +36,18 @@ async def get_settings(
     whether a password has been configured.
 
     Args:
-        store: Injected ProfileStore.
+        service: Injected ProfileService.
 
     Returns:
         Sanitised :class:`~agent_core.models.settings.UserProfileResponse`.
     """
-    record = await store.get_profile()
-    return UserProfileResponse(
-        cas_account=record.cas_account,
-        cas_password_is_set=bool(record.cas_password_encrypted),
-        email_account=record.email_account,
-        email_password_is_set=bool(record.email_password_encrypted),
-    )
+    return await service.get_profile()
 
 
 @router.put("", response_model=UserProfileResponse)
 async def update_settings(
     request: UpdateProfileRequest,
-    store: ProfileStore = Depends(get_profile_store),
+    service: ProfileService = Depends(get_profile_service),
 ) -> UserProfileResponse:
     """Update user profile settings.
 
@@ -59,7 +56,7 @@ async def update_settings(
 
     Args:
         request: Partial update request with plaintext credentials.
-        store: Injected ProfileStore.
+        service: Injected ProfileService.
 
     Returns:
         Sanitised :class:`~agent_core.models.settings.UserProfileResponse`
@@ -69,27 +66,15 @@ async def update_settings(
         HTTPException: 500 if the update fails unexpectedly.
     """
     try:
-        updated = await store.update_profile(
-            cas_account=request.cas_account,
-            cas_password=request.cas_password,
-            email_account=request.email_account,
-            email_password=request.email_password,
-        )
+        return await service.update_profile(request)
     except Exception as exc:
         logger.exception("Failed to update settings: %s", exc)
         raise HTTPException(status_code=500, detail=_ERR_UPDATE_FAILED) from exc
 
-    return UserProfileResponse(
-        cas_account=updated.cas_account,
-        cas_password_is_set=bool(updated.cas_password_encrypted),
-        email_account=updated.email_account,
-        email_password_is_set=bool(updated.email_password_encrypted),
-    )
-
 
 @router.delete("", response_model=UserProfileResponse)
 async def reset_settings(
-    store: ProfileStore = Depends(get_profile_store),
+    service: ProfileService = Depends(get_profile_service),
 ) -> UserProfileResponse:
     """Reset the user profile to an empty state.
 
@@ -97,7 +82,7 @@ async def reset_settings(
     start fresh.
 
     Args:
-        store: Injected ProfileStore.
+        service: Injected ProfileService.
 
     Returns:
         Sanitised :class:`~agent_core.models.settings.UserProfileResponse`
@@ -107,14 +92,7 @@ async def reset_settings(
         HTTPException: 500 if the reset fails unexpectedly.
     """
     try:
-        record = await store.reset_profile()
+        return await service.reset_profile()
     except Exception as exc:
         logger.exception("Failed to reset settings: %s", exc)
         raise HTTPException(status_code=500, detail=_ERR_RESET_FAILED) from exc
-
-    return UserProfileResponse(
-        cas_account=record.cas_account,
-        cas_password_is_set=bool(record.cas_password_encrypted),
-        email_account=record.email_account,
-        email_password_is_set=bool(record.email_password_encrypted),
-    )

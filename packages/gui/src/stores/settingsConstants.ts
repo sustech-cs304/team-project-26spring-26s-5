@@ -1,15 +1,21 @@
 /**
  * Settings-related constants.
  *
- * Matches backend ``SettingsCategory`` StrEnum values and provides typed
- * identifiers for the UI. Using ``as const`` objects (rather than TS enums)
- * maintains consistency with the existing chatConstants pattern and allows
- * easy runtime iteration.
+ * ``CAS_SERVICE``, ``EMAIL_SERVICE``, and ``EXTENSION_SERVICE`` match the
+ * backend ``SettingsCategory`` StrEnum values.  ``LANGUAGE`` is a
+ * frontend-only UI section with no backend counterpart.
+ *
+ * Using ``as const`` objects (rather than TS enums) maintains consistency
+ * with the existing chatConstants pattern and allows easy runtime iteration.
  *
  * Human-readable labels are provided via Vue I18n (see ``src/i18n/``).
  */
 
-/** Settings section identifiers matching backend SettingsCategory. */
+/** Settings section identifiers.
+ *
+ * Note: ``LANGUAGE`` is UI-only and does not correspond to a backend
+ * ``SettingsCategory`` value.
+ */
 export const SETTINGS_SECTIONS = {
   CAS_SERVICE: 'cas_service',
   EMAIL_SERVICE: 'email_service',

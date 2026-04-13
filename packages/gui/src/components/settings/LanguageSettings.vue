@@ -48,7 +48,7 @@ watch(currentLocale, (newLocale) => {
           class="text-sm font-medium flex-1"
           :class="currentLocale === loc.code ? 'text-blue-700' : 'text-gray-700'"
         >
-          {{ loc.label }}
+          {{ t(loc.labelKey) }}
         </span>
         <CheckCircle
           v-if="currentLocale === loc.code"
