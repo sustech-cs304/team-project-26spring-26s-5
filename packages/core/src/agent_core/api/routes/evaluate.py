@@ -11,7 +11,6 @@ from pydantic import BaseModel
 from agent_core.api.dependencies import get_llm
 from agent_core.models.course_assistant import (
     QuestionEvaluation,
-    QuizEvaluationData,
     QuizQuestion,
 )
 
@@ -150,7 +149,10 @@ async def evaluate_quiz(
 
         # Call LLM
         response = await llm.ainvoke(
-            [SystemMessage(content=EVALUATION_SYSTEM_PROMPT), HumanMessage(content=prompt)],
+            [
+                SystemMessage(content=EVALUATION_SYSTEM_PROMPT),
+                HumanMessage(content=prompt),
+            ],
         )
 
         content = response.content if hasattr(response, "content") else str(response)

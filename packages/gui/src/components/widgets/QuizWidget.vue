@@ -1,7 +1,12 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { HelpCircle, CheckCircle2, XCircle, RotateCcw, Eye, EyeOff, Loader2 } from 'lucide-vue-next'
-import { evaluateQuiz, type QuizQuestionForEval, type QuizEvaluationResult, type QuestionEvaluation } from '@/api/agent'
+import {
+  evaluateQuiz,
+  type QuizQuestionForEval,
+  type QuizEvaluationResult,
+  type QuestionEvaluation,
+} from '@/api/agent'
 
 interface QuizQuestion {
   id: number
@@ -29,9 +34,7 @@ const questions = computed<QuizQuestion[]>(() => {
   const q = props.data.questions
   return Array.isArray(q) ? (q as QuizQuestion[]) : []
 })
-const metadata = computed(
-  () => (props.data.metadata as Record<string, unknown>) || {},
-)
+const metadata = computed(() => (props.data.metadata as Record<string, unknown>) || {})
 const quizType = computed(() => (metadata.value.quiz_type as string) || 'mixed')
 const totalQuestions = computed(() => questions.value.length)
 
@@ -47,7 +50,7 @@ const correctCount = computed(() => {
   return questions.value.filter((q) => {
     const eval_ = evaluationResults.value[String(q.id)]
     if (q.type === 'short_answer' && eval_) {
-      return eval_.score >= 5  // half credit threshold
+      return eval_.score >= 5 // half credit threshold
     }
     return userAnswers.value[q.id] === q.correct_answer
   }).length
@@ -205,7 +208,16 @@ function getEvaluation(questionId: number): QuestionEvaluation | null {
                 : 'bg-red-50 border border-red-200'
           "
         >
-          <div class="text-2xl font-bold" :class="scorePercent >= 80 ? 'text-green-600' : scorePercent >= 60 ? 'text-yellow-600' : 'text-red-600'">
+          <div
+            class="text-2xl font-bold"
+            :class="
+              scorePercent >= 80
+                ? 'text-green-600'
+                : scorePercent >= 60
+                  ? 'text-yellow-600'
+                  : 'text-red-600'
+            "
+          >
             {{ scorePercent }}%
           </div>
           <div class="text-xs text-gray-500">得分 ({{ scoreText }})</div>
@@ -230,14 +242,25 @@ function getEvaluation(questionId: number): QuestionEvaluation | null {
             'bg-purple-50 text-purple-600': quizType === 'mixed',
           }"
         >
-          {{ quizType === 'multiple_choice' ? '单选题' : quizType === 'true_false' ? '判断题' : quizType === 'short_answer' ? '简答题' : '混合题型' }}
+          {{
+            quizType === 'multiple_choice'
+              ? '单选题'
+              : quizType === 'true_false'
+                ? '判断题'
+                : quizType === 'short_answer'
+                  ? '简答题'
+                  : '混合题型'
+          }}
         </span>
       </div>
     </div>
 
     <!-- Questions list -->
     <div class="flex-1 overflow-y-auto p-4 space-y-4">
-      <div v-if="questions.length === 0" class="flex flex-col items-center justify-center py-12 text-gray-400">
+      <div
+        v-if="questions.length === 0"
+        class="flex flex-col items-center justify-center py-12 text-gray-400"
+      >
         <HelpCircle class="w-12 h-12 mb-2" />
         <p class="text-sm">暂无题目</p>
       </div>
@@ -278,7 +301,13 @@ function getEvaluation(questionId: number): QuestionEvaluation | null {
                   'bg-orange-50 text-orange-600': question.type === 'short_answer',
                 }"
               >
-                {{ question.type === 'multiple_choice' ? '单选题' : question.type === 'true_false' ? '判断题' : '简答题' }}
+                {{
+                  question.type === 'multiple_choice'
+                    ? '单选题'
+                    : question.type === 'true_false'
+                      ? '判断题'
+                      : '简答题'
+                }}
               </span>
               <!-- Short answer score badge -->
               <span
@@ -304,20 +333,21 @@ function getEvaluation(questionId: number): QuestionEvaluation | null {
         </div>
 
         <!-- Options (for multiple_choice and true_false) -->
-        <div v-if="question.type === 'multiple_choice' || question.type === 'true_false'" class="p-4 space-y-2">
+        <div
+          v-if="question.type === 'multiple_choice' || question.type === 'true_false'"
+          class="p-4 space-y-2"
+        >
           <button
             v-for="(option, optIndex) in question.options"
             :key="optIndex"
             class="w-full flex items-center gap-3 p-3 rounded-lg border text-left transition-all duration-150"
             :class="{
-              'border-green-300 bg-green-100':
-                showAnswers && option === question.correct_answer,
+              'border-green-300 bg-green-100': showAnswers && option === question.correct_answer,
               'border-red-300 bg-red-100':
                 showAnswers &&
                 userAnswers[question.id] === option &&
                 option !== question.correct_answer,
-              'border-blue-300 bg-blue-50':
-                !showAnswers && userAnswers[question.id] === option,
+              'border-blue-300 bg-blue-50': !showAnswers && userAnswers[question.id] === option,
               'border-gray-200 hover:border-purple-300 hover:bg-purple-50':
                 !showAnswers && userAnswers[question.id] !== option,
               'border-gray-200 cursor-default': submitted && userAnswers[question.id] !== option,
@@ -351,8 +381,13 @@ function getEvaluation(questionId: number): QuestionEvaluation | null {
               class="text-sm"
               :class="{
                 'text-green-700 font-medium': showAnswers && option === question.correct_answer,
-                'text-red-700': showAnswers && userAnswers[question.id] === option && option !== question.correct_answer,
-                'text-gray-700': !showAnswers || (userAnswers[question.id] !== option && option !== question.correct_answer),
+                'text-red-700':
+                  showAnswers &&
+                  userAnswers[question.id] === option &&
+                  option !== question.correct_answer,
+                'text-gray-700':
+                  !showAnswers ||
+                  (userAnswers[question.id] !== option && option !== question.correct_answer),
               }"
             >
               {{ option }}
@@ -391,7 +426,9 @@ function getEvaluation(questionId: number): QuestionEvaluation | null {
               <!-- Standard answer -->
               <div class="mb-2 p-3 bg-green-50 border border-green-200 rounded-lg">
                 <div class="text-xs text-green-600 font-medium mb-1">参考答案</div>
-                <div class="text-sm text-green-700">{{ getEvaluation(question.id)!.standard_answer }}</div>
+                <div class="text-sm text-green-700">
+                  {{ getEvaluation(question.id)!.standard_answer }}
+                </div>
               </div>
 
               <!-- Score -->
@@ -412,14 +449,20 @@ function getEvaluation(questionId: number): QuestionEvaluation | null {
               </div>
 
               <!-- Analysis -->
-              <div v-if="getEvaluation(question.id)!.analysis" class="p-3 bg-purple-50 border border-purple-100 rounded-lg">
+              <div
+                v-if="getEvaluation(question.id)!.analysis"
+                class="p-3 bg-purple-50 border border-purple-100 rounded-lg"
+              >
                 <div class="text-xs text-purple-600 font-medium mb-1">得分点 / 失分点分析</div>
                 <div class="text-sm text-gray-700 whitespace-pre-wrap">
                   {{ getEvaluation(question.id)!.analysis }}
                 </div>
               </div>
             </template>
-            <div v-else class="p-3 bg-gray-50 border border-gray-200 rounded-lg text-center text-sm text-gray-500">
+            <div
+              v-else
+              class="p-3 bg-gray-50 border border-gray-200 rounded-lg text-center text-sm text-gray-500"
+            >
               评分暂不可用，请查看参考答案自行评判
             </div>
           </div>
@@ -446,9 +489,7 @@ function getEvaluation(questionId: number): QuestionEvaluation | null {
       <button
         class="w-full py-2.5 rounded-lg font-medium text-white transition-colors flex items-center justify-center gap-2"
         :class="
-          allAnswered
-            ? 'bg-purple-600 hover:bg-purple-700'
-            : 'bg-gray-300 cursor-not-allowed'
+          allAnswered ? 'bg-purple-600 hover:bg-purple-700' : 'bg-gray-300 cursor-not-allowed'
         "
         :disabled="!allAnswered || isEvaluating"
         @click="submitQuiz"

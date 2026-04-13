@@ -3,8 +3,7 @@
 import json
 import os
 import tempfile
-from pathlib import Path
-from typing import Generator
+from collections.abc import Generator
 
 import pytest
 
@@ -115,9 +114,7 @@ class TestReadFile:
         """Test reading a plain text file."""
         from agent_core.tools.course_tools import read_file
 
-        with tempfile.NamedTemporaryFile(
-            mode="w", suffix=".txt", delete=False
-        ) as f:
+        with tempfile.NamedTemporaryFile(mode="w", suffix=".txt", delete=False) as f:
             f.write("This is a test document.")
             temp_path = f.name
 
@@ -149,9 +146,7 @@ class TestReadFile:
         """Test reading a file with unsupported format."""
         from agent_core.tools.course_tools import read_file
 
-        with tempfile.NamedTemporaryFile(
-            mode="w", suffix=".xyz", delete=False
-        ) as f:
+        with tempfile.NamedTemporaryFile(mode="w", suffix=".xyz", delete=False) as f:
             f.write("test content")
             temp_path = f.name
 
@@ -167,9 +162,7 @@ class TestReadFile:
         """Test reading with auto-detected doc type."""
         from agent_core.tools.course_tools import read_file
 
-        with tempfile.NamedTemporaryFile(
-            mode="w", suffix=".md", delete=False
-        ) as f:
+        with tempfile.NamedTemporaryFile(mode="w", suffix=".md", delete=False) as f:
             f.write("# Test\n\nThis is markdown content.")
             temp_path = f.name
 
@@ -218,10 +211,10 @@ class TestReadBinaryFormats:
         """Test reading an HTML file."""
         from agent_core.tools.course_tools import read_file
 
-        with tempfile.NamedTemporaryFile(
-            mode="w", suffix=".html", delete=False
-        ) as f:
-            f.write("<html><body><h1>Test HTML</h1><p>Paragraph content</p></body></html>")
+        with tempfile.NamedTemporaryFile(mode="w", suffix=".html", delete=False) as f:
+            f.write(
+                "<html><body><h1>Test HTML</h1><p>Paragraph content</p></body></html>"
+            )
             temp_path = f.name
 
         result = json.loads(read_file(temp_path))
@@ -254,50 +247,58 @@ class TestAnalyzeDocument:
         """Test analyzing empty content."""
         from agent_core.tools.course_tools import analyze_document
 
-        result = json.loads(analyze_document(""))
-        assert result["summary"] == "No content provided for analysis."
+        result = json.loads(analyze_document(summary="", key_points=[]))
+        assert result["summary"] == "No summary provided."
         assert result["original_length"] == 0
 
     def test_analyze_normal_content(self) -> None:
         """Test analyzing normal text content."""
         from agent_core.tools.course_tools import analyze_document
 
-        content = (
-            "Introduction to Python Programming. "
-            "This course covers basic programming concepts including variables, "
-            "data types, control flow, and functions. "
-            "Students will learn how to write simple programs."
+        summary = "Python编程课程介绍"
+        key_points = ["变量和数据类型", "控制流", "函数"]
+        result = json.loads(
+            analyze_document(
+                summary=summary,
+                key_points=key_points,
+                doc_type="text",
+                original_length=150,
+            )
         )
-        result = json.loads(analyze_document(content))
 
-        assert "summary" in result
-        assert "key_points" in result
-        assert "difficult_concepts" in result
-        assert "suggested_topics" in result
-        assert result["original_length"] == len(content)
+        assert result["summary"] == summary
+        assert result["key_points"] == key_points
+        assert result["original_length"] == 150
         assert result["doc_type"] == "text"
 
     def test_analyze_with_doc_type(self) -> None:
         """Test analyzing with specific doc type."""
         from agent_core.tools.course_tools import analyze_document
 
-        content = "PDF content here."
-        result = json.loads(analyze_document(content, doc_type="pdf"))
+        result = json.loads(
+            analyze_document(
+                summary="PDF content summary",
+                key_points=["point1"],
+                doc_type="pdf",
+            )
+        )
 
         assert result["doc_type"] == "pdf"
 
     def test_analyze_extracts_key_points(self) -> None:
-        """Test that key points are extracted from paragraphs."""
+        """Test that analyze_document formats key points correctly."""
         from agent_core.tools.course_tools import analyze_document
 
-        content = (
-            "Chapter 1: Introduction.\n\n"
-            "This is the first chapter covering basic concepts. "
-            "It introduces fundamental principles of the subject."
+        key_points = ["First concept", "Second concept", "Third concept"]
+        result = json.loads(
+            analyze_document(
+                summary="Test summary",
+                key_points=key_points,
+            )
         )
-        result = json.loads(analyze_document(content))
 
         assert isinstance(result["key_points"], list)
+        assert result["key_points"] == key_points
 
 
 class TestCourseToolsRegistration:

@@ -1,12 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import {
-  FileText,
-  Lightbulb,
-  AlertCircle,
-  BookOpen,
-  Hash,
-} from 'lucide-vue-next'
+import { FileText, Lightbulb, AlertCircle, BookOpen, Hash } from 'lucide-vue-next'
 
 const props = defineProps<{
   data: Record<string, unknown>
@@ -17,14 +11,10 @@ const keyPoints = computed(() =>
   Array.isArray(props.data.key_points) ? (props.data.key_points as string[]) : [],
 )
 const difficultConcepts = computed(() =>
-  Array.isArray(props.data.difficult_concepts)
-    ? (props.data.difficult_concepts as string[])
-    : [],
+  Array.isArray(props.data.difficult_concepts) ? (props.data.difficult_concepts as string[]) : [],
 )
 const suggestedTopics = computed(() =>
-  Array.isArray(props.data.suggested_topics)
-    ? (props.data.suggested_topics as string[])
-    : [],
+  Array.isArray(props.data.suggested_topics) ? (props.data.suggested_topics as string[]) : [],
 )
 const docType = computed(() => (props.data.doc_type as string) || 'text')
 const originalLength = computed(() => (props.data.original_length as number) || 0)
@@ -61,9 +51,7 @@ const formattedLength = computed(() => {
         <BookOpen class="w-4 h-4 text-purple-500" />
         Summary
       </h4>
-      <div
-        class="bg-purple-50 border-l-3 border-purple-400 rounded-r-lg p-4 text-sm text-gray-700"
-      >
+      <div class="bg-purple-50 border-l-3 border-purple-400 rounded-r-lg p-4 text-sm text-gray-700">
         <p class="whitespace-pre-wrap">{{ summary }}</p>
       </div>
     </div>

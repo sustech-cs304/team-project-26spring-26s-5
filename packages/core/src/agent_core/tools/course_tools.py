@@ -6,8 +6,6 @@ analysis of course materials and formatting quiz data for the frontend.
 
 import json
 import os
-import re
-from pathlib import Path
 from typing import Any, Literal
 
 from pydantic import Field
@@ -15,7 +13,6 @@ from pydantic import Field
 from agent_core.models.course_assistant import QuizQuestion, QuizWidgetData
 from agent_core.models.events import WidgetData, WidgetType
 from agent_core.tools.registry import ToolRegistry
-
 
 # ---------------------------------------------------------------------------
 # Constants
@@ -44,9 +41,7 @@ MAX_FILE_SIZE = 10 * 1024 * 1024  # 10MB
 class DocumentAnalysisWidgetData(WidgetData):
     """Payload for the document analysis widget."""
 
-    widget_type: Literal[WidgetType.DOCUMENT_ANALYSIS] = (
-        WidgetType.DOCUMENT_ANALYSIS
-    )
+    widget_type: Literal[WidgetType.DOCUMENT_ANALYSIS] = WidgetType.DOCUMENT_ANALYSIS
     summary: str = ""
     key_points: list[str] = Field(default_factory=list)
     difficult_concepts: list[str] = Field(default_factory=list)
@@ -90,17 +85,21 @@ def generate_quiz(questions_json: str, quiz_title: str = "练习题") -> str:
     try:
         parsed = json.loads(questions_json)
     except (json.JSONDecodeError, TypeError):
-        return json.dumps({
-            "error": "Invalid JSON format for questions",
-            "hint": "Expected a JSON array of question objects, e.g.: "
-                    "[{\"question\": \"...\", \"type\": \"multiple_choice\", "
-                    "\"options\": [...], \"correct_answer\": \"...\"}]",
-        })
+        return json.dumps(
+            {
+                "error": "Invalid JSON format for questions",
+                "hint": "Expected a JSON array of question objects, e.g.: "
+                '[{"question": "...", "type": "multiple_choice", '
+                '"options": [...], "correct_answer": "..."}]',
+            }
+        )
 
     if not isinstance(parsed, list):
-        return json.dumps({
-            "error": "questions_json must be a JSON array of question objects",
-        })
+        return json.dumps(
+            {
+                "error": "questions_json must be a JSON array of question objects",
+            }
+        )
 
     if len(parsed) == 0:
         return QuizWidgetData(
@@ -119,7 +118,9 @@ def generate_quiz(questions_json: str, quiz_title: str = "练习题") -> str:
 
         q_type = q.get("type", "multiple_choice")
         if q_type not in ("multiple_choice", "true_false", "short_answer"):
-            errors.append(f"Question {i + 1}: unknown type '{q_type}', using 'multiple_choice'")
+            errors.append(
+                f"Question {i + 1}: unknown type '{q_type}', using 'multiple_choice'"
+            )
             q_type = "multiple_choice"
 
         question_text = q.get("question", "")
@@ -138,20 +139,24 @@ def generate_quiz(questions_json: str, quiz_title: str = "练习题") -> str:
         elif q_type == "short_answer":
             options = None
 
-        questions.append(QuizQuestion(
-            id=i + 1,
-            type=q_type,
-            question=question_text,
-            options=options,
-            correct_answer=correct,
-            explanation=q.get("explanation"),
-        ))
+        questions.append(
+            QuizQuestion(
+                id=i + 1,
+                type=q_type,
+                question=question_text,
+                options=options,
+                correct_answer=correct,
+                explanation=q.get("explanation"),
+            )
+        )
 
     if not questions:
-        return json.dumps({
-            "error": "No valid questions found",
-            "details": errors if errors else ["All questions failed validation"],
-        })
+        return json.dumps(
+            {
+                "error": "No valid questions found",
+                "details": errors if errors else ["All questions failed validation"],
+            }
+        )
 
     metadata: dict[str, Any] = {
         "total_questions": len(questions),
@@ -203,7 +208,11 @@ def analyze_document(
     Example:
         result = analyze_document(
             summary="Python是一种高级编程语言，以其简洁的语法和强大的功能著称。",
-            key_points=["Python使用动态类型系统", "缩进决定代码块结构", "支持多种编程范式"],
+            key_points=[
+                "Python使用动态类型系统",
+                "缩进决定代码块结构",
+                "支持多种编程范式",
+            ],
             difficult_concepts=["装饰器", "生成器", "上下文管理器"],
             suggested_topics=["函数式编程", "面向对象设计", "测试驱动开发"],
             doc_type="slides",
@@ -301,7 +310,7 @@ def _validate_path(path: str) -> tuple[bool, str]:
         return False, f"Not a file: {path}"
     file_size = os.path.getsize(abs_path)
     if file_size > MAX_FILE_SIZE:
-        return False, f"File too large (max {MAX_FILE_SIZE // (1024*1024)}MB)"
+        return False, f"File too large (max {MAX_FILE_SIZE // (1024 * 1024)}MB)"
     return True, ""
 
 
@@ -328,11 +337,13 @@ def read_file(path: str, doc_type: str = "auto") -> str:
         ext = f".{doc_type}"
 
     if ext not in SUPPORTED_EXTENSIONS:
-        return json.dumps({
-            "error": "Unsupported file format",
-            "supported_formats": sorted(SUPPORTED_EXTENSIONS),
-            "your_format": ext,
-        })
+        return json.dumps(
+            {
+                "error": "Unsupported file format",
+                "supported_formats": sorted(SUPPORTED_EXTENSIONS),
+                "your_format": ext,
+            }
+        )
 
     try:
         if ext in {".html", ".htm", ".txt", ".md", ".markdown"}:
@@ -346,18 +357,22 @@ def read_file(path: str, doc_type: str = "auto") -> str:
         elif ext == ".xlsx":
             content = _read_xlsx(path)
         else:
-            return json.dumps({
-                "error": "Unsupported file format",
-                "supported_formats": sorted(SUPPORTED_EXTENSIONS),
-                "your_format": ext,
-            })
+            return json.dumps(
+                {
+                    "error": "Unsupported file format",
+                    "supported_formats": sorted(SUPPORTED_EXTENSIONS),
+                    "your_format": ext,
+                }
+            )
 
-        return json.dumps({
-            "content": content,
-            "format": ext,
-            "path": path,
-            "length": len(content),
-        })
+        return json.dumps(
+            {
+                "content": content,
+                "format": ext,
+                "path": path,
+                "length": len(content),
+            }
+        )
     except Exception as e:
         return json.dumps({"error": f"Failed to read file: {str(e)}"})
 
@@ -371,10 +386,12 @@ def register_course_tools(registry: ToolRegistry) -> None:
             "Takes structured analysis data (summary, key_points, difficult_concepts, "
             "suggested_topics) generated by the LLM and wraps it in "
             "DocumentAnalysisWidgetData format for frontend display. "
-            "Input: summary (str), key_points (list[str]), difficult_concepts (list[str], optional), "
-            "suggested_topics (list[str], optional), doc_type (str), original_length (int). "
-            "Output: DocumentAnalysisWidgetData JSON that triggers the frontend analysis panel. "
-            "Use this after the LLM has analyzed course material and generated the structured data."
+            "Input: summary (str), key_points (list[str]), "
+            "difficult_concepts (list[str], optional), "
+            "suggested_topics (list[str], optional), "
+            "doc_type (str), original_length (int). "
+            "Output: DocumentAnalysisWidgetData JSON that triggers the frontend "
+            "analysis panel. Use after LLM has analyzed course material."
         ),
     )
     registry.add_tool(
@@ -384,19 +401,20 @@ def register_course_tools(registry: ToolRegistry) -> None:
             "Supports: txt, md, markdown, html, pdf, docx, pptx, xlsx. "
             "Input: file path (absolute or relative). "
             "Output: JSON with content, format, path, and length. "
-            "Use this before analyze_document when user provides a file path."
+            "Use before analyze_document when user provides a file path."
         ),
     )
     registry.add_tool(
         func=generate_quiz,
         description=(
             "Format quiz questions into QuizWidgetData for frontend display. "
-            "Takes a JSON string containing quiz questions (generated by the LLM) "
+            "Takes a JSON string containing quiz questions (generated by LLM) "
             "and wraps it in QuizWidgetData format. "
-            "Input: questions_json (JSON array of question objects), quiz_title (optional). "
-            "Each question object should have: question, type ('multiple_choice'|'true_false'|'short_answer'), "
-            "options (for choice questions), correct_answer, explanation (optional). "
+            "Input: questions_json (JSON array of question objects), "
+            "quiz_title (optional). "
+            "Each question: question, type, correct_answer, options (optional), "
+            "explanation (optional). "
             "Output: QuizWidgetData JSON that triggers the frontend quiz panel. "
-            "Use this after generating quiz questions to display them interactively."
+            "Use after generating quiz questions."
         ),
     )
