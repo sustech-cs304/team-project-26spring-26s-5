@@ -115,10 +115,35 @@
     "inbox": "收件箱",
     "empty": "工作区"
   },
+  "email": {
+    "filterAll": "全部",
+    "filterUnread": "未读",
+    "filterFlagged": "已加星",
+    "compose": "写邮件",
+    "reply": "回复",
+    "send": "发送",
+    "sending": "发送中...",
+    "sync": "同步邮件",
+    "syncNow": "立即同步",
+    "to": "收件人",
+    "toPlaceholder": "收件人@example.com",
+    "cc": "抄送",
+    "ccPlaceholder": "抄送@example.com（可选）",
+    "subject": "主题",
+    "body": "正文",
+    "attachments": "附件",
+    "noSubject": "（无主题）",
+    "empty": "暂无邮件",
+    "syncSuccess": "已同步 {new} 封新邮件，共 {total} 封",
+    "sendSuccess": "邮件发送成功"
+  },
   "errors": {
     "loadSettings": "加载设置失败",
     "saveSettings": "保存设置失败",
     "resetSettings": "重置设置失败",
-    "loadDeadlines": "加载截止日期失败"
+    "loadDeadlines": "加载截止日期失败",
+    "syncEmails": "同步邮件失败",
+    "loadEmails": "加载邮件失败",
+    "sendEmail": "发送邮件失败"
   }
 }

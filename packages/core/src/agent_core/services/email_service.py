@@ -1,0 +1,326 @@
+"""Email business-logic service — single source of truth for email operations.
+
+Orchestrates :class:`~agent_core.services.email_client.EmailClient` (protocol)
+and :class:`~agent_core.persistence.email_store.EmailStore` (persistence).
+Both the REST API routes and the LLM tool functions delegate here so that
+business rules live in exactly one place.
+
+Architecture::
+
+    api/routes/email.py (REST) ─┐
+                                 ├→ EmailService ─┬→ EmailStore  (SQLite)
+    tools/email.py  (LLM Tool) ─┘                └→ EmailClient (IMAP/SMTP)
+"""
+
+from __future__ import annotations
+
+import os
+import shutil
+from pathlib import Path
+
+from agent_core.logging_utils import get_logger
+from agent_core.models.email import (
+    ATTACHMENT_CACHE_DIR,
+    HTML_CACHE_DIR,
+    ClearCacheResult,
+    EmailConnectionTestResult,
+    EmailDetail,
+    EmailFlag,
+    EmailRecord,
+    EmailSettingsInfo,
+    EmailSummary,
+    EmailSyncResult,
+    SendEmailRequest,
+    now_iso,
+    record_to_summary,
+)
+from agent_core.persistence.email_store import EmailStore
+from agent_core.persistence.profile_store import ProfileStore
+from agent_core.services.email_client import EmailClient
+
+logger = get_logger("services.email")
+
+
+class EmailService:
+    """High-level email operations consumed by controllers and tools.
+
+    Args:
+        email_store: Persistence layer for email records.
+        profile_store: User credential store (provides decrypted passwords).
+        email_client: Protocol-level IMAP/SMTP client.
+        data_root: Project root for cache directories.
+    """
+
+    def __init__(
+        self,
+        email_store: EmailStore,
+        profile_store: ProfileStore,
+        email_client: EmailClient,
+        *,
+        data_root: str = ".",
+    ) -> None:
+        self._store = email_store
+        self._profile = profile_store
+        self._client = email_client
+        self._data_root = Path(data_root)
+
+    # ------------------------------------------------------------------
+    # Internal helpers
+    # ------------------------------------------------------------------
+
+    async def _get_credentials(self) -> tuple[str, str]:
+        """Fetch the email account and decrypted password.
+
+        Raises:
+            ValueError: If the account or password is not configured.
+        """
+        profile = await self._profile.get_profile()
+        account = profile.email_account
+        password = await self._profile.get_decrypted_email_password()
+        if not account or not password:
+            raise ValueError(
+                "Email credentials not configured. "
+                "Please set email_account and email_password in Settings."
+            )
+        return account, password
+
+    # ------------------------------------------------------------------
+    # Sync (IMAP pull)
+    # ------------------------------------------------------------------
+
+    async def sync_emails(self, *, days: int | None = None) -> EmailSyncResult:
+        """Pull new emails from IMAP and upsert into the local store.
+
+        Args:
+            days: Number of days to look back.  ``None`` → use the
+                stored ``email_fetch_days`` setting.
+
+        Returns:
+            An :class:`EmailSyncResult` with counts.
+        """
+        account, password = await self._get_credentials()
+        if days is None:
+            days = await self._store.get_fetch_days()
+
+        existing_uids = await self._store.get_all_uids()
+        records = await self._client.fetch_emails(account, password, days=days)
+        att_records = self._client.get_last_attachment_records()
+
+        new_count = 0
+        updated_count = 0
+        for rec in records:
+            if rec.uid in existing_uids:
+                updated_count += 1
+            else:
+                new_count += 1
+            await self._store.upsert_email(rec)
+
+        # Save attachment metadata
+        for att in att_records:
+            await self._store.upsert_attachment(att)
+
+        total = await self._store.count_emails()
+        synced_at = now_iso()
+
+        logger.info(
+            "Sync complete: %d new, %d updated, %d total",
+            new_count, updated_count, total,
+        )
+        return EmailSyncResult(
+            new_count=new_count,
+            updated_count=updated_count,
+            total_count=total,
+            synced_at=synced_at,
+        )
+
+    # ------------------------------------------------------------------
+    # List / detail
+    # ------------------------------------------------------------------
+
+    async def list_emails(
+        self,
+        *,
+        limit: int = 50,
+        offset: int = 0,
+        flagged_only: bool = False,
+        unseen_only: bool = False,
+    ) -> list[EmailSummary]:
+        """Return a paginated list of email summaries from the local store."""
+        records = await self._store.list_emails(
+            limit=limit,
+            offset=offset,
+            flagged_only=flagged_only,
+            unseen_only=unseen_only,
+        )
+        return [record_to_summary(r) for r in records]
+
+    async def get_email_detail(self, uid: int) -> EmailDetail | None:
+        """Get full email detail including attachments.
+
+        Returns ``None`` if the UID is not in the local store.
+        """
+        record = await self._store.get_email(uid)
+        if record is None:
+            return None
+        attachments = await self._store.get_attachments(uid)
+        return EmailDetail(
+            uid=record.uid,
+            message_id=record.message_id,
+            subject=record.subject,
+            sender=record.sender,
+            sender_name=record.sender_name,
+            recipients=record.recipients,
+            cc=record.cc,
+            date=record.date,
+            body_text=record.body_text,
+            html_local_path=record.html_local_path,
+            is_seen=record.is_seen,
+            is_flagged=record.is_flagged,
+            is_answered=record.is_answered,
+            has_attachments=record.has_attachments,
+            attachments=attachments,
+        )
+
+    async def count_emails(self) -> int:
+        """Return the total number of locally stored emails."""
+        return await self._store.count_emails()
+
+    # ------------------------------------------------------------------
+    # Flags
+    # ------------------------------------------------------------------
+
+    async def update_flag(
+        self, uid: int, flag: EmailFlag, value: bool
+    ) -> bool:
+        """Update a flag both on IMAP and in the local store.
+
+        Returns True on success.
+        """
+        account, password = await self._get_credentials()
+
+        # Push to IMAP first
+        imap_ok = await self._client.set_flag(account, password, uid, flag, value)
+        if not imap_ok:
+            logger.warning(
+                "IMAP flag update failed for UID %d flag=%s value=%s; "
+                "updating local store anyway",
+                uid, flag, value,
+            )
+
+        # Update local store
+        kwargs: dict[str, bool] = {}
+        if flag == EmailFlag.SEEN:
+            kwargs["is_seen"] = value
+        elif flag == EmailFlag.FLAGGED:
+            kwargs["is_flagged"] = value
+        elif flag == EmailFlag.ANSWERED:
+            kwargs["is_answered"] = value
+        store_ok = await self._store.update_flags(uid, **kwargs)
+        return store_ok
+
+    # ------------------------------------------------------------------
+    # Send / reply
+    # ------------------------------------------------------------------
+
+    async def send_email(self, request: SendEmailRequest) -> None:
+        """Send an email via SMTP.
+
+        Args:
+            request: Fully populated send request.
+
+        Raises:
+            ValueError: If credentials are not configured.
+        """
+        account, password = await self._get_credentials()
+        await self._client.send_email(
+            account,
+            password,
+            to=request.to,
+            cc=request.cc,
+            subject=request.subject,
+            html_body=request.html_body,
+            plain_body=request.plain_body,
+            in_reply_to=request.in_reply_to,
+            references=request.references,
+            attachment_paths=request.attachment_paths,
+        )
+        logger.info("Email sent via service to %s", request.to)
+
+    # ------------------------------------------------------------------
+    # Connection test
+    # ------------------------------------------------------------------
+
+    async def test_connection(self) -> EmailConnectionTestResult:
+        """Test IMAP and SMTP with the stored credentials."""
+        account, password = await self._get_credentials()
+        return await self._client.test_connection(account, password)
+
+    # ------------------------------------------------------------------
+    # Settings
+    # ------------------------------------------------------------------
+
+    async def get_email_settings(self) -> EmailSettingsInfo:
+        """Return current email-specific settings."""
+        fetch_days = await self._store.get_fetch_days()
+        auto_sync = await self._store.get_auto_sync()
+        return EmailSettingsInfo(
+            email_fetch_days=fetch_days,
+            auto_sync=auto_sync,
+        )
+
+    async def update_email_settings(
+        self, *, fetch_days: int | None = None, auto_sync: bool | None = None
+    ) -> EmailSettingsInfo:
+        """Update email settings.  Only non-None values are changed."""
+        if fetch_days is not None:
+            await self._store.set_fetch_days(fetch_days)
+        if auto_sync is not None:
+            await self._store.set_auto_sync(auto_sync)
+        return await self.get_email_settings()
+
+    # ------------------------------------------------------------------
+    # Cache management
+    # ------------------------------------------------------------------
+
+    async def clear_cache(self) -> ClearCacheResult:
+        """Delete all cached HTML and attachment files, and DB records.
+
+        Returns:
+            A :class:`ClearCacheResult` with stats.
+        """
+        cleared_files = 0
+        cleared_bytes = 0
+
+        for cache_dir_name in (HTML_CACHE_DIR, ATTACHMENT_CACHE_DIR):
+            cache_dir = self._data_root / cache_dir_name
+            if cache_dir.exists():
+                for fpath in cache_dir.rglob("*"):
+                    if fpath.is_file():
+                        cleared_files += 1
+                        cleared_bytes += fpath.stat().st_size
+                shutil.rmtree(cache_dir)
+
+        # Clear DB attachment records
+        await self._store.delete_all_attachments()
+        # Reset html_local_path in email records (clear reference, keep record)
+        # We don't delete email records — only the cache files.
+
+        logger.info(
+            "Cache cleared: %d files, %d bytes", cleared_files, cleared_bytes
+        )
+        return ClearCacheResult(
+            cleared_files=cleared_files,
+            cleared_bytes=cleared_bytes,
+        )
+
+    async def delete_all_data(self) -> int:
+        """Delete ALL email data (records + cache). Returns email count deleted."""
+        count = await self._store.delete_all_emails()
+        await self._store.delete_all_attachments()
+        # Remove cache directories
+        for cache_dir_name in (HTML_CACHE_DIR, ATTACHMENT_CACHE_DIR):
+            cache_dir = self._data_root / cache_dir_name
+            if cache_dir.exists():
+                shutil.rmtree(cache_dir)
+        logger.info("Deleted all email data: %d emails", count)
+        return count

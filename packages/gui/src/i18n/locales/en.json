@@ -115,10 +115,35 @@
     "inbox": "Inbox",
     "empty": "Workspace"
   },
+  "email": {
+    "filterAll": "All",
+    "filterUnread": "Unread",
+    "filterFlagged": "Starred",
+    "compose": "Compose",
+    "reply": "Reply",
+    "send": "Send",
+    "sending": "Sending...",
+    "sync": "Sync emails",
+    "syncNow": "Sync now",
+    "to": "To",
+    "toPlaceholder": "recipient@example.com",
+    "cc": "Cc",
+    "ccPlaceholder": "cc@example.com (optional)",
+    "subject": "Subject",
+    "body": "Body",
+    "attachments": "Attachments",
+    "noSubject": "(No Subject)",
+    "empty": "No emails",
+    "syncSuccess": "Synced {new} new email(s), {total} total",
+    "sendSuccess": "Email sent successfully"
+  },
   "errors": {
     "loadSettings": "Failed to load settings",
     "saveSettings": "Failed to save settings",
     "resetSettings": "Failed to reset settings",
-    "loadDeadlines": "Failed to load deadlines"
+    "loadDeadlines": "Failed to load deadlines",
+    "syncEmails": "Failed to sync emails",
+    "loadEmails": "Failed to load emails",
+    "sendEmail": "Failed to send email"
   }
 }
