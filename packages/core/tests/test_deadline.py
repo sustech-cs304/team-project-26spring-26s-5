@@ -1122,3 +1122,150 @@ class TestToolRegistrationA008:
         names = {t.name for t in registry.list_tools()}
         assert "delete_deadline" in names
         assert "update_deadline" in names
+
+
+# ---------------------------------------------------------------------------
+# A013: Legacy / dirty DB data resilience
+# ---------------------------------------------------------------------------
+
+
+class TestLegacyDirtyDB:
+    """Ensure the ORM handles legacy DB rows containing non-ISO date strings.
+
+    Older code (or manual edits) may have stored empty strings ``''``,
+    localised placeholders like ``'TBD'``, or other non-parseable text in
+    the ``due_date`` / ``start_date`` TEXT columns.  The
+    ``LenientDateTime`` type decorator must silently coerce these to
+    ``None`` so that ``list_all()`` never crashes.
+    """
+
+    @pytest.fixture
+    async def store(self):
+        s = DeadlineStore(":memory:")
+        await s.initialize()
+        yield s
+        await s.close()
+
+    @pytest.mark.asyncio
+    async def test_list_all_with_empty_string_dates(
+        self, store: DeadlineStore
+    ) -> None:
+        """Empty-string start_date must be read as None, not crash."""
+        # Insert via raw SQL to simulate legacy data
+        async with store._engine.begin() as conn:
+            await conn.exec_driver_sql(
+                "INSERT INTO deadlines "
+                "(id, title, course, due_date, start_date, priority, "
+                " source, description, date_type, completed) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (
+                    "dirty-1",
+                    "Legacy HW",
+                    "CS101",
+                    "2026-04-15",  # valid
+                    "",  # empty string — must not crash
+                    "high",
+                    "manual",
+                    "",
+                    "moment_day",
+                    0,
+                ),
+            )
+        items = await store.list_all()
+        assert len(items) == 1
+        assert items[0].due_date == datetime(2026, 4, 15)
+        assert items[0].start_date is None
+
+    @pytest.mark.asyncio
+    async def test_list_all_with_non_iso_due_date(
+        self, store: DeadlineStore
+    ) -> None:
+        """Non-ISO text (e.g. 'TBD') in due_date must become None."""
+        async with store._engine.begin() as conn:
+            await conn.exec_driver_sql(
+                "INSERT INTO deadlines "
+                "(id, title, course, due_date, start_date, priority, "
+                " source, description, date_type, completed) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (
+                    "dirty-2",
+                    "TBD Task",
+                    "CS202",
+                    "TBD",  # non-ISO — must not crash
+                    "",
+                    "medium",
+                    "manual",
+                    "",
+                    "no_date",
+                    0,
+                ),
+            )
+        items = await store.list_all()
+        assert len(items) == 1
+        assert items[0].due_date is None
+        assert items[0].start_date is None
+
+    @pytest.mark.asyncio
+    async def test_list_all_mixed_clean_and_dirty(
+        self, store: DeadlineStore
+    ) -> None:
+        """Mix of clean and dirty rows — all must load without error."""
+        await store.add(
+            DeadlineRecord(
+                id="clean-1",
+                title="Clean HW",
+                course="CS101",
+                due_date=datetime(2026, 5, 1),
+            )
+        )
+        # Dirty row via raw SQL
+        async with store._engine.begin() as conn:
+            await conn.exec_driver_sql(
+                "INSERT INTO deadlines "
+                "(id, title, course, due_date, start_date, priority, "
+                " source, description, date_type, completed) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (
+                    "dirty-3",
+                    "Dirty Task",
+                    "CS202",
+                    "TBD",
+                    "",
+                    "low",
+                    "email",
+                    "notes",
+                    "no_date",
+                    0,
+                ),
+            )
+        items = await store.list_all()
+        assert len(items) == 2
+        titles = {r.title for r in items}
+        assert titles == {"Clean HW", "Dirty Task"}
+
+    @pytest.mark.asyncio
+    async def test_get_single_dirty_row(self, store: DeadlineStore) -> None:
+        """get() on a single dirty row must also succeed."""
+        async with store._engine.begin() as conn:
+            await conn.exec_driver_sql(
+                "INSERT INTO deadlines "
+                "(id, title, course, due_date, start_date, priority, "
+                " source, description, date_type, completed) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (
+                    "dirty-4",
+                    "Single Dirty",
+                    "CS303",
+                    "",
+                    "not-a-date",
+                    "medium",
+                    "manual",
+                    "",
+                    "moment_day",
+                    0,
+                ),
+            )
+        record = await store.get("dirty-4")
+        assert record is not None
+        assert record.due_date is None
+        assert record.start_date is None
