@@ -111,6 +111,13 @@ def generate_quiz(questions_json: str, quiz_title: str = "练习题") -> str:
     questions: list[QuizQuestion] = []
     errors: list[str] = []
 
+    DEFAULT_SCORES = {
+        "multiple_choice": 3.0,
+        "true_false": 1.0,
+        "fill_blank": 5.0,
+        "short_answer": 10.0,
+    }
+
     for i, q in enumerate(parsed):
         if not isinstance(q, dict):
             errors.append(f"Question {i + 1}: expected object, got {type(q).__name__}")
@@ -122,6 +129,15 @@ def generate_quiz(questions_json: str, quiz_title: str = "练习题") -> str:
                 f"Question {i + 1}: unknown type '{q_type}', using 'multiple_choice'"
             )
             q_type = "multiple_choice"
+
+        raw_score = q.get("score")
+        if raw_score is not None:
+            try:
+                score = float(raw_score)
+            except (ValueError, TypeError):
+                score = DEFAULT_SCORES.get(q_type, 10.0)
+        else:
+            score = DEFAULT_SCORES.get(q_type, 10.0)
 
         question_text = q.get("question", "")
         if not question_text:
@@ -147,6 +163,7 @@ def generate_quiz(questions_json: str, quiz_title: str = "练习题") -> str:
                 options=options,
                 correct_answer=correct,
                 explanation=q.get("explanation"),
+                score=score,
             )
         )
 
