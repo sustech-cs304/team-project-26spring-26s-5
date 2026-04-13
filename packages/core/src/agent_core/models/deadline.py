@@ -18,6 +18,7 @@ from datetime import date, datetime
 from enum import StrEnum
 
 import sqlalchemy as sa
+from pydantic import field_validator
 from sqlalchemy import String, event
 from sqlmodel import Field, SQLModel
 
@@ -154,13 +155,9 @@ class DeadlineRecord(SQLModel, table=True):
     priority: DeadlinePriority = Field(
         default=DeadlinePriority.MEDIUM, sa_type=String()
     )
-    source: DeadlineSource = Field(
-        default=DeadlineSource.MANUAL, sa_type=String()
-    )
+    source: DeadlineSource = Field(default=DeadlineSource.MANUAL, sa_type=String())
     description: str = Field(default="")
-    date_type: DateType = Field(
-        default=DateType.MOMENT_DAY, sa_type=String()
-    )
+    date_type: DateType = Field(default=DateType.MOMENT_DAY, sa_type=String())
     start_date: datetime | None = Field(default=None, sa_type=LenientDateTime())
     completed: bool = Field(default=False)
 
@@ -194,7 +191,10 @@ class DeadlineRecordCreate(SQLModel):
     """DTO for creating a deadline (no table, no id required).
 
     Used internally by the service layer to construct new records before
-    assigning an ID and persisting them.
+    assigning an ID and persisting them. Also used in API batch import.
+
+    Empty strings for date fields are coerced to None to handle frontend
+    scenarios where unset dates are transmitted as "".
     """
 
     title: str
@@ -206,6 +206,18 @@ class DeadlineRecordCreate(SQLModel):
     date_type: DateType = DateType.MOMENT_DAY
     start_date: datetime | None = None
     completed: bool = False
+
+    @field_validator("due_date", "start_date", mode="before")
+    @classmethod
+    def coerce_empty_string_to_none(cls, v: object) -> object:
+        """Convert empty string to None for datetime fields.
+
+        This allows frontend to send "" for unset dates without triggering
+        a validation error. Valid ISO-8601 strings are parsed normally.
+        """
+        if v == "":
+            return None
+        return v
 
 
 def parse_datetime_field(
