@@ -23,10 +23,14 @@ class EvaluateRequest(BaseModel):
     Attributes:
         questions: List of quiz questions with correct answers.
         user_answers: Dict mapping question id (str) to user's answer.
+        use_ai_grading: Whether to use LLM for fill_blank/short_answer questions.
+            When False, fill_blank uses exact match scoring and short_answer
+            is not scored (total_score_included=False).
     """
 
     questions: list[QuizQuestion]
     user_answers: dict[str, str]
+    use_ai_grading: bool = True
 
 
 class EvaluateResponse(BaseModel):
@@ -143,11 +147,13 @@ async def evaluate_quiz(
         and detailed analysis.
     """
     evaluations: dict[str, QuestionEvaluation] = {}
+    use_ai = request.use_ai_grading
 
     for question in request.questions:
         question_id = str(question.id)
 
         if question.type not in ("short_answer", "fill_blank"):
+            # multiple_choice / true_false: auto-scored (always)
             max_score = (
                 question.score
                 if question.score is not None
@@ -170,12 +176,38 @@ async def evaluate_quiz(
                 analysis="（自动评分）"
                 if question.type == "true_false"
                 else "（选择题无需人工评分）",
+                total_score_included=True,
             )
             continue
 
+        # fill_blank or short_answer
         user_answer = request.user_answers.get(question_id, "")
 
-        # Build prompt and select system prompt by question type
+        if question.type == "fill_blank" and not use_ai:
+            # No AI: exact match scoring for fill_blank
+            max_score = (
+                question.score if question.score is not None else 5.0
+            )
+            correct = user_answer.strip() == question.correct_answer.strip()
+            evaluations[question_id] = QuestionEvaluation(
+                score=max_score if correct else 0.0,
+                standard_answer=question.correct_answer,
+                analysis="（自动评分）",
+                total_score_included=True,
+            )
+            continue
+
+        if question.type == "short_answer" and not use_ai:
+            # No AI: short_answer not scored, shown only
+            evaluations[question_id] = QuestionEvaluation(
+                score=0.0,
+                standard_answer=question.correct_answer,
+                analysis="",
+                total_score_included=False,
+            )
+            continue
+
+        # AI grading enabled: call LLM
         if question.type == "fill_blank":
             system_prompt = FILL_BLANK_EVALUATION_SYSTEM_PROMPT
         else:
@@ -183,7 +215,6 @@ async def evaluate_quiz(
 
         prompt = build_evaluation_prompt(question, user_answer)
 
-        # Call LLM
         response = await llm.ainvoke(
             [
                 SystemMessage(content=system_prompt),
@@ -191,33 +222,35 @@ async def evaluate_quiz(
             ],
         )
 
-        content = response.content if hasattr(response, "content") else str(response)
+        content = (
+            response.content if hasattr(response, "content") else str(response)
+        )
 
-        # Parse JSON response
         try:
-            # Try to extract JSON from response (in case LLM adds extra text)
             json_start = content.find("{")
             json_end = content.rfind("}") + 1
             if json_start != -1 and json_end > json_start:
-                parsed: dict[str, Any] = json.loads(content[json_start:json_end])
+                parsed: dict[str, Any] = json.loads(
+                    content[json_start:json_end]
+                )
             else:
                 parsed = json.loads(content)
 
             if question.type == "fill_blank":
                 correct = parsed.get("correct", False)
-                max_score_for_q = question.score if question.score is not None else 5.0
+                max_score_for_q = (
+                    question.score if question.score is not None else 5.0
+                )
                 evaluations[question_id] = QuestionEvaluation(
                     score=max_score_for_q if correct else 0.0,
                     standard_answer=question.correct_answer,
-                    analysis=parsed.get(
-                        "analysis",
-                        "（暂无分析）",
-                    ),
+                    analysis=parsed.get("analysis", "（暂无分析）"),
+                    total_score_included=True,
                 )
             else:
                 # short_answer
                 score = float(parsed.get("score", 0.0))
-                score = max(0.0, min(10.0, score))  # Clamp to 0-10
+                score = max(0.0, min(10.0, score))
 
                 evaluations[question_id] = QuestionEvaluation(
                     score=score,
@@ -225,17 +258,15 @@ async def evaluate_quiz(
                         "standard_answer",
                         question.correct_answer,
                     ),
-                    analysis=parsed.get(
-                        "analysis",
-                        "（暂无分析）",
-                    ),
+                    analysis=parsed.get("analysis", "（暂无分析）"),
+                    total_score_included=True,
                 )
         except (json.JSONDecodeError, ValueError, TypeError, Exception):
-            # Fallback: treat as 0 and provide generic feedback
             evaluations[question_id] = QuestionEvaluation(
                 score=0.0,
                 standard_answer=question.correct_answer,
                 analysis="（评估服务暂时不可用，请查看参考答案后自行评判）",
+                total_score_included=True,
             )
 
     return EvaluateResponse(evaluations=evaluations)
