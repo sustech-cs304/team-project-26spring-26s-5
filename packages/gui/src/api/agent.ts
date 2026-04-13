@@ -284,6 +284,7 @@ export interface QuizQuestionForEval {
   options: string[] | null
   correct_answer: string
   explanation: string | null
+  score: number
 }
 
 /** Evaluation result for a single question. */
