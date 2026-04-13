@@ -93,9 +93,14 @@ const scoreText = computed(() => {
 // Helpers
 function isCorrect(question: QuizQuestion): boolean | null {
   if (!submitted.value) return null
-  if (question.type === 'short_answer' || question.type === 'fill_blank') {
+  if (question.type === 'short_answer') {
     const eval_ = evaluationResults.value[String(question.id)]
-    if (eval_) return eval_.score >= 5
+    if (eval_) return eval_.score >= (question.score ?? 10) * 0.5
+    return null
+  }
+  if (question.type === 'fill_blank') {
+    const eval_ = evaluationResults.value[String(question.id)]
+    if (eval_) return eval_.score >= (question.score ?? 5) * 0.5
     return null
   }
   return userAnswers.value[question.id] === question.correct_answer
@@ -342,7 +347,7 @@ function getEvaluation(questionId: number): QuestionEvaluation | null {
                       : 'bg-red-100 text-red-700'
                 "
               >
-                {{ getEvaluation(question.id)!.score }}/10
+                {{ getEvaluation(question.id)!.score }}/{{ question.score ?? (question.type === 'fill_blank' ? 5 : 10) }}
               </span>
             </div>
             <!-- Result icon -->
@@ -466,7 +471,7 @@ function getEvaluation(questionId: number): QuestionEvaluation | null {
                 >
                   {{ getEvaluation(question.id)!.score }}
                 </span>
-                <span class="text-gray-400 text-lg">/10</span>
+                <span class="text-gray-400 text-lg">/{{ question.score ?? (question.type === 'fill_blank' ? 5 : 10) }}</span>
               </div>
 
               <!-- Analysis -->
