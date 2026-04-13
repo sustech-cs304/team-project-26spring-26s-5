@@ -72,6 +72,24 @@ EVALUATION_SYSTEM_PROMPT = """你是一位严谨负责的大学课程助教，�
 重要：只返回JSON，不要有markdown代码块、不要有其他说明文字。"""
 
 
+FILL_BLANK_EVALUATION_SYSTEM_PROMPT = (
+    """你是一位严谨负责的大学课程助教，负责评估学生的填空题答案。
+
+评估规则：
+1. 将用户答案与参考答案比较，判断是否一致（忽略首尾空白）
+2. 答对：返回 correct=true
+3. 答错：返回 correct=false，并给出：正确答案是什么、简要改进建议
+
+请以JSON格式返回，不要有其他文字：
+{
+    "correct": true/false,
+    "analysis": "答错时：指出错误原因、正确答案、改进建议；答对时：简单写'答案正确'"
+}
+
+重要：只返回JSON，不要有markdown代码块。"""
+)
+
+
 def build_evaluation_prompt(
     question: QuizQuestion,
     user_answer: str,
@@ -82,7 +100,12 @@ def build_evaluation_prompt(
     reference_answer = question.correct_answer
     explanation = question.explanation or "无"
 
-    return f"""请评估以下简答题：
+    if question_type == "fill_blank":
+        header = "请评估以下填空题："
+    else:
+        header = "请评估以下简答题："
+
+    return f"""{header}
 
 【题目{question.id}】（{question_type}）
 {question_text}
@@ -127,7 +150,7 @@ async def evaluate_quiz(
     for question in request.questions:
         question_id = str(question.id)
 
-        if question.type != "short_answer":
+        if question.type not in ("short_answer", "fill_blank"):
             max_score = (
                 question.score
                 if question.score is not None
@@ -155,13 +178,18 @@ async def evaluate_quiz(
 
         user_answer = request.user_answers.get(question_id, "")
 
-        # Build prompt
+        # Build prompt and select system prompt by question type
+        if question.type == "fill_blank":
+            system_prompt = FILL_BLANK_EVALUATION_SYSTEM_PROMPT
+        else:
+            system_prompt = EVALUATION_SYSTEM_PROMPT
+
         prompt = build_evaluation_prompt(question, user_answer)
 
         # Call LLM
         response = await llm.ainvoke(
             [
-                SystemMessage(content=EVALUATION_SYSTEM_PROMPT),
+                SystemMessage(content=system_prompt),
                 HumanMessage(content=prompt),
             ],
         )
@@ -178,17 +206,33 @@ async def evaluate_quiz(
             else:
                 parsed = json.loads(content)
 
-            score = float(parsed.get("score", 0.0))
-            score = max(0.0, min(10.0, score))  # Clamp to 0-10
+            if question.type == "fill_blank":
+                correct = parsed.get("correct", False)
+                max_score_for_q = question.score if question.score is not None else 5.0
+                evaluations[question_id] = QuestionEvaluation(
+                    score=max_score_for_q if correct else 0.0,
+                    standard_answer=question.correct_answer,
+                    analysis=parsed.get(
+                        "analysis",
+                        "（暂无分析）",
+                    ),
+                )
+            else:
+                # short_answer
+                score = float(parsed.get("score", 0.0))
+                score = max(0.0, min(10.0, score))  # Clamp to 0-10
 
-            evaluations[question_id] = QuestionEvaluation(
-                score=score,
-                standard_answer=parsed.get("standard_answer", question.correct_answer),
-                analysis=parsed.get(
-                    "analysis",
-                    "（暂无分析）",
-                ),
-            )
+                evaluations[question_id] = QuestionEvaluation(
+                    score=score,
+                    standard_answer=parsed.get(
+                        "standard_answer",
+                        question.correct_answer,
+                    ),
+                    analysis=parsed.get(
+                        "analysis",
+                        "（暂无分析）",
+                    ),
+                )
         except (json.JSONDecodeError, ValueError, TypeError, Exception):
             # Fallback: treat as 0 and provide generic feedback
             evaluations[question_id] = QuestionEvaluation(
