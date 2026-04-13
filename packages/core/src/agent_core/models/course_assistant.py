@@ -15,7 +15,7 @@ class QuizQuestion(BaseModel):
     """A single quiz question with answer and explanation."""
 
     id: int
-    type: Literal["multiple_choice", "true_false", "short_answer"]
+    type: Literal["multiple_choice", "true_false", "fill_blank", "short_answer"]
     question: str
     options: list[str] | None = None
     correct_answer: str

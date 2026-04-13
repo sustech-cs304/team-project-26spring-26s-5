@@ -10,7 +10,7 @@ import {
 
 interface QuizQuestion {
   id: number
-  type: 'multiple_choice' | 'true_false' | 'short_answer'
+  type: 'multiple_choice' | 'true_false' | 'fill_blank' | 'short_answer'
   question: string
   options: string[] | null
   correct_answer: string
@@ -44,13 +44,16 @@ const answeredCount = computed(() => {
 
 const allAnswered = computed(() => answeredCount.value >= totalQuestions.value)
 
-// Compute score considering evaluation results for short_answer
+// Compute score considering evaluation results for short_answer and fill_blank
 const correctCount = computed(() => {
   if (!submitted.value) return 0
   return questions.value.filter((q) => {
     const eval_ = evaluationResults.value[String(q.id)]
     if (q.type === 'short_answer' && eval_) {
       return eval_.score >= 5 // half credit threshold
+    }
+    if (q.type === 'fill_blank' && eval_) {
+      return eval_.score >= 5
     }
     return userAnswers.value[q.id] === q.correct_answer
   }).length
@@ -61,6 +64,9 @@ const totalScore = computed(() => {
   return questions.value.reduce((sum, q) => {
     const eval_ = evaluationResults.value[String(q.id)]
     if (q.type === 'short_answer' && eval_) {
+      return sum + eval_.score
+    }
+    if (q.type === 'fill_blank' && eval_) {
       return sum + eval_.score
     }
     return sum + (userAnswers.value[q.id] === q.correct_answer ? 10 : 0)
@@ -82,7 +88,7 @@ const scoreText = computed(() => {
 // Helpers
 function isCorrect(question: QuizQuestion): boolean | null {
   if (!submitted.value) return null
-  if (question.type === 'short_answer') {
+  if (question.type === 'short_answer' || question.type === 'fill_blank') {
     const eval_ = evaluationResults.value[String(question.id)]
     if (eval_) return eval_.score >= 5
     return null
@@ -129,10 +135,13 @@ async function submitQuiz(): Promise<void> {
     submitted.value = true
   }
 
-  // If evaluation failed, mark all short_answer questions so they show a friendly message
+  // If evaluation failed, mark all short_answer and fill_blank questions so they show a friendly message
   if (evaluationFailed) {
     for (const q of questions.value) {
-      if (q.type === 'short_answer' && !evaluationResults.value[String(q.id)]) {
+      if (
+        (q.type === 'short_answer' || q.type === 'fill_blank') &&
+        !evaluationResults.value[String(q.id)]
+      ) {
         evaluationResults.value[String(q.id)] = {
           score: 0,
           standard_answer: q.correct_answer,
@@ -238,8 +247,9 @@ function getEvaluation(questionId: number): QuestionEvaluation | null {
           :class="{
             'bg-blue-50 text-blue-600': quizType === 'multiple_choice',
             'bg-green-50 text-green-600': quizType === 'true_false',
-            'bg-orange-50 text-orange-600': quizType === 'short_answer',
-            'bg-purple-50 text-purple-600': quizType === 'mixed',
+            'bg-orange-50 text-orange-600': quizType === 'fill_blank',
+            'bg-purple-50 text-purple-600': quizType === 'short_answer',
+            'bg-gray-50 text-gray-600': quizType === 'mixed',
           }"
         >
           {{
@@ -247,9 +257,11 @@ function getEvaluation(questionId: number): QuestionEvaluation | null {
               ? '单选题'
               : quizType === 'true_false'
                 ? '判断题'
-                : quizType === 'short_answer'
-                  ? '简答题'
-                  : '混合题型'
+                : quizType === 'fill_blank'
+                  ? '填空题'
+                  : quizType === 'short_answer'
+                    ? '简答题'
+                    : '混合题型'
           }}
         </span>
       </div>
@@ -298,7 +310,8 @@ function getEvaluation(questionId: number): QuestionEvaluation | null {
                 :class="{
                   'bg-blue-50 text-blue-600': question.type === 'multiple_choice',
                   'bg-green-50 text-green-600': question.type === 'true_false',
-                  'bg-orange-50 text-orange-600': question.type === 'short_answer',
+                  'bg-orange-50 text-orange-600': question.type === 'fill_blank',
+                  'bg-purple-50 text-purple-600': question.type === 'short_answer',
                 }"
               >
                 {{
@@ -306,12 +319,14 @@ function getEvaluation(questionId: number): QuestionEvaluation | null {
                     ? '单选题'
                     : question.type === 'true_false'
                       ? '判断题'
-                      : '简答题'
+                      : question.type === 'fill_blank'
+                        ? '填空题'
+                        : '简答题'
                 }}
               </span>
-              <!-- Short answer score badge -->
+              <!-- fill_blank and short_answer score badge -->
               <span
-                v-if="submitted && question.type === 'short_answer' && getEvaluation(question.id)"
+                v-if="submitted && (question.type === 'fill_blank' || question.type === 'short_answer') && getEvaluation(question.id)"
                 class="inline-block ml-1.5 px-2 py-0.5 text-xs rounded-full"
                 :class="
                   getEvaluation(question.id)!.score >= 7
@@ -395,15 +410,15 @@ function getEvaluation(questionId: number): QuestionEvaluation | null {
           </button>
         </div>
 
-        <!-- Short answer input -->
-        <div v-if="question.type === 'short_answer'" class="p-4">
+        <!-- Fill in blank and short answer input -->
+        <div v-if="question.type === 'fill_blank' || question.type === 'short_answer'" class="p-4">
           <!-- User's answer -->
           <div v-if="!submitted" class="mb-3">
             <textarea
               v-model="userAnswers[question.id]"
               class="w-full p-3 border border-gray-200 rounded-lg text-sm resize-none focus:outline-none focus:ring-2 focus:ring-purple-300 focus:border-purple-300 transition-colors"
               rows="3"
-              placeholder="请输入你的答案..."
+              :placeholder="question.type === 'fill_blank' ? '请填入空白处的答案...' : '请输入你的答案...'"
             />
           </div>
 
@@ -468,9 +483,9 @@ function getEvaluation(questionId: number): QuestionEvaluation | null {
           </div>
         </div>
 
-        <!-- Explanation (for non-short-answer, shown after submit) -->
+        <!-- Explanation (for non fill_blank/short_answer, shown after submit) -->
         <div
-          v-if="submitted && question.type !== 'short_answer' && question.explanation"
+          v-if="submitted && question.type !== 'fill_blank' && question.type !== 'short_answer' && question.explanation"
           class="px-4 pb-4"
         >
           <div class="p-3 bg-purple-50 border border-purple-100 rounded-lg">

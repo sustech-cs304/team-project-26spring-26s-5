@@ -279,7 +279,7 @@ export async function fetchDeadlines(course?: string, priority?: string): Promis
 /** A single quiz question for evaluation request. */
 export interface QuizQuestionForEval {
   id: number
-  type: 'multiple_choice' | 'true_false' | 'short_answer'
+  type: 'multiple_choice' | 'true_false' | 'fill_blank' | 'short_answer'
   question: string
   options: string[] | null
   correct_answer: string
@@ -300,7 +300,7 @@ export interface QuizEvaluationResult {
 
 /**
  * Evaluate quiz answers using LLM.
- * Only short_answer questions are sent to LLM for evaluation;
+ * fill_blank and short_answer questions are sent to LLM for evaluation;
  * multiple_choice and true_false are auto-scored.
  */
 export async function evaluateQuiz(
