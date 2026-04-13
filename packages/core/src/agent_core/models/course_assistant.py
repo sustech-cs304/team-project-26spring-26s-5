@@ -40,6 +40,7 @@ class QuestionEvaluation(BaseModel):
     score: float
     standard_answer: str
     analysis: str
+    total_score_included: bool = True
 
 
 class QuizEvaluationData(BaseModel):
