@@ -129,7 +129,10 @@ async def evaluate_quiz(
 
         if question.type != "short_answer":
             max_score = question.score if question.score is not None else (
-                3.0 if question.type == "multiple_choice" else 1.0
+                3.0 if question.type == "multiple_choice"
+                else 1.0 if question.type == "true_false"
+                else 5.0 if question.type == "fill_blank"
+                else 10.0
             )
             user_answered = request.user_answers.get(question_id) == question.correct_answer
             evaluations[question_id] = QuestionEvaluation(
