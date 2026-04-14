@@ -97,7 +97,7 @@ def cas_login(sid, pwd):
 
         resp = session.get(req.headers["Location"], allow_redirects=True)
         session.get(f"{BB_BASE_URL}/learn/", headers=HEADERS_BB)
-        if "bb" in resp.url and resp.status_code == 200:
+        if "bb" in resp.url:
             print(SUCCESS + "CAS login successful, Blackboard session established")
             return session
         else:
