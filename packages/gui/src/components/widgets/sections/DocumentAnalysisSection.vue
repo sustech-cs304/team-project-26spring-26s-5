@@ -1,26 +1,18 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { FileText, Lightbulb, AlertCircle, BookOpen, Hash } from 'lucide-vue-next'
+import { FileText, BookOpen, Lightbulb, AlertCircle, Hash } from 'lucide-vue-next'
 
 const props = defineProps<{
-  data: Record<string, unknown>
+  summary: string
+  keyPoints: string[]
+  difficultConcepts: string[]
+  suggestedTopics: string[]
+  docType: string
+  originalLength: number
 }>()
 
-const summary = computed(() => (props.data.summary as string) || '')
-const keyPoints = computed(() =>
-  Array.isArray(props.data.key_points) ? (props.data.key_points as string[]) : [],
-)
-const difficultConcepts = computed(() =>
-  Array.isArray(props.data.difficult_concepts) ? (props.data.difficult_concepts as string[]) : [],
-)
-const suggestedTopics = computed(() =>
-  Array.isArray(props.data.suggested_topics) ? (props.data.suggested_topics as string[]) : [],
-)
-const docType = computed(() => (props.data.doc_type as string) || 'text')
-const originalLength = computed(() => (props.data.original_length as number) || 0)
-
 const formattedLength = computed(() => {
-  const len = originalLength.value
+  const len = props.originalLength
   if (len < 1000) return `${len} chars`
   if (len < 10000) return `${(len / 1000).toFixed(1)}K chars`
   return `${(len / 1000).toFixed(0)}K chars`
@@ -45,7 +37,7 @@ const formattedLength = computed(() => {
       </div>
     </div>
 
-    <!-- Summary Section -->
+    <!-- Summary -->
     <div v-if="summary">
       <h4 class="flex items-center gap-2 text-sm font-medium text-gray-700 mb-2">
         <BookOpen class="w-4 h-4 text-purple-500" />
@@ -56,7 +48,7 @@ const formattedLength = computed(() => {
       </div>
     </div>
 
-    <!-- Key Points Section -->
+    <!-- Key Points -->
     <div v-if="keyPoints.length > 0">
       <h4 class="flex items-center gap-2 text-sm font-medium text-gray-700 mb-2">
         <Lightbulb class="w-4 h-4 text-yellow-500" />
@@ -78,7 +70,7 @@ const formattedLength = computed(() => {
       </div>
     </div>
 
-    <!-- Difficult Concepts Section -->
+    <!-- Difficult Concepts -->
     <div v-if="difficultConcepts.length > 0">
       <h4 class="flex items-center gap-2 text-sm font-medium text-gray-700 mb-2">
         <AlertCircle class="w-4 h-4 text-orange-500" />
@@ -95,7 +87,7 @@ const formattedLength = computed(() => {
       </div>
     </div>
 
-    <!-- Suggested Topics Section -->
+    <!-- Suggested Topics -->
     <div v-if="suggestedTopics.length > 0">
       <h4 class="flex items-center gap-2 text-sm font-medium text-gray-700 mb-2">
         <Hash class="w-4 h-4 text-green-500" />
@@ -110,15 +102,6 @@ const formattedLength = computed(() => {
           {{ topic }}
         </span>
       </div>
-    </div>
-
-    <!-- Empty State -->
-    <div
-      v-if="!summary && keyPoints.length === 0 && difficultConcepts.length === 0"
-      class="flex flex-col items-center justify-center py-12 text-gray-400"
-    >
-      <FileText class="w-12 h-12 mb-2" />
-      <p class="text-sm">No analysis available</p>
     </div>
   </div>
 </template>

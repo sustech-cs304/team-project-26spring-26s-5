@@ -1,24 +1,26 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { HelpCircle, CheckCircle2, XCircle, RotateCcw, Eye, EyeOff, Loader2 } from 'lucide-vue-next'
+import {
+  HelpCircle,
+  CheckCircle2,
+  XCircle,
+  RotateCcw,
+  Eye,
+  EyeOff,
+  Loader2,
+} from 'lucide-vue-next'
 import {
   evaluateQuiz,
   type QuizQuestionForEval,
   type QuizEvaluationResult,
   type QuestionEvaluation,
 } from '@/api/agent'
-
-interface QuizQuestion {
-  id: number
-  type: 'multiple_choice' | 'true_false' | 'fill_blank' | 'short_answer'
-  question: string
-  options: string[] | null
-  correct_answer: string
-  explanation: string | null
-}
+import type { QuizQuestion } from '../types'
 
 const props = defineProps<{
-  data: Record<string, unknown>
+  title: string
+  questions: QuizQuestion[]
+  quizType: string
 }>()
 
 // State
@@ -29,29 +31,28 @@ const isEvaluating = ref(false)
 const useAiGrading = ref(true)
 const evaluationResults = ref<Record<string, QuestionEvaluation>>({})
 
-// Computed
-const title = computed(() => (props.data.title as string) || '练习题')
-const questions = computed<QuizQuestion[]>(() => {
-  const q = props.data.questions
-  return Array.isArray(q) ? (q as QuizQuestion[]) : []
-})
-const metadata = computed(() => (props.data.metadata as Record<string, unknown>) || {})
-const quizType = computed(() => (metadata.value.quiz_type as string) || 'mixed')
-const totalQuestions = computed(() => questions.value.length)
+// Pre-compute evaluations once per question (avoids repeated getEvaluation calls in template)
+const questionsWithEval = computed(() =>
+  props.questions.map((q) => ({
+    ...q,
+    evaluation: evaluationResults.value[String(q.id)] || null,
+  })),
+)
 
-const answeredCount = computed(() => {
-  return questions.value.filter((q) => userAnswers.value[q.id] !== undefined).length
-})
+const totalQuestions = computed(() => props.questions.length)
+
+const answeredCount = computed(() =>
+  props.questions.filter((q) => userAnswers.value[q.id] !== undefined).length,
+)
 
 const allAnswered = computed(() => answeredCount.value >= totalQuestions.value)
 
-// Compute score considering evaluation results for short_answer and fill_blank
 const correctCount = computed(() => {
   if (!submitted.value) return 0
-  return questions.value.filter((q) => {
+  return props.questions.filter((q) => {
     const eval_ = evaluationResults.value[String(q.id)]
     if (q.type === 'short_answer' && eval_) {
-      return eval_.score >= (q.score ?? 10) * 0.5 // half credit threshold
+      return eval_.score >= (q.score ?? 10) * 0.5
     }
     if (q.type === 'fill_blank' && eval_) {
       return eval_.score >= (q.score ?? 5) * 0.5
@@ -62,14 +63,10 @@ const correctCount = computed(() => {
 
 const totalScore = computed(() => {
   if (!submitted.value) return 0
-  return questions.value.reduce((sum, q) => {
+  return props.questions.reduce((sum, q) => {
     const eval_ = evaluationResults.value[String(q.id)]
-    if (q.type === 'short_answer' && eval_) {
-      return sum + eval_.score
-    }
-    if (q.type === 'fill_blank' && eval_) {
-      return sum + eval_.score
-    }
+    if (q.type === 'short_answer' && eval_) return sum + eval_.score
+    if (q.type === 'fill_blank' && eval_) return sum + eval_.score
     const questionScore =
       q.score ??
       (q.type === 'multiple_choice'
@@ -84,7 +81,7 @@ const totalScore = computed(() => {
 })
 
 const maxScore = computed(() => {
-  return questions.value.reduce((sum, q) => {
+  return props.questions.reduce((sum, q) => {
     const eval_ = evaluationResults.value[String(q.id)]
     if (eval_ && eval_.total_score_included === false) return sum
     return (
@@ -111,7 +108,6 @@ const scoreText = computed(() => {
   return `${totalScore.value}/${maxScore.value}`
 })
 
-// Helpers
 function isCorrect(question: QuizQuestion): boolean | null {
   if (!submitted.value) return null
   if (question.type === 'short_answer') {
@@ -127,6 +123,12 @@ function isCorrect(question: QuizQuestion): boolean | null {
   return userAnswers.value[question.id] === question.correct_answer
 }
 
+function getQuestionState(question: QuizQuestion): 'correct' | 'wrong' | 'unanswered' {
+  if (!submitted.value) return 'unanswered'
+  const correct = isCorrect(question)
+  return correct === true ? 'correct' : correct === false ? 'wrong' : 'unanswered'
+}
+
 function selectAnswer(questionId: number, answer: string): void {
   if (submitted.value) return
   userAnswers.value[questionId] = answer
@@ -134,18 +136,14 @@ function selectAnswer(questionId: number, answer: string): void {
 
 async function submitQuiz(): Promise<void> {
   if (isEvaluating.value) return
-
-  // Prepare user answers in the format expected by API
-  const userAnswersForApi: Record<string, string> = {}
-  for (const [k, v] of Object.entries(userAnswers.value)) {
-    userAnswersForApi[k] = v
-  }
-
-  // Call evaluation API
   isEvaluating.value = true
   let evaluationFailed = false
   try {
-    const questionsForApi: QuizQuestionForEval[] = questions.value.map((q) => ({
+    const userAnswersForApi: Record<string, string> = {}
+    for (const [k, v] of Object.entries(userAnswers.value)) {
+      userAnswersForApi[k] = v
+    }
+    const questionsForApi: QuizQuestionForEval[] = props.questions.map((q) => ({
       id: q.id,
       type: q.type,
       question: q.question,
@@ -162,7 +160,6 @@ async function submitQuiz(): Promise<void> {
               ? 5
               : 10),
     }))
-
     const result: QuizEvaluationResult = await evaluateQuiz(
       questionsForApi,
       userAnswersForApi,
@@ -171,18 +168,14 @@ async function submitQuiz(): Promise<void> {
     evaluationResults.value = result.evaluations
   } catch (err) {
     console.error('Evaluation failed:', err)
-    const errorMessage = err instanceof Error ? err.message : String(err)
-    console.error('Error details:', errorMessage)
     evaluationFailed = true
   } finally {
     isEvaluating.value = false
     submitted.value = true
     showAnswers.value = true
   }
-
-  // If evaluation failed, mark all short_answer and fill_blank questions so they show a friendly message
   if (evaluationFailed) {
-    for (const q of questions.value) {
+    for (const q of props.questions) {
       if (
         (q.type === 'short_answer' || q.type === 'fill_blank') &&
         !evaluationResults.value[String(q.id)]
@@ -209,14 +202,8 @@ function toggleShowAnswers(): void {
   showAnswers.value = !showAnswers.value
 }
 
-function getQuestionState(question: QuizQuestion): 'correct' | 'wrong' | 'unanswered' {
-  if (!submitted.value) return 'unanswered'
-  const correct = isCorrect(question)
-  return correct === true ? 'correct' : correct === false ? 'wrong' : 'unanswered'
-}
-
-function getEvaluation(questionId: number): QuestionEvaluation | null {
-  return evaluationResults.value[String(questionId)] || null
+function defaultScore(q: QuizQuestion): number {
+  return q.score ?? (q.type === 'multiple_choice' ? 3 : q.type === 'true_false' ? 1 : q.type === 'fill_blank' ? 5 : 10)
 }
 </script>
 
@@ -238,7 +225,6 @@ function getEvaluation(questionId: number): QuestionEvaluation | null {
           {{ showAnswers ? '隐藏答案' : '显示答案' }}
         </button>
       </div>
-
       <!-- Progress bar -->
       <div class="flex items-center gap-3">
         <div class="flex-1 h-2 bg-gray-200 rounded-full overflow-hidden">
@@ -251,8 +237,7 @@ function getEvaluation(questionId: number): QuestionEvaluation | null {
           {{ answeredCount }}/{{ totalQuestions }}
         </span>
       </div>
-
-      <!-- Score (shown after submit) -->
+      <!-- Score -->
       <div v-if="submitted" class="mt-3 flex items-center gap-3">
         <div
           class="flex-1 p-3 rounded-lg text-center"
@@ -286,7 +271,6 @@ function getEvaluation(questionId: number): QuestionEvaluation | null {
           重新答题
         </button>
       </div>
-
       <!-- Quiz type badge -->
       <div class="mt-2 flex gap-2">
         <span
@@ -324,17 +308,17 @@ function getEvaluation(questionId: number): QuestionEvaluation | null {
         <p class="text-sm">暂无题目</p>
       </div>
 
-      <div
-        v-for="(question, index) in questions"
-        v-else
-        :key="question.id"
-        class="bg-white rounded-xl border transition-all duration-200"
-        :class="{
-          'border-green-300 bg-green-50': getQuestionState(question) === 'correct',
-          'border-red-300 bg-red-50': getQuestionState(question) === 'wrong',
-          'border-gray-200': getQuestionState(question) === 'unanswered',
-        }"
-      >
+      <template v-else>
+        <div
+          v-for="(question, index) in questionsWithEval"
+          :key="question.id"
+          class="bg-white rounded-xl border transition-all duration-200"
+          :class="{
+            'border-green-300 bg-green-50': getQuestionState(question) === 'correct',
+            'border-red-300 bg-red-50': getQuestionState(question) === 'wrong',
+            'border-gray-200': getQuestionState(question) === 'unanswered',
+          }"
+        >
         <!-- Question header -->
         <div class="p-4 border-b border-gray-100">
           <div class="flex items-start gap-3">
@@ -370,34 +354,25 @@ function getEvaluation(questionId: number): QuestionEvaluation | null {
                         ? '填空题'
                         : '简答题'
                 }}
-                {{
-                  question.score ??
-                  (question.type === 'multiple_choice'
-                    ? 3
-                    : question.type === 'true_false'
-                      ? 1
-                      : question.type === 'fill_blank'
-                        ? 5
-                        : 10)
-                }}分
+                {{ defaultScore(question) }}分
               </span>
-              <!-- fill_blank and short_answer score badge -->
+              <!-- fill_blank and short_answer score badge — uses pre-cached evaluation -->
               <span
                 v-if="
                   submitted &&
                   (question.type === 'fill_blank' || question.type === 'short_answer') &&
-                  getEvaluation(question.id)
+                  question.evaluation
                 "
                 class="inline-block ml-1.5 px-2 py-0.5 text-xs rounded-full"
                 :class="
-                  getEvaluation(question.id)!.score >= 7
+                  question.evaluation!.score >= 7
                     ? 'bg-green-100 text-green-700'
-                    : getEvaluation(question.id)!.score >= 5
+                    : question.evaluation!.score >= 5
                       ? 'bg-yellow-100 text-yellow-700'
                       : 'bg-red-100 text-red-700'
                 "
               >
-                {{ getEvaluation(question.id)!.score }}/{{
+                {{ question.evaluation!.score }}/{{
                   question.score ?? (question.type === 'fill_blank' ? 5 : 10)
                 }}
               </span>
@@ -473,80 +448,70 @@ function getEvaluation(questionId: number): QuestionEvaluation | null {
           </button>
         </div>
 
-        <!-- Fill in blank and short answer input -->
+        <!-- Fill blank and short answer input -->
         <div v-if="question.type === 'fill_blank' || question.type === 'short_answer'" class="p-4">
-          <!-- User's answer -->
           <div v-if="!submitted" class="mb-3">
             <textarea
               v-model="userAnswers[question.id]"
               class="w-full p-3 border border-gray-200 rounded-lg text-sm resize-none focus:outline-none focus:ring-2 focus:ring-purple-300 focus:border-purple-300 transition-colors"
               rows="3"
-              :placeholder="
-                question.type === 'fill_blank' ? '请填入空白处的答案...' : '请输入你的答案...'
-              "
+              :placeholder="question.type === 'fill_blank' ? '请填入空白处的答案...' : '请输入你的答案...'"
             />
           </div>
-
-          <!-- Submitted state: show user answer + evaluation -->
           <div v-if="submitted">
-            <!-- User's submitted answer -->
             <div class="mb-3 p-3 bg-gray-50 border border-gray-200 rounded-lg">
               <div class="text-xs text-gray-500 mb-1">你的答案</div>
               <div class="text-sm text-gray-700 whitespace-pre-wrap">
                 {{ userAnswers[question.id] || '（未作答）' }}
               </div>
             </div>
-
-            <!-- Evaluation result -->
             <div v-if="isEvaluating" class="flex items-center justify-center py-4 text-gray-400">
               <Loader2 class="w-5 h-5 animate-spin mr-2" />
               <span class="text-sm">AI 评分中...</span>
             </div>
-            <template v-else-if="getEvaluation(question.id)">
+            <template v-else-if="question.evaluation">
               <!-- Standard answer -->
               <div class="mb-2 p-3 bg-green-50 border border-green-200 rounded-lg">
                 <div class="text-xs text-green-600 font-medium mb-1">参考答案</div>
                 <div class="text-sm text-green-700">
-                  {{ getEvaluation(question.id)!.standard_answer }}
+                  {{ question.evaluation!.standard_answer }}
                 </div>
               </div>
-
               <!-- Score -->
               <div
-                v-if="getEvaluation(question.id)!.total_score_included !== false"
+                v-if="question.evaluation!.total_score_included !== false"
                 class="mb-2 text-center"
               >
                 <span
                   class="text-2xl font-bold"
                   :class="
-                    getEvaluation(question.id)!.score >= 7
+                    question.evaluation!.score >= 7
                       ? 'text-green-600'
-                      : getEvaluation(question.id)!.score >= 5
+                      : question.evaluation!.score >= 5
                         ? 'text-yellow-600'
                         : 'text-red-600'
                   "
                 >
-                  {{ getEvaluation(question.id)!.score }}
+                  {{ question.evaluation!.score }}
                 </span>
                 <span class="text-gray-400 text-lg"
                   >/{{ question.score ?? (question.type === 'fill_blank' ? 5 : 10) }}</span
                 >
               </div>
               <div
-                v-if="getEvaluation(question.id)!.total_score_included === false"
+                v-if="question.evaluation!.total_score_included === false"
                 class="text-center text-gray-400 text-sm mb-2"
               >
                 （未启用AI评分，不计入总分）
               </div>
-
               <!-- Analysis -->
               <div
-                v-if="getEvaluation(question.id)!.analysis"
+                v-if="question.evaluation!.analysis"
                 class="p-3 bg-purple-50 border border-purple-100 rounded-lg"
               >
                 <div class="text-xs text-purple-600 font-medium mb-1">得分点 / 失分点分析</div>
                 <div class="text-sm text-gray-700 whitespace-pre-wrap">
-                  {{ getEvaluation(question.id)!.analysis }}
+                  {{ question.evaluation!.analysis }}
                 </div>
               </div>
             </template>
@@ -575,6 +540,7 @@ function getEvaluation(questionId: number): QuestionEvaluation | null {
           </div>
         </div>
       </div>
+    </template>
     </div>
 
     <!-- Footer: Submit button -->
