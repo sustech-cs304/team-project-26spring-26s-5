@@ -111,8 +111,18 @@ async def get_email_detail(
     uid: int,
     service: EmailService = Depends(get_email_service),
 ) -> EmailDetail:
-    """Return full email detail including attachments."""
-    detail = await service.get_email_detail(uid)
+    """Return full email detail including attachments.
+
+    Implements the lazy-fetch pattern: if the email content has not been
+    downloaded yet (or was cleared via cache-clear), this endpoint triggers
+    an on-demand IMAP fetch before returning.  If credentials are not
+    configured or the IMAP fetch fails, a 503 is returned so the frontend
+    can surface the error to the user.
+    """
+    try:
+        detail = await service.ensure_email_content_fetched(uid)
+    except (ValueError, RuntimeError) as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
     if detail is None:
         raise HTTPException(status_code=404, detail=_ERR_EMAIL_NOT_FOUND)
     return detail

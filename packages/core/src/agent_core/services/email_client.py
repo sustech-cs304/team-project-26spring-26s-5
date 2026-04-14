@@ -188,7 +188,13 @@ class EmailClient:
     def _fetch_single_email(
         self, imap: imaplib.IMAP4_SSL, msg_num: bytes, account: str
     ) -> EmailRecord | None:
-        """Fetch and parse a single email message (synchronous)."""
+        """Fetch metadata for a single email (synchronous, no file I/O).
+
+        Only parses headers, flags, plain-text body, and checks whether
+        attachments are present in the MIME structure.  HTML and attachment
+        files are **not** downloaded here — they are fetched lazily on the
+        first detail view via :meth:`fetch_email_content`.
+        """
         try:
             status, msg_data = imap.fetch(msg_num, "(UID RFC822 FLAGS)")
             if status != "OK" or not msg_data:
@@ -222,16 +228,11 @@ class EmailClient:
             date_str = _parse_date(msg.get("Date"))
             message_id = msg.get("Message-ID", "")
 
-            # Extract body
-            body_text, html_body = self._extract_body(msg)
+            # Extract plain-text body only; HTML is fetched lazily
+            body_text, _ = self._extract_body(msg)
 
-            # Save HTML to cache if present
-            html_local_path = ""
-            if html_body:
-                html_local_path = self._save_html_cache(uid, html_body)
-
-            # Process attachments
-            has_attachments = self._process_attachments(msg, uid)
+            # Detect attachments from MIME structure without saving files
+            has_attachments = self._has_attachments(msg)
 
             return EmailRecord(
                 uid=uid,
@@ -243,11 +244,12 @@ class EmailClient:
                 cc=cc,
                 date=date_str,
                 body_text=body_text,
-                html_local_path=html_local_path,
+                html_local_path="",
                 is_seen=is_seen,
                 is_flagged=is_flagged,
                 is_answered=is_answered,
                 has_attachments=has_attachments,
+                content_fetched=False,
                 synced_at=now_iso(),
             )
         except Exception as e:
@@ -443,6 +445,106 @@ class EmailClient:
                 self._last_attachment_records.append(record)
 
         return has_attachments
+
+    def _has_attachments(self, msg: EmailMessage) -> bool:
+        """Detect whether *msg* has attachments or inline images without saving files.
+
+        Used during metadata-only sync phase :meth:`_fetch_single_email` so
+        that ``EmailRecord.has_attachments`` is set correctly without writing
+        anything to disk.
+        """
+        for part in msg.walk():
+            if part.get_content_maintype() == "multipart":
+                continue
+            content_disposition = part.get("Content-Disposition") or ""
+            content_id = part.get("Content-ID") or ""
+            is_attachment = "attachment" in content_disposition.lower()
+            is_inline = bool(content_id) and part.get_content_maintype() == "image"
+            if is_attachment or is_inline:
+                return True
+        return False
+
+    async def fetch_email_content(
+        self, uid: int, account: str, password: str
+    ) -> tuple[str, list[AttachmentRecord]]:
+        """Fetch and cache HTML body + attachments for a specific email UID.
+
+        This is the on-demand half of the lazy-fetch pattern.  It opens a
+        fresh IMAP connection, retrieves the full message by UID, saves the
+        HTML file and attachment files, and returns their metadata so the
+        service layer can persist it.
+
+        Args:
+            uid: IMAP UID of the email to fetch.
+            account: Email account.
+            password: Email password / auth code.
+
+        Returns:
+            ``(html_local_path, attachment_records)`` where *html_local_path*
+            is the relative path to the cached HTML file (empty string if the
+            email has no HTML part) and *attachment_records* is the list of
+            :class:`~agent_core.models.email.AttachmentRecord` objects for
+            saved attachments.
+
+        Raises:
+            RuntimeError: If the IMAP fetch fails or the email is not found.
+        """
+        return await asyncio.to_thread(
+            self._sync_fetch_email_content, uid, account, password
+        )
+
+    def _sync_fetch_email_content(
+        self, uid: int, account: str, password: str
+    ) -> tuple[str, list[AttachmentRecord]]:
+        """Synchronous IMAP fetch for a single email's full content."""
+        context = ssl.create_default_context()
+        imap = imaplib.IMAP4_SSL(
+            ImapDefaults.IMAP_HOST, int(ImapDefaults.IMAP_PORT), ssl_context=context
+        )
+        try:
+            imap.login(account, password)
+            imap.select("INBOX", readonly=True)
+
+            status, data = imap.uid("fetch", str(uid).encode(), "(RFC822)")
+            if status != "OK" or not data:
+                raise RuntimeError(f"IMAP UID FETCH failed for UID {uid}")
+
+            raw_email: bytes | None = None
+            for item in data:
+                if (
+                    isinstance(item, tuple)
+                    and len(item) == 2
+                    and isinstance(item[1], bytes)
+                ):
+                    raw_email = item[1]
+                    break
+
+            if raw_email is None:
+                raise RuntimeError(f"No RFC822 payload returned for UID {uid}")
+
+            msg = email.message_from_bytes(raw_email, policy=policy.default)
+
+            # Save HTML
+            _, html_body = self._extract_body(msg)
+            html_local_path = ""
+            if html_body:
+                html_local_path = self._save_html_cache(uid, html_body)
+
+            # Save attachments
+            self._last_attachment_records = []
+            self._process_attachments(msg, uid)
+            attachment_records = list(self._last_attachment_records)
+
+            return html_local_path, attachment_records
+        finally:
+            try:
+                imap.close()
+            except Exception:
+                pass
+            try:
+                imap.logout()
+            except Exception:
+                pass
 
     async def send_email(
         self,

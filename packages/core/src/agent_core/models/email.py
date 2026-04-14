@@ -98,6 +98,10 @@ class EmailRecord(SQLModel, table=True):
         is_flagged: Whether the ``\\Flagged`` flag is set.
         is_answered: Whether the ``\\Answered`` flag is set.
         has_attachments: Convenience flag for quick list display.
+        content_fetched: True after HTML and attachments have been downloaded
+            on-demand.  False until the first detail view triggers a fetch,
+            and reset to False after a cache clear so the next detail view
+            re-fetches.
         synced_at: ISO-8601 timestamp of last sync.
     """
 
@@ -117,6 +121,7 @@ class EmailRecord(SQLModel, table=True):
     is_flagged: bool = Field(default=False)
     is_answered: bool = Field(default=False)
     has_attachments: bool = Field(default=False)
+    content_fetched: bool = Field(default=False)
     synced_at: str = Field(default="")
 
 

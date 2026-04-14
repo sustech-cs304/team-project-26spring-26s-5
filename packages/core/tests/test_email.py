@@ -900,3 +900,159 @@ class TestEmailStoreResetCacheFields:
         """reset_cache_fields on an empty store returns 0 and doesn't error."""
         count = await email_store.reset_cache_fields()
         assert count == 0
+
+
+# ===========================================================================
+# Lazy-fetch: content_fetched flag and on-demand fetch
+# ===========================================================================
+
+
+class TestLazyFetch:
+    """Tests for the A005 lazy-fetch pattern.
+
+    During sync, HTML and attachments are NOT downloaded.  They are fetched
+    lazily on the first detail view.  After a cache clear, the flag is reset
+    and the next detail view triggers a re-fetch.
+    """
+
+    @pytest.mark.asyncio
+    async def test_sync_sets_content_fetched_false(
+        self, email_store: EmailStore
+    ) -> None:
+        """EmailRecords inserted during sync must have content_fetched=False."""
+        rec = EmailRecord(
+            uid=10, has_attachments=True, html_local_path="", content_fetched=False
+        )
+        await email_store.upsert_email(rec)
+        stored = await email_store.get_email(10)
+        assert stored is not None
+        assert stored.content_fetched is False
+        assert stored.html_local_path == ""
+
+    @pytest.mark.asyncio
+    async def test_mark_content_fetched_updates_record(
+        self, email_store: EmailStore
+    ) -> None:
+        """mark_content_fetched sets content_fetched=True and stores html_local_path."""
+        rec = EmailRecord(uid=11, content_fetched=False)
+        await email_store.upsert_email(rec)
+
+        ok = await email_store.mark_content_fetched(11, "cache/email/html/11.html")
+        assert ok is True
+
+        stored = await email_store.get_email(11)
+        assert stored is not None
+        assert stored.content_fetched is True
+        assert stored.html_local_path == "cache/email/html/11.html"
+
+    @pytest.mark.asyncio
+    async def test_mark_content_fetched_nonexistent_returns_false(
+        self, email_store: EmailStore
+    ) -> None:
+        """mark_content_fetched on missing UID returns False without error."""
+        ok = await email_store.mark_content_fetched(999, "cache/email/html/999.html")
+        assert ok is False
+
+    @pytest.mark.asyncio
+    async def test_reset_cache_fields_resets_content_fetched(
+        self, email_store: EmailStore
+    ) -> None:
+        """reset_cache_fields sets content_fetched=False so next view re-fetches."""
+        rec = EmailRecord(
+            uid=12, html_local_path="cache/email/html/12.html", content_fetched=True
+        )
+        await email_store.upsert_email(rec)
+
+        await email_store.reset_cache_fields()
+
+        stored = await email_store.get_email(12)
+        assert stored is not None
+        assert stored.html_local_path == ""
+        assert stored.content_fetched is False
+
+    @pytest.mark.asyncio
+    async def test_ensure_email_content_fetched_calls_imap_when_not_fetched(
+        self, tmp_path: Path
+    ) -> None:
+        """ensure_email_content_fetched triggers an IMAP fetch when content_fetched=False."""
+        from agent_core.persistence.profile_store import ProfileStore
+        from agent_core.services.email_service import EmailService
+
+        store = EmailStore(":memory:")
+        await store.initialize()
+        await store.set_setting("account", "test@example.com")
+        await store.set_setting("password", "secret")
+
+        rec = EmailRecord(uid=20, has_attachments=False, content_fetched=False)
+        await store.upsert_email(rec)
+
+        mock_client = AsyncMock()
+        mock_client.fetch_email_content = AsyncMock(
+            return_value=("cache/email/html/20.html", [])
+        )
+        mock_profile = AsyncMock(spec=ProfileStore)
+        mock_profile.get_profile.return_value = MagicMock(
+            email_account="test@example.com"
+        )
+        mock_profile.get_decrypted_email_password = AsyncMock(return_value="secret")
+
+        service = EmailService(
+            store, mock_profile, mock_client, data_root=str(tmp_path)
+        )
+
+        detail = await service.ensure_email_content_fetched(20)
+        assert detail is not None
+        mock_client.fetch_email_content.assert_called_once_with(
+            20, "test@example.com", "secret"
+        )
+        # html_local_path and content_fetched must be updated in the store
+        updated = await store.get_email(20)
+        assert updated is not None
+        assert updated.content_fetched is True
+        assert updated.html_local_path == "cache/email/html/20.html"
+
+    @pytest.mark.asyncio
+    async def test_ensure_email_content_fetched_skips_imap_when_already_fetched(
+        self, tmp_path: Path
+    ) -> None:
+        """ensure_email_content_fetched does NOT call IMAP when content_fetched=True."""
+        from agent_core.persistence.profile_store import ProfileStore
+        from agent_core.services.email_service import EmailService
+
+        store = EmailStore(":memory:")
+        await store.initialize()
+
+        rec = EmailRecord(
+            uid=21, html_local_path="cache/email/html/21.html", content_fetched=True
+        )
+        await store.upsert_email(rec)
+
+        mock_client = AsyncMock()
+        mock_profile = AsyncMock(spec=ProfileStore)
+
+        service = EmailService(
+            store, mock_profile, mock_client, data_root=str(tmp_path)
+        )
+        detail = await service.ensure_email_content_fetched(21)
+
+        assert detail is not None
+        mock_client.fetch_email_content.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_ensure_email_content_fetched_returns_none_for_missing_uid(
+        self, tmp_path: Path
+    ) -> None:
+        """ensure_email_content_fetched returns None for unknown UID."""
+        from agent_core.persistence.profile_store import ProfileStore
+        from agent_core.services.email_service import EmailService
+
+        store = EmailStore(":memory:")
+        await store.initialize()
+        mock_client = AsyncMock()
+        mock_profile = AsyncMock(spec=ProfileStore)
+
+        service = EmailService(
+            store, mock_profile, mock_client, data_root=str(tmp_path)
+        )
+        result = await service.ensure_email_content_fetched(9999)
+        assert result is None

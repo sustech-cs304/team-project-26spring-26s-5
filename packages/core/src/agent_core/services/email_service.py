@@ -181,6 +181,54 @@ class EmailService:
             attachments=attachments,
         )
 
+    async def ensure_email_content_fetched(self, uid: int) -> EmailDetail | None:
+        """Return full email detail, fetching HTML and attachments on demand.
+
+        Implements the lazy-fetch pattern from the A005 spec:
+
+        1. If the email is not in the local store → return ``None``.
+        2. If ``content_fetched`` is ``True`` → return cached detail.
+        3. Otherwise → open IMAP, download HTML + attachments, cache them,
+           mark the record as fetched, then return the updated detail.
+
+        If the IMAP fetch fails (e.g. credentials missing, network error),
+        the error is **propagated** — the caller is responsible for surfacing
+        it to the user.
+
+        Args:
+            uid: IMAP UID of the email.
+
+        Returns:
+            :class:`~agent_core.models.email.EmailDetail`, or ``None`` if
+            the email is not in the local store.
+
+        Raises:
+            ValueError: If email credentials are not configured.
+            RuntimeError: If the IMAP fetch fails.
+        """
+        record = await self._store.get_email(uid)
+        if record is None:
+            return None
+
+        if not record.content_fetched:
+            account, password = await self._get_credentials()
+            html_local_path, att_records = await self._client.fetch_email_content(
+                uid, account, password
+            )
+            # Persist attachment records
+            for att in att_records:
+                await self._store.upsert_attachment(att)
+            # Mark the email record as fetched
+            await self._store.mark_content_fetched(uid, html_local_path)
+            logger.info(
+                "Lazy-fetched content for UID %d: html=%r, attachments=%d",
+                uid,
+                html_local_path,
+                len(att_records),
+            )
+
+        return await self.get_email_detail(uid)
+
     async def count_emails(self) -> int:
         """Return the total number of locally stored emails."""
         return await self._store.count_emails()

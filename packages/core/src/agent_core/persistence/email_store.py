@@ -208,21 +208,38 @@ class EmailStore:
     async def reset_cache_fields(self) -> int:
         """Reset cached-file references in all EmailRecords.
 
-        Clears only ``html_local_path`` (the cached HTML file pointer).
+        Clears ``html_local_path`` and sets ``content_fetched = False`` so
+        the next detail-view triggers a lazy re-fetch from IMAP.
         ``has_attachments`` is intentionally preserved because it reflects
         the IMAP MIME structure (golden truth), not the local cache state.
         After a cache clear, attachment rows are deleted by
-        :meth:`delete_all_attachments`; the next detail-view or sync will
-        re-fetch them.  Returns the number of records updated.
+        :meth:`delete_all_attachments`.  Returns the number of records updated.
         """
         async with self._session() as session:
             result = await session.exec(select(EmailRecord))
             records = list(result.all())
             for record in records:
                 record.html_local_path = ""
+                record.content_fetched = False
                 session.add(record)
             await session.commit()
         return len(records)
+
+    async def mark_content_fetched(self, uid: int, html_local_path: str) -> bool:
+        """Mark an email's content as fetched and store the HTML path.
+
+        Called by the service layer after a successful on-demand IMAP fetch.
+        Returns *True* if the record was found and updated.
+        """
+        async with self._session() as session:
+            record = await session.get(EmailRecord, uid)
+            if record is None:
+                return False
+            record.html_local_path = html_local_path
+            record.content_fetched = True
+            session.add(record)
+            await session.commit()
+        return True
 
     # ------------------------------------------------------------------
     # Attachment CRUD
