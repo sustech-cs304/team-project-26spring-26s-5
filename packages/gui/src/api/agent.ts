@@ -348,6 +348,9 @@ export async function evaluateQuiz(
       user_answers: userAnswers,
       use_ai_grading: useAiGrading,
     }),
+  })
+  return response.json()
+}
 
 
 /**
