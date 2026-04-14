@@ -318,11 +318,34 @@ def _read_text_file(path: str) -> str:
         return f.read()
 
 
+def _resolve_path(path: str) -> str:
+    """Resolve a path to an absolute path, handling relative paths and ~ expansion."""
+    if path.startswith("~"):
+        path = os.path.expanduser(path)
+    elif not os.path.isabs(path):
+        # Detect absolute-looking paths that are missing the leading slash
+        # (e.g., "Users/..." or "C:\Users\..." on Windows)
+        if path.startswith("Users/") or path.startswith("Program Files/") or path[1:3] == ":\\":
+            # Likely an absolute path that lost its leading slash on Unix/Windows
+            path = "/" + path
+        else:
+            # Resolve relative path from the project root (workspace directory)
+            # course_tools.py is at: .../packages/core/src/agent_core/tools/course_tools.py
+            # Need to go up 4 levels to reach the project root
+            project_root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
+            path = os.path.normpath(os.path.join(project_root, path))
+    if not os.path.isabs(path):
+        path = os.path.normpath(os.path.abspath(path))
+    else:
+        path = os.path.normpath(path)
+    return path
+
+
 def _validate_path(path: str) -> tuple[bool, str]:
     """Validate file path for security issues."""
     if ".." in path:
         return False, "Path traversal not allowed"
-    abs_path = os.path.abspath(path)
+    abs_path = _resolve_path(path)
     if not os.path.exists(abs_path):
         return False, f"File not found: {path}"
     if not os.path.isfile(abs_path):
