@@ -22,8 +22,12 @@ ReAct Agent 核心功能的架构和设计决策。
 
 ## 文档列表
 
-- [已实现功能模块概览](zh-CN_feature_overview.md) — 所有已实现模块的功能概述，涵盖引擎核心、工具系统、API 层、CLI、Chainlit POC、Vue3 前端
+- [已实现功能模块概览](zh-CN_feature_overview.md) — 所有已实现模块的功能概述，涵盖引擎核心、工具系统、API 层、CLI、Vue3 前端
 - [Core 核心引擎实现详解](zh-CN_core_implementation.md) — ReactAgent 类架构、LangGraph 状态图、ToolRegistry 工具系统、FastAPI 服务器、配置管理的深入分析
 - [CLI 实现详解](zh-CN_cli_implementation.md) — argparse 子命令设计、交互式对话循环、服务器启动的实现细节
-- [Chainlit POC 前端实现详解](zh-CN_poc_frontend_implementation.md) — Chainlit 会话管理、流式思维链可视化、工具调用步骤展示的实现细节
 - [Vue3 前端实现详解](zh-CN_vue_frontend_implementation.md) — API 客户端层、Pinia 状态管理、ChatView 组件、SSE 解析、Vite 代理配置的实现细节
+- [截止日期管理实现详解](zh-CN_deadline_management.md) — 截止日期功能的后端与前端实现细节
+- [Settings 设置功能实现详解](zh-CN_settings_extension.md) — 用户凭据存储、AES 加密、REST API 设计与前端设置面板架构
+- [Vue I18n 国际化实现详解](zh-CN_i18n_implementation.md) — 中英文双语支持的架构设计、语言包结构、组件接入方式与语言切换机制
+- [Deadline 管理设计](zh-CN_deadline_management.md) — 三层架构参考实现：Controller–Service–Store 分层、SQLModel ORM、类型安全校验
+- [CRUD 开发指南](zh-CN_crud_development_guide.md) — SQLModel 异步 ORM 标准模式、三层校验分工、常见陷阱和检查清单
