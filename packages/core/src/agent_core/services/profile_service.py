@@ -79,13 +79,10 @@ class ProfileService:
         )
 
     async def get_decrypted_profile(self) -> tuple[str, str]:
-        """Return the current user profile as a sanitised API response.
-
-        Passwords are **never** returned — only boolean flags indicate
-        whether each password has been configured.
+        """Return the current user profile as a tuple.
 
         Returns:
-            Sanitised :class:`~agent_core.models.settings.UserProfileResponse`.
+            A tuple containing the CAS account and decrypted CAS password.
         """
         record = await self._store.get_profile()
         cas_pw = await self._store.get_decrypted_cas_password()

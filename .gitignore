@@ -116,3 +116,4 @@ chainlit.md
 **/output
 
 bb_cached_ddls.json
+package-lock.json

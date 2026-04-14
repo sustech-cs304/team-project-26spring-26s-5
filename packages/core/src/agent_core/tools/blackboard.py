@@ -1,8 +1,10 @@
 import json
 import re
 import warnings
+from typing import Any, TypedDict
 
 import requests
+from requests import Session
 from urllib3.exceptions import InsecureRequestWarning
 
 from agent_core.api.dependencies import get_profile_service, get_profile_store
@@ -10,17 +12,12 @@ from agent_core.services.profile_service import ProfileService
 
 warnings.filterwarnings("ignore", category=InsecureRequestWarning)
 
-SUCCESS = "[\x1b[0;32m+\x1b[0m] "
-ERROR = "[\x1b[0;31mx\x1b[0m] "
-INFO = "[\x1b[0;36m!\x1b[0m] "
-FAIL = "[\x1b[0;33m-\x1b[0m] "
-
 UA = (
     "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
     "(KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
 )
-HEADERS = {"user-agent": UA, "x-requested-with": "XMLHttpRequest"}
-HEADERS_BB = {
+HEADERS: dict[str, str] = {"user-agent": UA, "x-requested-with": "XMLHttpRequest"}
+HEADERS_BB: dict[str, str] = {
     "Accept": (
         "text/html,application/xhtml+xml,application/xml;q=0.9,"
         "image/avif,image/webp,image/apng,*/*;q=0.8,"
@@ -49,7 +46,20 @@ BB_API_VERSION = "3900.0.0"
 PAGE_SIZE = 100
 
 
-def cas_login(sid, pwd):
+class CourseItem(TypedDict):
+    id: str
+    name: str
+
+
+class DeadlineItem(TypedDict):
+    title: str
+    dueDate: str
+
+
+BlackboardDeadlines = dict[str, list[DeadlineItem]]
+
+
+def cas_login(sid: str, pwd: str) -> Session | None:
     """
     Reuse CAS login logic to obtain valid cookies for accessing Blackboard
     :param sid: Student ID
@@ -68,13 +78,13 @@ def cas_login(sid, pwd):
         req = session.get(login_url)
         assert req.status_code == 200
     except Exception as ex:
-        print(ERROR + f"Cannot access CAS, please check network connection ({ex})")
+        print(f"Cannot access CAS, please check network connection ({ex})")
         return None
 
     try:
         execution = re.findall(r'''name="execution" value="(.+?)"''', req.text)[0]
     except IndexError:
-        print(ERROR + "Failed to extract CAS execution parameter")
+        print("Failed to extract CAS execution parameter")
         return None
 
     data = {
@@ -88,50 +98,57 @@ def cas_login(sid, pwd):
     try:
         req = session.post(login_url, data=data, allow_redirects=False)
         if req.status_code == 500:
-            print(ERROR + "CAS service internal error")
+            print("CAS service internal error")
             return None
 
         if "Location" not in req.headers:
-            print(ERROR + "Invalid username or password")
+            print("Invalid username or password")
             return None
 
         resp = session.get(req.headers["Location"], allow_redirects=True)
         session.get(f"{BB_BASE_URL}/learn/", headers=HEADERS_BB)
         if "bb" in resp.url:
-            print(SUCCESS + "CAS login successful, Blackboard session established")
+            print("CAS login successful, Blackboard session established")
             return session
         else:
-            print(ERROR + "CAS login failed to redirect to Blackboard")
+            print("CAS login failed to redirect to Blackboard")
             return None
     except Exception as ex:
-        print(ERROR + f"CAS login exception: {ex}")
+        print(f"CAS login exception: {ex}")
         return None
 
 
-def get_bb_courses(session):
+def get_bb_courses(session: Session) -> list[CourseItem]:
     try:
         url = f"{BB_API_ENDPOINT}/calendars"
         resp = session.get(url, headers={**HEADERS_BB, "Referer": f"{BB_BASE_URL}/"})
 
         if resp.status_code != 200:
             print(
-                ERROR + f"Failed to get course list: {resp.status_code} - {resp.text}"
+                f"Failed to get course list: {resp.status_code} - {resp.text}"
             )
             return []
 
-        data = resp.json()
-        if not data.get("results"):
+        data: Any = resp.json()
+        if not isinstance(data, dict) or not data.get("results"):
             return []
 
-        courses = [_ for _ in data["results"] if _["id"].startswith("_")]
-        print(SUCCESS + f"Retrieved {len(courses)} courses")
+        courses: list[CourseItem] = [
+            item
+            for item in data["results"]
+            if isinstance(item, dict)
+            and isinstance(item.get("id"), str)
+            and isinstance(item.get("name"), str)
+            and item["id"].startswith("_")
+        ]
+        print(f"Retrieved {len(courses)} courses")
         return courses
     except Exception as ex:
-        print(ERROR + f"Exception when getting course list: {ex}")
+        print(f"Exception when getting course list: {ex}")
         return []
 
 
-def get_course_ddls(session, course_id):
+def get_course_ddls(session: Session, course_id: str) -> list[DeadlineItem]:
     """
     Get all deadlines (assignments, quizzes, due dates, etc.) for a single course
     :param session: Logged-in Session object
@@ -144,25 +161,30 @@ def get_course_ddls(session, course_id):
 
         if resp.status_code != 200:
             print(
-                ERROR + f"Failed to get course grades: {resp.status_code} - {resp.text}"
+                f"Failed to get course grades: {resp.status_code} - {resp.text}"
             )
             return []
 
-        data = resp.json()
-        if not data.get("results"):
+        data: Any = resp.json()
+        if not isinstance(data, dict) or not data.get("results"):
             return []
 
-        ddls = []
+        ddls: list[DeadlineItem] = []
         for item in data["results"]:
-            if "name" in item and "grading" in item and "due" in item["grading"]:
+            if (
+                isinstance(item, dict)
+                and isinstance(item.get("name"), str)
+                and isinstance(item.get("grading"), dict)
+                and isinstance(item["grading"].get("due"), str)
+            ):
                 ddls.append({"title": item["name"], "dueDate": item["grading"]["due"]})
         return ddls
     except Exception as ex:
-        print(ERROR + f"Exception when getting course grades: {ex}")
+        print(f"Exception when getting course grades: {ex}")
         return []
 
 
-def decorate_cookies(session):
+def decorate_cookies(session: Session) -> Session:
     session.cookies.set("COOKIE_CONSENT_ACCEPTED", "true", domain="bb.sustech.edu.cn")
     session.cookies.set("CdnSignedValidation", "false", domain="bb.sustech.edu.cn")
     session.cookies.set(
@@ -174,14 +196,16 @@ def decorate_cookies(session):
     return session
 
 
-MOCK_BB_DATA = {
+MOCK_BB_DATA: BlackboardDeadlines = {
     "Mock Course": [
         {"title": "Mock Assignment 1", "dueDate": "2026-07-02T08:00:00.000Z"}
     ],
 }
 
 
-async def get_all_ddls(profile_service: ProfileService = None) -> dict:
+async def get_all_ddls(
+    profile_service: ProfileService | None = None,
+) -> BlackboardDeadlines:
     """
     Get all deadlines for all courses.
 
@@ -190,7 +214,7 @@ async def get_all_ddls(profile_service: ProfileService = None) -> dict:
     :return: Dictionary of all courses' deadlines
     """
     if profile_service is not None:
-        print(INFO + "Using provided CAS credentials")
+        print("Using provided CAS credentials")
     else:
         try:
             profile_service = get_profile_service()
@@ -198,7 +222,7 @@ async def get_all_ddls(profile_service: ProfileService = None) -> dict:
             profile_service = ProfileService(get_profile_store())
     user_name, pass_word = await profile_service.get_decrypted_profile()
     if user_name == "mock_user_name" and pass_word == "mock_pass_word":
-        print(INFO + "Using mock CAS credentials, returning mock data")
+        print("Using mock CAS credentials, returning mock data")
         return MOCK_BB_DATA
     session = cas_login(user_name, pass_word)
 
@@ -208,19 +232,11 @@ async def get_all_ddls(profile_service: ProfileService = None) -> dict:
             "Please verify your CAS account/password in Settings."
         )
 
-    # If login successful, fetch data and save to cache
+    # If login successful, fetch data
     session = decorate_cookies(session)
     courses = get_bb_courses(session)
-    all_ddls = {}
+    all_ddls: BlackboardDeadlines = {}
     for course in courses:
         all_ddls[course["name"]] = get_course_ddls(session, course["id"])
-
-    # Save to cache
-    try:
-        with open("bb_cached_ddls.json", "w", encoding="utf-8") as f:
-            json.dump(all_ddls, f, ensure_ascii=False, indent=4)
-        print(SUCCESS + "Saved data to cache successfully")
-    except Exception as e:
-        print(ERROR + f"Failed to save data to cache: {e}")
 
     return all_ddls
