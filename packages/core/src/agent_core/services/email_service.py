@@ -105,7 +105,7 @@ class EmailService:
         if days is None:
             days = await self._store.get_fetch_days()
 
-        existing_uids = await self._store.get_all_uids()
+        existing_uids = await self._store.get_all_uids(folder=folder)
         records = await self._client.fetch_emails(
             account, password, days=days, folder=folder
         )
@@ -163,15 +163,17 @@ class EmailService:
         )
         return [record_to_summary(r) for r in records]
 
-    async def get_email_detail(self, uid: int) -> EmailDetail | None:
+    async def get_email_detail(
+        self, uid: int, folder: str = "INBOX"
+    ) -> EmailDetail | None:
         """Get full email detail including attachments.
 
         Returns ``None`` if the UID is not in the local store.
         """
-        record = await self._store.get_email(uid)
+        record = await self._store.get_email(uid, folder=folder)
         if record is None:
             return None
-        attachments = await self._store.get_attachments(uid)
+        attachments = await self._store.get_attachments(uid, email_folder=folder)
         return EmailDetail(
             uid=record.uid,
             message_id=record.message_id,
@@ -190,7 +192,9 @@ class EmailService:
             attachments=attachments,
         )
 
-    async def ensure_email_content_fetched(self, uid: int) -> EmailDetail | None:
+    async def ensure_email_content_fetched(
+        self, uid: int, folder: str = "INBOX"
+    ) -> EmailDetail | None:
         """Return full email detail, fetching HTML and attachments on demand.
 
         Implements the lazy-fetch pattern from the A005 spec:
@@ -215,7 +219,7 @@ class EmailService:
             ValueError: If email credentials are not configured.
             RuntimeError: If the IMAP fetch fails.
         """
-        record = await self._store.get_email(uid)
+        record = await self._store.get_email(uid, folder=folder)
         if record is None:
             return None
 
@@ -228,7 +232,17 @@ class EmailService:
             for att in att_records:
                 await self._store.upsert_attachment(att)
             # Mark the email record as fetched
-            await self._store.mark_content_fetched(uid, html_local_path)
+            await self._store.mark_content_fetched(uid, html_local_path, folder=folder)
+            # Explicitly mark the email as read on the IMAP server.
+            # RFC 3501 says RFC822 fetch in R/W mode SHOULD set \Seen
+            # implicitly, but Tencent Enterprise Email (and some other
+            # servers) may not honour this.  An explicit STORE is the
+            # only reliable cross-server mechanism.
+            if not record.is_seen:
+                await self._client.set_flag(
+                    account, password, uid, EmailFlag.SEEN, True, folder=folder
+                )
+                await self._store.update_flags(uid, current_folder=folder, is_seen=True)
             logger.info(
                 "Lazy-fetched content for UID %d: html=%r, attachments=%d",
                 uid,
@@ -236,7 +250,7 @@ class EmailService:
                 len(att_records),
             )
 
-        return await self.get_email_detail(uid)
+        return await self.get_email_detail(uid, folder=folder)
 
     async def count_emails(self) -> int:
         """Return the total number of locally stored emails."""
@@ -246,14 +260,17 @@ class EmailService:
     # Flags
     # ------------------------------------------------------------------
 
-    async def update_flag(self, uid: int, flag: EmailFlag, value: bool) -> bool:
+    async def update_flag(
+        self, uid: int, flag: EmailFlag, value: bool, folder: str = "INBOX"
+    ) -> bool:
         """Update a flag both on IMAP and in the local store.
 
         Returns True on success.
         """
         account, password = await self._get_credentials()
-        record = await self._store.get_email(uid)
-        folder = record.folder if record else "INBOX"
+        record = await self._store.get_email(uid, folder=folder)
+        if record is None:
+            return False
 
         if flag == EmailFlag.DELETED and value:
             # Move to trash: set \Deleted on IMAP + EXPUNGE
@@ -263,7 +280,9 @@ class EmailService:
             if imap_ok:
                 await self._client.expunge(account, password, uid, folder=folder)
             # Move folder tag to trash in local DB
-            await self._store.update_flags(uid, folder=MailboxFolder.TRASH)
+            await self._store.update_flags(
+                uid, current_folder=folder, folder=MailboxFolder.TRASH
+            )
             return imap_ok
 
         if flag == EmailFlag.SPAM and value:
@@ -275,7 +294,9 @@ class EmailService:
                 account, password, uid, EmailFlag.DELETED, True, folder=folder
             )
             await self._client.expunge(account, password, uid, folder=folder)
-            await self._store.update_flags(uid, folder=MailboxFolder.SPAM)
+            await self._store.update_flags(
+                uid, current_folder=folder, folder=MailboxFolder.SPAM
+            )
             return True
 
         # Standard flag update (SEEN / FLAGGED / ANSWERED)
@@ -299,7 +320,7 @@ class EmailService:
             kwargs["is_flagged"] = value
         elif flag == EmailFlag.ANSWERED:
             kwargs["is_answered"] = value
-        store_ok = await self._store.update_flags(uid, **kwargs)
+        store_ok = await self._store.update_flags(uid, current_folder=folder, **kwargs)
         return store_ok
 
     # ------------------------------------------------------------------
@@ -334,7 +355,9 @@ class EmailService:
     # Attachment download (on-demand)
     # ------------------------------------------------------------------
 
-    async def download_attachment(self, uid: int, att_id: int) -> AttachmentRecord:
+    async def download_attachment(
+        self, uid: int, att_id: int, folder: str = "INBOX"
+    ) -> AttachmentRecord:
         """Download a single attachment from IMAP and persist metadata.
 
         Args:
@@ -355,8 +378,6 @@ class EmailService:
             return att  # already cached
 
         account, password = await self._get_credentials()
-        record = await self._store.get_email(uid)
-        folder = record.folder if record else "INBOX"
 
         local_path, file_size = await self._client.download_attachment_file(
             uid, att.filename, account, password, folder=folder
@@ -446,18 +467,21 @@ class EmailService:
         logger.info("Deleted all email data: %d emails", count)
         return count
 
-    async def get_html_with_cid_replacement(self, uid: int) -> str | None:
+    async def get_html_with_cid_replacement(
+        self, uid: int, folder: str = "INBOX"
+    ) -> str | None:
         """Get HTML body with CID references replaced by API URLs.
 
         Args:
             uid: Email UID.
+            folder: IMAP folder the email belongs to.
 
         Returns:
             HTML content with rewritten CID refs, or None if not found.
         """
         import re
 
-        detail = await self.get_email_detail(uid)
+        detail = await self.get_email_detail(uid, folder=folder)
         if not detail or not detail.html_local_path:
             return None
 

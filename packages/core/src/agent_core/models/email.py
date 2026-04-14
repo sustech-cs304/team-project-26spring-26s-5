@@ -139,7 +139,8 @@ class EmailRecord(SQLModel, table=True):
     is_answered: bool = Field(default=False)
     has_attachments: bool = Field(default=False)
     content_fetched: bool = Field(default=False)
-    folder: str = Field(default="INBOX")
+    #: IMAP mailbox folder — second half of the composite primary key.
+    folder: str = Field(default="INBOX", primary_key=True)
     synced_at: str = Field(default="")
 
 
@@ -161,6 +162,7 @@ class AttachmentRecord(SQLModel, table=True):
 
     id: int | None = Field(default=None, primary_key=True)
     email_uid: int = Field(default=0, index=True)
+    email_folder: str = Field(default="INBOX")
     filename: str = Field(default="")
     content_type: str = Field(default="")
     content_id: str = Field(default="")

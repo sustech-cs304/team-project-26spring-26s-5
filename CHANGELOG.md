@@ -21,6 +21,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     - Email settings panel enhanced with fetch period, auto-sync toggle, test connection, and clear cache
     - i18n keys added for all new email settings UI (en + zh)
     - 73 backend email tests passing
+- Email A006 improvements:
+    - Multi-folder view: INBOX / Sent / Starred (virtual) / Trash / Spam sidebar in InboxWidget
+    - Loading overlay with cancel button while opening email body (non-blocking select)
+    - Body-only lazy fetch: regular attachments stored as stubs and fetched on demand
+    - Per-attachment download UI: spinner while downloading, inline link when ready
+    - Rich-text compose editor using WangEditor v5 (replaces plain textarea)
+    - Flag actions: mark unread / move to trash / mark as spam from detail view
+    - Non-blocking star/unstar with toast notifications
+    - Settings credentials error shown as modal popup
+    - Backend: `folder` parameter propagated through all IMAP operations
+    - Backend: `expunge` + `copy_to_folder` IMAP helpers for trash/spam operations
+    - Vite build: WangEditor Vue3 compat shim for default-import incompatibility
 
 ## [0.1.0] - 2025-04-01
 - Project Initialization:

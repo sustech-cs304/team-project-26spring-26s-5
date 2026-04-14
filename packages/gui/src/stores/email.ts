@@ -65,6 +65,13 @@ export const useEmailStore = defineStore('email', () => {
   const toasts = ref<{ id: number; message: string; type: 'info' | 'success' | 'error' }[]>([])
   let _toastSeq = 0
 
+  /**
+   * Per-folder email list cache.  Used to restore a previously fetched list
+   * instantly when the user switches back to a folder they have already visited,
+   * so the list is never blank while a background refresh runs.
+   */
+  const folderCache = new Map<string, EmailSummary[]>()
+
   // ---------------------------------------------------------------------------
   // Computed
   // ---------------------------------------------------------------------------
@@ -112,6 +119,8 @@ export const useEmailStore = defineStore('email', () => {
         if (filter.value === 'unread') opts.unseen_only = true
       }
       emails.value = await listEmails(opts)
+      // Save to per-folder cache so switching back to this folder is instant.
+      folderCache.set(currentFolder.value, [...emails.value])
     } catch (e: unknown) {
       error.value = e instanceof Error ? e.message : String(e)
     } finally {
@@ -129,7 +138,14 @@ export const useEmailStore = defineStore('email', () => {
     selectingEmail.value = true
     error.value = null
     try {
-      selectedEmail.value = await getEmailDetail(uid)
+      selectedEmail.value = await getEmailDetail(uid, currentFolder.value)
+      // The backend marks the email as \Seen on the IMAP server when fetching
+      // its content (RFC822).  Reflect that optimistically in the list so the
+      // unread indicator disappears without needing a full re-fetch.
+      if (selectedEmail.value?.is_seen) {
+        const inList = emails.value.find((e) => e.uid === uid)
+        if (inList) inList.is_seen = true
+      }
     } catch (e: unknown) {
       if (e instanceof Error && e.name === 'AbortError') return
       error.value = e instanceof Error ? e.message : String(e)
@@ -159,7 +175,7 @@ export const useEmailStore = defineStore('email', () => {
     flag: 'seen' | 'flagged' | 'answered' | 'deleted' | 'spam',
     value: boolean,
   ): Promise<void> {
-    await updateEmailFlag(uid, flag, value)
+    await updateEmailFlag(uid, flag, value, currentFolder.value)
     // Update local state
     const email = emails.value.find((e) => e.uid === uid)
     if (email) {
@@ -212,6 +228,11 @@ export const useEmailStore = defineStore('email', () => {
   async function setFolder(folder: string): Promise<void> {
     currentFolder.value = folder
     filter.value = 'all'
+    // Restore cached emails immediately so the list is never blank while the
+    // background API call lands.  The loading spinner only shows if no cached
+    // data exists for this folder yet.
+    const cached = folderCache.get(folder)
+    if (cached) emails.value = cached
     await fetchEmails()
   }
 

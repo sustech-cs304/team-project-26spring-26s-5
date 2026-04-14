@@ -52,11 +52,12 @@ const showCredentialsModal = ref(false)
 
 onMounted(async () => {
   await emailStore.fetchEmails()
-  // Apply auto_sync setting: trigger an IMAP sync if configured
+  // Apply auto_sync setting: trigger an IMAP sync in the background so
+  // the user can already interact with cached emails while new ones arrive.
   try {
     const settings = await emailStore.fetchSettings()
     if (settings?.auto_sync) {
-      await emailStore.sync().catch(() => {
+      emailStore.sync().catch(() => {
         // Non-fatal: auto-sync failure is silently ignored on mount
       })
     }

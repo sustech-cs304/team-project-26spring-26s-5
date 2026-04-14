@@ -183,8 +183,9 @@ export async function countEmails(): Promise<number> {
 }
 
 /** Get full email detail by UID. */
-export async function getEmailDetail(uid: number): Promise<EmailDetail> {
-  const response = await fetch(`${EMAIL_ENDPOINT}/${uid}`)
+export async function getEmailDetail(uid: number, folder: string = 'INBOX'): Promise<EmailDetail> {
+  const params = new URLSearchParams({ folder })
+  const response = await fetch(`${EMAIL_ENDPOINT}/${uid}?${params}`)
   if (!response.ok) throw await buildApiError(response, 'Get email failed')
   return (await response.json()) as EmailDetail
 }
@@ -213,8 +214,10 @@ export async function updateEmailFlag(
   uid: number,
   flag: 'seen' | 'flagged' | 'answered' | 'deleted' | 'spam',
   value: boolean,
+  folder: string = 'INBOX',
 ): Promise<{ success: boolean }> {
-  const response = await fetch(`${EMAIL_ENDPOINT}/${uid}/flags`, {
+  const params = new URLSearchParams({ folder })
+  const response = await fetch(`${EMAIL_ENDPOINT}/${uid}/flags?${params}`, {
     method: 'PATCH',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ flag, value }),

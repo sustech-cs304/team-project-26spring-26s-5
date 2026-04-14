@@ -113,6 +113,7 @@ async def count_emails(
 @router.get("/{uid}", response_model=EmailDetail)
 async def get_email_detail(
     uid: int,
+    folder: str = Query(default="INBOX"),
     service: EmailService = Depends(get_email_service),
 ) -> EmailDetail:
     """Return full email detail including attachments.
@@ -124,7 +125,7 @@ async def get_email_detail(
     can surface the error to the user.
     """
     try:
-        detail = await service.ensure_email_content_fetched(uid)
+        detail = await service.ensure_email_content_fetched(uid, folder=folder)
     except (ValueError, RuntimeError) as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     if detail is None:
@@ -140,10 +141,11 @@ async def get_email_detail(
 @router.get("/{uid}/html")
 async def get_email_html(
     uid: int,
+    folder: str = Query(default="INBOX"),
     service: EmailService = Depends(get_email_service),
 ) -> Response:
     """Serve the cached HTML body with CID references rewritten."""
-    html_content = await service.get_html_with_cid_replacement(uid)
+    html_content = await service.get_html_with_cid_replacement(uid, folder=folder)
     if html_content is None:
         raise HTTPException(status_code=404, detail="No HTML body available")
 
@@ -159,10 +161,11 @@ async def get_email_html(
 async def download_attachment(
     uid: int,
     attachment_id: int,
+    folder: str = Query(default="INBOX"),
     service: EmailService = Depends(get_email_service),
 ) -> FileResponse:
     """Download a cached attachment file."""
-    detail = await service.get_email_detail(uid)
+    detail = await service.get_email_detail(uid, folder=folder)
     if detail is None:
         raise HTTPException(status_code=404, detail=_ERR_EMAIL_NOT_FOUND)
     att = next((a for a in detail.attachments if a.id == attachment_id), None)
@@ -188,6 +191,7 @@ async def download_attachment(
 async def trigger_attachment_download(
     uid: int,
     att_id: int,
+    folder: str = Query(default="INBOX"),
     service: EmailService = Depends(get_email_service),
 ) -> AttachmentRecord:
     """Fetch a regular attachment from IMAP on demand and cache it locally.
@@ -196,7 +200,7 @@ async def trigger_attachment_download(
     and the resolved ``local_path``.
     """
     try:
-        return await service.download_attachment(uid, att_id)
+        return await service.download_attachment(uid, att_id, folder=folder)
     except ValueError as exc:
         _raise_credentials_http_error(exc)
     except Exception as exc:
@@ -215,11 +219,12 @@ async def trigger_attachment_download(
 async def update_flag(
     uid: int,
     request: UpdateFlagRequest,
+    folder: str = Query(default="INBOX"),
     service: EmailService = Depends(get_email_service),
 ) -> dict[str, bool]:
     """Set or clear an email flag (seen/flagged/answered)."""
     try:
-        ok = await service.update_flag(uid, request.flag, request.value)
+        ok = await service.update_flag(uid, request.flag, request.value, folder=folder)
         return {"success": ok}
     except ValueError as exc:
         _raise_credentials_http_error(exc)

@@ -518,7 +518,13 @@ class EmailClient:
     def _sync_fetch_email_content(
         self, uid: int, account: str, password: str, folder: str = "INBOX"
     ) -> tuple[str, list[AttachmentRecord]]:
-        """Synchronous IMAP fetch for a single email's full content."""
+        """Synchronous IMAP fetch for a single email's full content.
+
+        Opens the mailbox in read-write mode (not readonly) so that fetching
+        RFC822 naturally sets the ``\\Seen`` flag on the IMAP server — this
+        is the standard IMAP behavior and ensures that the next sync sees the
+        correct server-side read state.
+        """
         context = ssl.create_default_context()
         imap = imaplib.IMAP4_SSL(
             ImapDefaults.IMAP_HOST, int(ImapDefaults.IMAP_PORT), ssl_context=context
@@ -526,7 +532,7 @@ class EmailClient:
         try:
             imap.login(account, password)
             imap_folder = "INBOX" if folder == "__STARRED__" else folder
-            imap.select(_imap_quote(imap_folder), readonly=True)
+            imap.select(_imap_quote(imap_folder))
 
             status, data = imap.uid("fetch", str(uid).encode(), "(RFC822)")
             if status != "OK" or not data:
@@ -555,7 +561,7 @@ class EmailClient:
 
             # Save inline images; create stub records for regular attachments
             self._last_attachment_records = []
-            self._process_body_attachments(msg, uid)
+            self._process_body_attachments(msg, uid, folder=folder)
             attachment_records = list(self._last_attachment_records)
 
             return html_local_path, attachment_records
@@ -728,7 +734,7 @@ class EmailClient:
                 pass
             imap.logout()
 
-    def _process_body_attachments(self, msg, uid: int) -> None:
+    def _process_body_attachments(self, msg, uid: int, folder: str = "INBOX") -> None:
         """Save inline images; create stub AttachmentRecord rows for attachments.
 
         Regular attachments (Content-Disposition: attachment) are NOT written to
@@ -777,6 +783,7 @@ class EmailClient:
                     )
                     record = AttachmentRecord(
                         email_uid=uid,
+                        email_folder=folder,
                         filename=filename,
                         content_type=part.get_content_type()
                         or "application/octet-stream",
@@ -792,6 +799,7 @@ class EmailClient:
                 stub_size = len(payload) if payload else 0
                 record = AttachmentRecord(
                     email_uid=uid,
+                    email_folder=folder,
                     filename=filename,
                     content_type=part.get_content_type() or "application/octet-stream",
                     local_path="",

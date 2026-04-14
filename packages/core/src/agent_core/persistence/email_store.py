@@ -68,35 +68,100 @@ class EmailStore:
         logger.info("Email store initialised at %s", self.db_path)
 
     async def _migrate(self) -> None:
-        """Apply forward-only schema migrations for new columns.
+        """Apply forward-only schema migrations for new columns and PK changes.
 
         Uses SQLite's ``PRAGMA table_info`` to detect missing columns and
         adds them via ``ALTER TABLE … ADD COLUMN`` so existing databases
         are upgraded in-place without data loss.
+
+        Also recreates the ``emails`` table if it still uses the old
+        single-column primary key on ``uid`` so that emails from different
+        IMAP mailboxes (INBOX, Sent, …) can share the same UID value.
         """
         if self._engine is None:
             return
 
-        migrations: list[tuple[str, str, str]] = [
-            # (table, column, SQL fragment)
-            ("emails", "folder", "TEXT DEFAULT 'INBOX'"),
-            ("attachments", "is_downloaded", "INTEGER DEFAULT 0"),
-        ]
+        import sqlalchemy
 
         async with self._engine.connect() as conn:
-            for table, column, sql_type in migrations:
+            # Step 1 — column additions (must run before PK recreation so the
+            # backup table already has all expected columns).
+            col_migrations: list[tuple[str, str, str]] = [
+                ("emails", "folder", "TEXT DEFAULT 'INBOX'"),
+                ("emails", "content_fetched", "INTEGER DEFAULT 0"),
+                ("attachments", "is_downloaded", "INTEGER DEFAULT 0"),
+                ("attachments", "email_folder", "TEXT DEFAULT 'INBOX'"),
+            ]
+            for table, column, sql_type in col_migrations:
                 result = await conn.execute(
-                    __import__("sqlalchemy").text(f"PRAGMA table_info({table})")
+                    sqlalchemy.text(f"PRAGMA table_info({table})")
                 )
                 columns = {row[1] for row in result.fetchall()}
                 if column not in columns:
                     await conn.execute(
-                        __import__("sqlalchemy").text(
+                        sqlalchemy.text(
                             f"ALTER TABLE {table} ADD COLUMN {column} {sql_type}"
                         )
                     )
                     await conn.commit()
                     logger.info("Migration: added column %s.%s", table, column)
+
+            # Step 2 — composite PK migration for the emails table.
+            pk_result = await conn.execute(sqlalchemy.text("PRAGMA table_info(emails)"))
+            rows = pk_result.fetchall()
+            pk_cols = [row[1] for row in rows if row[5] > 0]
+            if pk_cols == ["uid"]:
+                logger.info(
+                    "Migration: recreating emails table with composite PK (uid, folder)"
+                )
+                await conn.execute(
+                    sqlalchemy.text("ALTER TABLE emails RENAME TO emails_old")
+                )
+                await conn.execute(
+                    sqlalchemy.text("""
+                        CREATE TABLE emails (
+                            uid       INTEGER NOT NULL,
+                            message_id VARCHAR DEFAULT '',
+                            subject    VARCHAR DEFAULT '',
+                            sender     VARCHAR DEFAULT '',
+                            sender_name VARCHAR DEFAULT '',
+                            recipients VARCHAR DEFAULT '',
+                            cc         VARCHAR DEFAULT '',
+                            date       VARCHAR DEFAULT '',
+                            body_text  VARCHAR DEFAULT '',
+                            html_local_path VARCHAR DEFAULT '',
+                            is_seen         INTEGER DEFAULT 0,
+                            is_flagged      INTEGER DEFAULT 0,
+                            is_answered     INTEGER DEFAULT 0,
+                            has_attachments INTEGER DEFAULT 0,
+                            content_fetched INTEGER DEFAULT 0,
+                            folder     VARCHAR DEFAULT 'INBOX',
+                            synced_at  VARCHAR DEFAULT '',
+                            PRIMARY KEY (uid, folder)
+                        )
+                    """)
+                )
+                await conn.execute(
+                    sqlalchemy.text("""
+                        INSERT INTO emails (
+                            uid, message_id, subject, sender, sender_name,
+                            recipients, cc, date, body_text, html_local_path,
+                            is_seen, is_flagged, is_answered, has_attachments,
+                            content_fetched, folder, synced_at
+                        )
+                        SELECT
+                            uid, message_id, subject, sender, sender_name,
+                            recipients, cc, date, body_text, html_local_path,
+                            is_seen, is_flagged, is_answered, has_attachments,
+                            COALESCE(content_fetched, 0),
+                            COALESCE(folder, 'INBOX'),
+                            synced_at
+                        FROM emails_old
+                    """)
+                )
+                await conn.execute(sqlalchemy.text("DROP TABLE emails_old"))
+                await conn.commit()
+                logger.info("Migration: composite PK migration complete")
 
     async def close(self) -> None:
         """Dispose the engine and release connections."""
@@ -115,18 +180,35 @@ class EmailStore:
     # ------------------------------------------------------------------
 
     async def upsert_email(self, record: EmailRecord) -> EmailRecord:
-        """Insert or update an email record (keyed by ``uid``).
+        """Insert or update an email record (keyed by ``(uid, folder)``).
 
-        On conflict the existing row is replaced with the new data.
+        On conflict the existing row is updated with the new data in-place.
+        Two emails from different IMAP mailboxes may share the same ``uid``
+        value, so the lookup always uses the composite key.
         """
         async with self._session() as session:
-            existing = await session.get(EmailRecord, record.uid)
+            result = await session.exec(
+                select(EmailRecord).where(
+                    EmailRecord.uid == record.uid,
+                    EmailRecord.folder == record.folder,
+                )
+            )
+            existing = result.first()
             if existing is not None:
-                # Update all fields from the incoming record
+                # Update fields from the incoming (IMAP-derived) record, but
+                # preserve locally-computed fields that are never populated by
+                # the header-only sync fetch.
+                _preserve_if_truthy = frozenset(
+                    {"content_fetched", "html_local_path", "is_seen"}
+                )
                 for field_name in EmailRecord.model_fields:
-                    if field_name == "uid":
+                    if field_name in ("uid", "folder"):
                         continue
-                    setattr(existing, field_name, getattr(record, field_name))
+                    new_val = getattr(record, field_name)
+                    if field_name in _preserve_if_truthy and not new_val:
+                        # Don't overwrite a truthy local value with a falsy sync value
+                        continue
+                    setattr(existing, field_name, new_val)
                 session.add(existing)
                 await session.commit()
                 await session.refresh(existing)
@@ -137,10 +219,16 @@ class EmailStore:
                 await session.refresh(record)
                 return record
 
-    async def get_email(self, uid: int) -> EmailRecord | None:
-        """Fetch a single email by UID."""
+    async def get_email(self, uid: int, folder: str = "INBOX") -> EmailRecord | None:
+        """Fetch a single email by its composite key ``(uid, folder)``."""
         async with self._session() as session:
-            return await session.get(EmailRecord, uid)
+            result = await session.exec(
+                select(EmailRecord).where(
+                    EmailRecord.uid == uid,
+                    EmailRecord.folder == folder,
+                )
+            )
+            return result.first()
 
     async def list_emails(
         self,
@@ -172,23 +260,28 @@ class EmailStore:
             result = await session.exec(select(func.count()).select_from(EmailRecord))
             return result.one()
 
-    async def get_max_uid(self) -> int:
-        """Return the highest UID in the store, or 0 if empty."""
+    async def get_max_uid(self, folder: str = "INBOX") -> int:
+        """Return the highest UID in the given folder, or 0 if empty."""
         async with self._session() as session:
-            result = await session.exec(select(func.max(EmailRecord.uid)))
+            result = await session.exec(
+                select(func.max(EmailRecord.uid)).where(EmailRecord.folder == folder)
+            )
             val = result.one()
             return val if val is not None else 0
 
-    async def get_all_uids(self) -> set[int]:
-        """Return the set of all stored email UIDs."""
+    async def get_all_uids(self, folder: str = "INBOX") -> set[int]:
+        """Return the set of all stored email UIDs in the given folder."""
         async with self._session() as session:
-            result = await session.exec(select(EmailRecord.uid))
+            result = await session.exec(
+                select(EmailRecord.uid).where(EmailRecord.folder == folder)
+            )
             return set(result.all())
 
     async def update_flags(
         self,
         uid: int,
         *,
+        current_folder: str = "INBOX",
         is_seen: bool | None = None,
         is_flagged: bool | None = None,
         is_answered: bool | None = None,
@@ -196,6 +289,9 @@ class EmailStore:
     ) -> bool:
         """Update flag columns for a single email.
 
+        Uses the composite key ``(uid, current_folder)`` for the lookup.
+        The optional *folder* kwarg, when set, moves the email to a new
+        mailbox folder in the local store (e.g. Trash or Spam).
         Only non-``None`` arguments are applied.  Returns ``True`` if
         at least one flag was changed.
         """
@@ -213,7 +309,13 @@ class EmailStore:
             return False
 
         async with self._session() as session:
-            record = await session.get(EmailRecord, uid)
+            result = await session.exec(
+                select(EmailRecord).where(
+                    EmailRecord.uid == uid,
+                    EmailRecord.folder == current_folder,
+                )
+            )
+            record = result.first()
             if record is None:
                 return False
             for key, value in updates.items():
@@ -222,10 +324,16 @@ class EmailStore:
             await session.commit()
         return True
 
-    async def delete_email(self, uid: int) -> bool:
-        """Delete a single email.  Returns ``True`` if a row was removed."""
+    async def delete_email(self, uid: int, folder: str = "INBOX") -> bool:
+        """Delete a single email (composite key).  Returns ``True`` if removed."""
         async with self._session() as session:
-            record = await session.get(EmailRecord, uid)
+            result = await session.exec(
+                select(EmailRecord).where(
+                    EmailRecord.uid == uid,
+                    EmailRecord.folder == folder,
+                )
+            )
+            record = result.first()
             if record is None:
                 return False
             await session.delete(record)
@@ -269,14 +377,23 @@ class EmailStore:
             await session.commit()
         return len(records)
 
-    async def mark_content_fetched(self, uid: int, html_local_path: str) -> bool:
+    async def mark_content_fetched(
+        self, uid: int, html_local_path: str, folder: str = "INBOX"
+    ) -> bool:
         """Mark an email's content as fetched and store the HTML path.
 
         Called by the service layer after a successful on-demand IMAP fetch.
+        Uses the composite key ``(uid, folder)``.
         Returns *True* if the record was found and updated.
         """
         async with self._session() as session:
-            record = await session.get(EmailRecord, uid)
+            result = await session.exec(
+                select(EmailRecord).where(
+                    EmailRecord.uid == uid,
+                    EmailRecord.folder == folder,
+                )
+            )
+            record = result.first()
             if record is None:
                 return False
             record.html_local_path = html_local_path
@@ -342,11 +459,16 @@ class EmailStore:
                 await session.refresh(att)
                 return att
 
-    async def get_attachments(self, email_uid: int) -> list[AttachmentRecord]:
-        """Return all attachments for a given email UID."""
+    async def get_attachments(
+        self, email_uid: int, email_folder: str = "INBOX"
+    ) -> list[AttachmentRecord]:
+        """Return all attachments for a given ``(email_uid, email_folder)``."""
         async with self._session() as session:
             result = await session.exec(
-                select(AttachmentRecord).where(AttachmentRecord.email_uid == email_uid)
+                select(AttachmentRecord).where(
+                    AttachmentRecord.email_uid == email_uid,
+                    AttachmentRecord.email_folder == email_folder,
+                )
             )
             return list(result.all())
 
