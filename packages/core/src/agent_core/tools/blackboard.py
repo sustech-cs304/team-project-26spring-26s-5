@@ -6,9 +6,9 @@ annotations (mypy strict mode).
 """
 
 import asyncio
-import json
 import re
 import warnings
+from logging import Logger
 from typing import Any, TypedDict
 
 import requests
@@ -16,7 +16,6 @@ from requests import Session
 from urllib3.exceptions import InsecureRequestWarning
 
 from agent_core.api.dependencies import get_profile_service
-from agent_core.logging_utils import get_logger
 from agent_core.services.profile_service import ProfileService
 
 warnings.filterwarnings("ignore", category=InsecureRequestWarning)
@@ -25,8 +24,7 @@ UA = (
     "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
     "(KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
 )
-HEADERS: dict[str, str] = {"user-agent": UA, "x-requested-with": "XMLHttpRequest"}
-HEADERS_BB: dict[str, str] = {
+
 HEADERS: dict[str, str] = {"user-agent": UA, "x-requested-with": "XMLHttpRequest"}
 HEADERS_BB: dict[str, str] = {
     "Accept": (
@@ -55,6 +53,8 @@ BB_API_ENDPOINT = f"{BB_BASE_URL}/learn/api/public/v1"
 BB_API_ENDPOINT_V2 = f"{BB_BASE_URL}/learn/api/public/v2"
 BB_API_VERSION = "3900.0.0"
 PAGE_SIZE = 100
+_REQUEST_TIMEOUT = 10  # seconds
+logger = Logger("blackboard_integration")
 
 
 class CourseItem(TypedDict):
@@ -87,9 +87,7 @@ def cas_login(sid: str, pwd: str) -> Session | None:
         )
         req = session.get(login_url, timeout=_REQUEST_TIMEOUT)
         if req.status_code != 200:
-            logger.error(
-                "CAS login page returned status %d", req.status_code
-            )
+            logger.error("CAS login page returned status %d", req.status_code)
             return None
     except Exception as ex:
         print(f"Cannot access CAS, please check network connection ({ex})")
@@ -176,9 +174,7 @@ def get_bb_courses(session: requests.Session) -> list[dict[str, Any]]:
         return []
 
 
-def get_course_ddls(
-    session: requests.Session, course_id: str
-) -> list[dict[str, str]]:
+def get_course_ddls(session: requests.Session, course_id: str) -> list[dict[str, str]]:
     """Fetch deadlines for a single course from the gradebook API.
 
     Args:
