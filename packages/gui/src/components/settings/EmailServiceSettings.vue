@@ -9,6 +9,19 @@ const { t } = useI18n()
 const settingsStore = useSettingsStore()
 const emailStore = useEmailStore()
 
+// Error modal state
+const showErrorModal = ref(false)
+watch(
+  () => settingsStore.error,
+  (err) => {
+    if (err) showErrorModal.value = true
+  },
+)
+function closeErrorModal() {
+  showErrorModal.value = false
+  settingsStore.error = null
+}
+
 // ---------- Form state ----------
 
 const emailAccount = ref('')
@@ -295,14 +308,38 @@ async function handleClearCache(): Promise<void> {
       </button>
     </div>
 
+    <!-- Error modal -->
+    <div
+      v-if="showErrorModal"
+      class="fixed inset-0 z-50 flex items-center justify-center bg-black/30"
+      @click.self="showErrorModal = false"
+    >
+      <div class="mx-4 w-full max-w-sm rounded-lg bg-white shadow-xl">
+        <div class="flex items-center justify-between border-b border-gray-200 px-4 py-3">
+          <h3 class="text-sm font-semibold text-gray-700">
+            {{ t('settings.saveErrorTitle') }}
+          </h3>
+          <button class="text-gray-400 hover:text-gray-600" @click="closeErrorModal">✕</button>
+        </div>
+        <div class="px-4 py-4">
+          <p class="text-sm text-gray-600">{{ settingsStore.error }}</p>
+        </div>
+        <div class="flex justify-end border-t border-gray-200 px-4 py-3">
+          <button
+            class="px-4 py-1.5 text-sm font-medium text-white bg-red-600 rounded-lg hover:bg-red-700"
+            @click="closeErrorModal"
+          >
+            {{ t('common.close') }}
+          </button>
+        </div>
+      </div>
+    </div>
+
     <!-- Feedback messages -->
     <div class="space-y-2">
       <p v-if="settingsStore.successMessage" class="text-sm text-green-600 flex items-center gap-1">
         <CheckCircle class="w-4 h-4" />
         {{ settingsStore.successMessage }}
-      </p>
-      <p v-if="settingsStore.error" class="text-sm text-red-600">
-        {{ settingsStore.error }}
       </p>
       <p
         v-if="connectionResult"

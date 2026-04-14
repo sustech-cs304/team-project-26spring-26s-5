@@ -66,6 +66,7 @@
       "resetConfirmTitle": "Reset Email Credentials",
       "resetConfirmMessage": "This will clear your email account and password. Are you sure?"
     },
+    "saveErrorTitle": "Save Failed",
     "extension": {
       "title": "Extension Service",
       "description": "Third-party service integration settings.",
@@ -145,7 +146,37 @@
     "sendSuccess": "Email sent successfully",
     "credentialsRequired": "Please configure your email account and password in Settings first.",
     "credentialsRequiredTitle": "Email Credentials Not Configured",
-    "credentialsRequiredDismiss": "OK"
+    "credentialsRequiredDismiss": "OK",
+    "loading": "Loading email...",
+    "loadingCancel": "Cancel",
+    "folderInbox": "Inbox",
+    "folderSent": "Sent",
+    "folderStarred": "Starred",
+    "folderTrash": "Trash",
+    "folderSpam": "Spam",
+    "syncingFolder": "Syncing {folder}...",
+    "starPending": "Starring...",
+    "starSuccess": "Starred",
+    "starFailed": "Star failed",
+    "unstarPending": "Removing star...",
+    "unstarSuccess": "Star removed",
+    "unstarFailed": "Remove star failed",
+    "markUnread": "Mark as Unread",
+    "moveToTrash": "Move to Trash",
+    "markSpam": "Mark as Spam",
+    "flagActionPending": "Processing...",
+    "flagActionSuccess": "Done",
+    "flagActionFailed": "Failed",
+    "downloadAttachment": "Download",
+    "downloadingAttachment": "Downloading...",
+    "downloadSuccess": "Downloaded",
+    "downloadFailed": "Download failed",
+    "downloadCancelled": "Download cancelled"
+  },
+  "compose": {
+    "attachFile": "Attach file",
+    "removeAttachment": "Remove",
+    "editorPlaceholder": "Enter email body here..."
   },
   "errors": {
     "loadSettings": "Failed to load settings",

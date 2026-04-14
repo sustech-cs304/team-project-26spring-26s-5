@@ -12,10 +12,12 @@ import {
   getEmailDetail,
   updateEmailFlag,
   sendEmail,
+  downloadAttachment as apiDownloadAttachment,
   getEmailSettings,
   updateEmailSettings as apiUpdateEmailSettings,
   testEmailConnection,
   clearEmailCache,
+  type AttachmentInfo,
   type EmailSummary,
   type EmailDetail,
   type EmailSyncResult,
@@ -47,6 +49,22 @@ export const useEmailStore = defineStore('email', () => {
   /** Active filter: 'all' | 'unread' | 'flagged'. */
   const filter = ref<'all' | 'unread' | 'flagged'>('all')
 
+  /** Current mailbox folder (INBOX / Sent Messages / etc.). */
+  const currentFolder = ref<string>('INBOX')
+
+  /** True while an email detail is being fetched (open-email loading overlay). */
+  const selectingEmail = ref(false)
+
+  /** AbortController used to cancel an in-progress selectEmail fetch. */
+  let selectAbortController: AbortController | null = null
+
+  /** Set of attachment IDs currently being downloaded. */
+  const downloadingAtts = ref<Set<number>>(new Set())
+
+  /** Toast notifications queue: {id, message, type}[] */
+  const toasts = ref<{ id: number; message: string; type: 'info' | 'success' | 'error' }[]>([])
+  let _toastSeq = 0
+
   // ---------------------------------------------------------------------------
   // Computed
   // ---------------------------------------------------------------------------
@@ -59,10 +77,12 @@ export const useEmailStore = defineStore('email', () => {
 
   /** Sync emails from the mail server. */
   async function sync(days?: number): Promise<EmailSyncResult> {
+    // __STARRED__ is a virtual pseudo-folder; sync the inbox instead.
+    const folderToSync = currentFolder.value === '__STARRED__' ? 'INBOX' : currentFolder.value
     syncing.value = true
     error.value = null
     try {
-      const result = await syncEmails(days)
+      const result = await syncEmails(days, folderToSync)
       lastSyncAt.value = result.synced_at
       totalCount.value = result.total_count
       // Refresh list after sync
@@ -81,9 +101,16 @@ export const useEmailStore = defineStore('email', () => {
     loading.value = true
     error.value = null
     try {
-      const opts: { flagged_only?: boolean; unseen_only?: boolean } = {}
-      if (filter.value === 'flagged') opts.flagged_only = true
-      if (filter.value === 'unread') opts.unseen_only = true
+      const opts: { flagged_only?: boolean; unseen_only?: boolean; folder?: string } = {}
+      if (currentFolder.value === '__STARRED__') {
+        // Virtual pseudo-folder: show flagged emails across all real mailboxes.
+        opts.flagged_only = true
+      } else {
+        // Always pass the folder so that INBOX does not bleed Sent/Trash emails.
+        opts.folder = currentFolder.value
+        if (filter.value === 'flagged') opts.flagged_only = true
+        if (filter.value === 'unread') opts.unseen_only = true
+      }
       emails.value = await listEmails(opts)
     } catch (e: unknown) {
       error.value = e instanceof Error ? e.message : String(e)
@@ -92,17 +119,33 @@ export const useEmailStore = defineStore('email', () => {
     }
   }
 
-  /** Select and load email detail. */
+  /** Select and load email detail (shows full-panel loading overlay). */
   async function selectEmail(uid: number): Promise<void> {
-    loading.value = true
+    // Cancel any in-progress fetch
+    if (selectAbortController) {
+      selectAbortController.abort()
+    }
+    selectAbortController = new AbortController()
+    selectingEmail.value = true
     error.value = null
     try {
       selectedEmail.value = await getEmailDetail(uid)
     } catch (e: unknown) {
+      if (e instanceof Error && e.name === 'AbortError') return
       error.value = e instanceof Error ? e.message : String(e)
     } finally {
-      loading.value = false
+      selectingEmail.value = false
+      selectAbortController = null
     }
+  }
+
+  /** Cancel the in-progress email open fetch. */
+  function cancelSelectEmail(): void {
+    if (selectAbortController) {
+      selectAbortController.abort()
+      selectAbortController = null
+    }
+    selectingEmail.value = false
   }
 
   /** Clear selected email (back to list). */
@@ -113,7 +156,7 @@ export const useEmailStore = defineStore('email', () => {
   /** Toggle a flag on an email. */
   async function toggleFlag(
     uid: number,
-    flag: 'seen' | 'flagged' | 'answered',
+    flag: 'seen' | 'flagged' | 'answered' | 'deleted' | 'spam',
     value: boolean,
   ): Promise<void> {
     await updateEmailFlag(uid, flag, value)
@@ -165,6 +208,52 @@ export const useEmailStore = defineStore('email', () => {
     replyTo.value = null
   }
 
+  /** Switch to a different mailbox folder and refresh. */
+  async function setFolder(folder: string): Promise<void> {
+    currentFolder.value = folder
+    filter.value = 'all'
+    await fetchEmails()
+  }
+
+  // ------------------------------------------------------------------
+  // Toast helpers
+  // ------------------------------------------------------------------
+
+  function showToast(
+    message: string,
+    type: 'info' | 'success' | 'error' = 'info',
+    duration = 3000,
+  ): void {
+    const id = ++_toastSeq
+    toasts.value.push({ id, message, type })
+    setTimeout(() => {
+      toasts.value = toasts.value.filter((t) => t.id !== id)
+    }, duration)
+  }
+
+  // ------------------------------------------------------------------
+  // Attachment download
+  // ------------------------------------------------------------------
+
+  async function downloadAttachment(uid: number, attId: number): Promise<AttachmentInfo> {
+    downloadingAtts.value = new Set([...downloadingAtts.value, attId])
+    try {
+      const updated = await apiDownloadAttachment(uid, attId)
+      // Update local attachment record in selectedEmail
+      if (selectedEmail.value?.uid === uid) {
+        const idx = selectedEmail.value.attachments.findIndex((a) => a.id === attId)
+        if (idx >= 0) {
+          selectedEmail.value.attachments[idx] = updated
+        }
+      }
+      return updated
+    } finally {
+      const next = new Set(downloadingAtts.value)
+      next.delete(attId)
+      downloadingAtts.value = next
+    }
+  }
+
   /** Set the active filter and refresh. */
   async function setFilter(f: 'all' | 'unread' | 'flagged'): Promise<void> {
     filter.value = f
@@ -204,12 +293,17 @@ export const useEmailStore = defineStore('email', () => {
     composeOpen,
     replyTo,
     filter,
+    currentFolder,
+    selectingEmail,
+    downloadingAtts,
+    toasts,
     // Computed
     unreadCount,
     // Actions
     sync,
     fetchEmails,
     selectEmail,
+    cancelSelectEmail,
     clearSelection,
     toggleFlag,
     send,
@@ -217,6 +311,9 @@ export const useEmailStore = defineStore('email', () => {
     openReply,
     closeCompose,
     setFilter,
+    setFolder,
+    showToast,
+    downloadAttachment,
     testConnection,
     fetchSettings,
     updateSettings,

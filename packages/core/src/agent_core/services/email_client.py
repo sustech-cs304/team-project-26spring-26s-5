@@ -97,6 +97,15 @@ def _parse_date(date_str: str | None) -> str:
         return date_str
 
 
+def _imap_quote(folder: str) -> str:
+    """Quote an IMAP mailbox name that contains spaces or special characters."""
+    if folder.startswith('"'):
+        return folder
+    if " " in folder or any(c in folder for c in "()%*\\"):
+        return f'"{folder}"'
+    return folder
+
+
 # ---------------------------------------------------------------------------
 # EmailClient class
 # ---------------------------------------------------------------------------
@@ -121,7 +130,7 @@ class EmailClient:
         return self._last_attachment_records
 
     async def fetch_emails(
-        self, account: str, password: str, *, days: int = 30
+        self, account: str, password: str, *, days: int = 30, folder: str = "INBOX"
     ) -> list[EmailRecord]:
         """Fetch emails from IMAP server.
 
@@ -136,12 +145,14 @@ class EmailClient:
         Returns:
             List of EmailRecord objects.
         """
-        return await asyncio.to_thread(self._sync_fetch_emails, account, password, days)
+        return await asyncio.to_thread(
+            self._sync_fetch_emails, account, password, days, folder
+        )
 
     # ---- synchronous IMAP fetch (runs in thread) ----
 
     def _sync_fetch_emails(
-        self, account: str, password: str, days: int
+        self, account: str, password: str, days: int, folder: str = "INBOX"
     ) -> list[EmailRecord]:
         """Synchronous IMAP fetch — called via asyncio.to_thread."""
         records: list[EmailRecord] = []
@@ -157,12 +168,18 @@ class EmailClient:
             ImapDefaults.IMAP_HOST, int(ImapDefaults.IMAP_PORT), ssl_context=context
         )
 
+        # STARRED is a virtual "folder": search FLAGGED on INBOX
+        imap_folder = "INBOX" if folder == "__STARRED__" else folder
+
         try:
             imap.login(account, password)
-            imap.select("INBOX", readonly=True)
+            imap.select(_imap_quote(imap_folder), readonly=True)
 
             # Search for emails since cutoff date
-            _, message_numbers = imap.search(None, f"SINCE {cutoff_str}")
+            if folder == "__STARRED__":
+                _, message_numbers = imap.search(None, "FLAGGED", f"SINCE {cutoff_str}")
+            else:
+                _, message_numbers = imap.search(None, f"SINCE {cutoff_str}")
 
             if not message_numbers or not message_numbers[0]:
                 logger.info("No emails found in the last %d days", days)
@@ -172,7 +189,7 @@ class EmailClient:
             logger.info("Found %d emails to fetch", len(msg_nums))
 
             for num in msg_nums:
-                record = self._fetch_single_email(imap, num, account)
+                record = self._fetch_single_email(imap, num, account, folder=folder)
                 if record:
                     records.append(record)
 
@@ -186,7 +203,11 @@ class EmailClient:
         return records
 
     def _fetch_single_email(
-        self, imap: imaplib.IMAP4_SSL, msg_num: bytes, account: str
+        self,
+        imap: imaplib.IMAP4_SSL,
+        msg_num: bytes,
+        account: str,
+        folder: str = "INBOX",
     ) -> EmailRecord | None:
         """Fetch metadata for a single email (synchronous, no file I/O).
 
@@ -250,6 +271,7 @@ class EmailClient:
                 is_answered=is_answered,
                 has_attachments=has_attachments,
                 content_fetched=False,
+                folder=folder,
                 synced_at=now_iso(),
             )
         except Exception as e:
@@ -465,7 +487,7 @@ class EmailClient:
         return False
 
     async def fetch_email_content(
-        self, uid: int, account: str, password: str
+        self, uid: int, account: str, password: str, folder: str = "INBOX"
     ) -> tuple[str, list[AttachmentRecord]]:
         """Fetch and cache HTML body + attachments for a specific email UID.
 
@@ -490,11 +512,11 @@ class EmailClient:
             RuntimeError: If the IMAP fetch fails or the email is not found.
         """
         return await asyncio.to_thread(
-            self._sync_fetch_email_content, uid, account, password
+            self._sync_fetch_email_content, uid, account, password, folder
         )
 
     def _sync_fetch_email_content(
-        self, uid: int, account: str, password: str
+        self, uid: int, account: str, password: str, folder: str = "INBOX"
     ) -> tuple[str, list[AttachmentRecord]]:
         """Synchronous IMAP fetch for a single email's full content."""
         context = ssl.create_default_context()
@@ -503,7 +525,8 @@ class EmailClient:
         )
         try:
             imap.login(account, password)
-            imap.select("INBOX", readonly=True)
+            imap_folder = "INBOX" if folder == "__STARRED__" else folder
+            imap.select(_imap_quote(imap_folder), readonly=True)
 
             status, data = imap.uid("fetch", str(uid).encode(), "(RFC822)")
             if status != "OK" or not data:
@@ -530,9 +553,9 @@ class EmailClient:
             if html_body:
                 html_local_path = self._save_html_cache(uid, html_body)
 
-            # Save attachments
+            # Save inline images; create stub records for regular attachments
             self._last_attachment_records = []
-            self._process_attachments(msg, uid)
+            self._process_body_attachments(msg, uid)
             attachment_records = list(self._last_attachment_records)
 
             return html_local_path, attachment_records
@@ -637,7 +660,13 @@ class EmailClient:
         logger.info("Email sent to %s", to)
 
     async def set_flag(
-        self, account: str, password: str, uid: int, flag: Any, value: bool
+        self,
+        account: str,
+        password: str,
+        uid: int,
+        flag: Any,
+        value: bool,
+        folder: str = "INBOX",
     ) -> bool:
         """Set or clear a flag on an email via IMAP.
 
@@ -654,13 +683,19 @@ class EmailClient:
             True on success.
         """
         return await asyncio.to_thread(
-            self._sync_set_flag, account, password, uid, flag, value
+            self._sync_set_flag, account, password, uid, flag, value, folder
         )
 
     # ---- synchronous IMAP flag update (runs in thread) ----
 
     def _sync_set_flag(
-        self, account: str, password: str, uid: int, flag: Any, value: bool
+        self,
+        account: str,
+        password: str,
+        uid: int,
+        flag: Any,
+        value: bool,
+        folder: str = "INBOX",
     ) -> bool:
         """Synchronous IMAP flag update — called via asyncio.to_thread."""
         from agent_core.models.email import IMAP_FLAG_MAP
@@ -677,7 +712,7 @@ class EmailClient:
 
         try:
             imap.login(account, password)
-            imap.select("INBOX")
+            imap.select(_imap_quote(folder))
 
             command = "+FLAGS" if value else "-FLAGS"
             result, _ = imap.uid("STORE", str(uid), command, imap_flag)
@@ -692,6 +727,261 @@ class EmailClient:
             except Exception:
                 pass
             imap.logout()
+
+    def _process_body_attachments(self, msg, uid: int) -> None:
+        """Save inline images; create stub AttachmentRecord rows for attachments.
+
+        Regular attachments (Content-Disposition: attachment) are NOT written to
+        disk here — only a stub ``AttachmentRecord`` with ``is_downloaded=False``
+        is appended to ``self._last_attachment_records``.
+        """
+        for part in msg.walk():
+            if part.get_content_maintype() == "multipart":
+                continue
+
+            content_disposition = part.get("Content-Disposition") or ""
+            content_id = part.get("Content-ID") or ""
+            filename = part.get_filename()
+
+            is_attachment = "attachment" in content_disposition.lower()
+            is_inline = bool(content_id) and part.get_content_maintype() == "image"
+
+            if not is_attachment and not is_inline:
+                continue
+
+            if not filename:
+                if is_inline:
+                    cid = content_id.strip("<>")
+                    ext = part.get_content_subtype() or "bin"
+                    filename = f"{cid}.{ext}"
+                else:
+                    continue
+
+            filename = _decode_header(filename)
+            filename = (
+                _sanitize_filename(filename, platform="auto") or f"attachment_{uid}"
+            )
+
+            if is_inline:
+                att_dir = self._data_root / ATTACHMENT_CACHE_DIR / f"uid_{uid}"
+                att_dir.mkdir(parents=True, exist_ok=True)
+                att_path = (att_dir / filename).resolve()
+                if not str(att_path).startswith(str(att_dir.resolve())):
+                    logger.warning("Skipping unsafe inline path: %s", filename)
+                    continue
+                payload = part.get_payload(decode=True)
+                if payload:
+                    att_path.write_bytes(payload)
+                    local_path = str(
+                        Path(ATTACHMENT_CACHE_DIR) / f"uid_{uid}" / filename
+                    )
+                    record = AttachmentRecord(
+                        email_uid=uid,
+                        filename=filename,
+                        content_type=part.get_content_type()
+                        or "application/octet-stream",
+                        local_path=local_path,
+                        file_size=len(payload),
+                        download_time=now_iso(),
+                        is_downloaded=True,
+                        content_id=content_id.strip("<>") if content_id else "",
+                    )
+                    self._last_attachment_records.append(record)
+            else:
+                payload = part.get_payload(decode=True)
+                stub_size = len(payload) if payload else 0
+                record = AttachmentRecord(
+                    email_uid=uid,
+                    filename=filename,
+                    content_type=part.get_content_type() or "application/octet-stream",
+                    local_path="",
+                    file_size=stub_size,
+                    download_time="",
+                    is_downloaded=False,
+                )
+                self._last_attachment_records.append(record)
+
+    async def download_attachment_file(
+        self,
+        uid: int,
+        att_filename: str,
+        account: str,
+        password: str,
+        folder: str = "INBOX",
+    ) -> tuple[str, int]:
+        """Download a single regular attachment from IMAP and save to disk.
+
+        Returns:
+            ``(local_path, file_size)``
+
+        Raises:
+            RuntimeError: If the attachment is not found or IMAP fetch fails.
+        """
+        return await asyncio.to_thread(
+            self._sync_download_attachment_file,
+            uid,
+            att_filename,
+            account,
+            password,
+            folder,
+        )
+
+    def _sync_download_attachment_file(
+        self,
+        uid: int,
+        att_filename: str,
+        account: str,
+        password: str,
+        folder: str = "INBOX",
+    ) -> tuple[str, int]:
+        """Synchronous: fetch RFC822, find MIME part matching *att_filename*, save."""
+        context = ssl.create_default_context()
+        imap = imaplib.IMAP4_SSL(
+            ImapDefaults.IMAP_HOST, int(ImapDefaults.IMAP_PORT), ssl_context=context
+        )
+        try:
+            imap.login(account, password)
+            imap_folder = "INBOX" if folder == "__STARRED__" else folder
+            imap.select(_imap_quote(imap_folder), readonly=True)
+
+            status, data = imap.uid("fetch", str(uid).encode(), "(RFC822)")
+            if status != "OK" or not data:
+                raise RuntimeError(f"IMAP UID FETCH failed for UID {uid}")
+
+            raw_email: bytes | None = None
+            for item in data:
+                if (
+                    isinstance(item, tuple)
+                    and len(item) == 2
+                    and isinstance(item[1], bytes)
+                ):
+                    raw_email = item[1]
+                    break
+            if raw_email is None:
+                raise RuntimeError(f"No RFC822 payload for UID {uid}")
+
+            msg = email.message_from_bytes(raw_email, policy=policy.default)
+
+            for part in msg.walk():
+                if part.get_content_maintype() == "multipart":
+                    continue
+                content_disposition = part.get("Content-Disposition") or ""
+                if "attachment" not in content_disposition.lower():
+                    continue
+                raw_fname = part.get_filename()
+                if not raw_fname:
+                    continue
+                decoded_fname = _decode_header(raw_fname)
+                sanitized = (
+                    _sanitize_filename(decoded_fname, platform="auto")
+                    or f"attachment_{uid}"
+                )
+                if sanitized != att_filename:
+                    continue
+
+                payload = part.get_payload(decode=True)
+                if not payload:
+                    raise RuntimeError(f"Empty payload for attachment {att_filename}")
+
+                att_dir = self._data_root / ATTACHMENT_CACHE_DIR / f"uid_{uid}"
+                att_dir.mkdir(parents=True, exist_ok=True)
+                att_path = (att_dir / att_filename).resolve()
+                if not str(att_path).startswith(str(att_dir.resolve())):
+                    raise RuntimeError(f"Unsafe attachment path: {att_filename}")
+                att_path.write_bytes(payload)
+                local_path = str(
+                    Path(ATTACHMENT_CACHE_DIR) / f"uid_{uid}" / att_filename
+                )
+                return local_path, len(payload)
+
+            raise RuntimeError(
+                f"Attachment '{att_filename}' not found in email UID {uid}"
+            )
+        finally:
+            try:
+                imap.close()
+            except Exception:
+                pass
+            try:
+                imap.logout()
+            except Exception:
+                pass
+
+    async def expunge(
+        self, account: str, password: str, uid: int, folder: str = "INBOX"
+    ) -> bool:
+        """EXPUNGE deleted messages from *folder* via IMAP."""
+        return await asyncio.to_thread(
+            self._sync_expunge, account, password, uid, folder
+        )
+
+    def _sync_expunge(self, account: str, password: str, uid: int, folder: str) -> bool:
+        context = ssl.create_default_context()
+        imap = imaplib.IMAP4_SSL(
+            ImapDefaults.IMAP_HOST, int(ImapDefaults.IMAP_PORT), ssl_context=context
+        )
+        try:
+            imap.login(account, password)
+            imap.select(_imap_quote(folder))
+            imap.expunge()
+            return True
+        except Exception as exc:
+            logger.error("Expunge failed for UID %d in %s: %s", uid, folder, exc)
+            return False
+        finally:
+            try:
+                imap.close()
+            except Exception:
+                pass
+            try:
+                imap.logout()
+            except Exception:
+                pass
+
+    async def copy_to_folder(
+        self,
+        account: str,
+        password: str,
+        uid: int,
+        src_folder: str,
+        dst_folder: str,
+    ) -> bool:
+        """Copy a message by UID from *src_folder* to *dst_folder* via IMAP."""
+        return await asyncio.to_thread(
+            self._sync_copy_to_folder, account, password, uid, src_folder, dst_folder
+        )
+
+    def _sync_copy_to_folder(
+        self,
+        account: str,
+        password: str,
+        uid: int,
+        src_folder: str,
+        dst_folder: str,
+    ) -> bool:
+        context = ssl.create_default_context()
+        imap = imaplib.IMAP4_SSL(
+            ImapDefaults.IMAP_HOST, int(ImapDefaults.IMAP_PORT), ssl_context=context
+        )
+        try:
+            imap.login(account, password)
+            imap.select(_imap_quote(src_folder))
+            result, _ = imap.uid("copy", str(uid).encode(), _imap_quote(dst_folder))
+            return result == "OK"
+        except Exception as exc:
+            logger.error(
+                "Copy UID %d from %s to %s failed: %s", uid, src_folder, dst_folder, exc
+            )
+            return False
+        finally:
+            try:
+                imap.close()
+            except Exception:
+                pass
+            try:
+                imap.logout()
+            except Exception:
+                pass
 
     async def test_connection(
         self, account: str, password: str

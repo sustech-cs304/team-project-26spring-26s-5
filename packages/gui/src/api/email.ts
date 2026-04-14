@@ -74,6 +74,7 @@ export interface AttachmentInfo {
   local_path: string
   file_size: number
   download_time: string
+  is_downloaded: boolean
 }
 
 /** Full email detail. */
@@ -140,9 +141,12 @@ export interface ClearCacheResult {
 // ---------------------------------------------------------------------------
 
 /** Sync (pull) new emails from the mail server. */
-export async function syncEmails(days?: number): Promise<EmailSyncResult> {
-  const params = days != null ? `?days=${days}` : ''
-  const response = await fetch(`${EMAIL_ENDPOINT}/sync${params}`, {
+export async function syncEmails(days?: number, folder?: string): Promise<EmailSyncResult> {
+  const params = new URLSearchParams()
+  if (days != null) params.set('days', String(days))
+  if (folder) params.set('folder', folder)
+  const qs = params.toString()
+  const response = await fetch(`${EMAIL_ENDPOINT}/sync${qs ? `?${qs}` : ''}`, {
     method: 'POST',
   })
   if (!response.ok) throw await buildApiError(response, 'Sync failed')
@@ -155,12 +159,14 @@ export async function listEmails(options?: {
   offset?: number
   flagged_only?: boolean
   unseen_only?: boolean
+  folder?: string
 }): Promise<EmailSummary[]> {
   const params = new URLSearchParams()
   if (options?.limit != null) params.set('limit', String(options.limit))
   if (options?.offset != null) params.set('offset', String(options.offset))
   if (options?.flagged_only) params.set('flagged_only', 'true')
   if (options?.unseen_only) params.set('unseen_only', 'true')
+  if (options?.folder) params.set('folder', options.folder)
 
   const qs = params.toString()
   const response = await fetch(`${EMAIL_ENDPOINT}${qs ? `?${qs}` : ''}`)
@@ -193,10 +199,19 @@ export function getAttachmentUrl(uid: number, attachmentId: number): string {
   return `${EMAIL_ENDPOINT}/${uid}/attachments/${attachmentId}`
 }
 
+/** Trigger on-demand download of a regular attachment. */
+export async function downloadAttachment(uid: number, attId: number): Promise<AttachmentInfo> {
+  const response = await fetch(`${EMAIL_ENDPOINT}/${uid}/attachments/${attId}/download`, {
+    method: 'POST',
+  })
+  if (!response.ok) throw await buildApiError(response, 'Download failed')
+  return (await response.json()) as AttachmentInfo
+}
+
 /** Update an email flag. */
 export async function updateEmailFlag(
   uid: number,
-  flag: 'seen' | 'flagged' | 'answered',
+  flag: 'seen' | 'flagged' | 'answered' | 'deleted' | 'spam',
   value: boolean,
 ): Promise<{ success: boolean }> {
   const response = await fetch(`${EMAIL_ENDPOINT}/${uid}/flags`, {

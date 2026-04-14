@@ -11,6 +11,7 @@ from fastapi.responses import FileResponse, Response
 from agent_core.api.dependencies import get_email_service
 from agent_core.logging_utils import get_logger
 from agent_core.models.email import (
+    AttachmentRecord,
     ClearCacheResult,
     EmailConnectionTestResult,
     EmailDetail,
@@ -55,6 +56,7 @@ def _raise_credentials_http_error(exc: ValueError) -> None:
 @router.post("/sync", response_model=EmailSyncResult)
 async def sync_emails(
     days: int | None = Query(default=None, ge=1, le=365),
+    folder: str = Query(default="INBOX"),
     service: EmailService = Depends(get_email_service),
 ) -> EmailSyncResult:
     """Pull new emails from IMAP and update the local store.
@@ -67,7 +69,7 @@ async def sync_emails(
         Sync result with counts of new / updated / total emails.
     """
     try:
-        return await service.sync_emails(days=days)
+        return await service.sync_emails(days=days, folder=folder)
     except ValueError as exc:
         _raise_credentials_http_error(exc)
     except Exception as exc:
@@ -86,6 +88,7 @@ async def list_emails(
     offset: int = Query(default=0, ge=0),
     flagged_only: bool = Query(default=False),
     unseen_only: bool = Query(default=False),
+    folder: str | None = Query(default=None),
     service: EmailService = Depends(get_email_service),
 ) -> list[EmailSummary]:
     """Return a paginated list of email summaries from the local store."""
@@ -94,6 +97,7 @@ async def list_emails(
         offset=offset,
         flagged_only=flagged_only,
         unseen_only=unseen_only,
+        folder=folder,
     )
 
 
@@ -178,6 +182,28 @@ async def download_attachment(
         media_type=att.content_type,
         filename=att.filename,
     )
+
+
+@router.post("/{uid}/attachments/{att_id}/download", response_model=AttachmentRecord)
+async def trigger_attachment_download(
+    uid: int,
+    att_id: int,
+    service: EmailService = Depends(get_email_service),
+) -> AttachmentRecord:
+    """Fetch a regular attachment from IMAP on demand and cache it locally.
+
+    Returns the updated ``AttachmentRecord`` with ``is_downloaded=True``
+    and the resolved ``local_path``.
+    """
+    try:
+        return await service.download_attachment(uid, att_id)
+    except ValueError as exc:
+        _raise_credentials_http_error(exc)
+    except Exception as exc:
+        logger.exception("Attachment download failed: %s", exc)
+        raise HTTPException(
+            status_code=500, detail="Attachment download failed"
+        ) from exc
 
 
 # ------------------------------------------------------------------

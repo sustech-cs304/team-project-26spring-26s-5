@@ -29,6 +29,22 @@ class EmailFlag(StrEnum):
     SEEN = "seen"
     FLAGGED = "flagged"
     ANSWERED = "answered"
+    DELETED = "deleted"
+    SPAM = "spam"
+
+
+class MailboxFolder(StrEnum):
+    """Named IMAP mailbox folders for Tencent Exmail.
+
+    ``STARRED`` is a virtual folder backed by the ``\\Flagged`` search on
+    INBOX rather than a physical IMAP mailbox.
+    """
+
+    INBOX = "INBOX"
+    SENT = "Sent Messages"
+    TRASH = "Deleted Messages"
+    SPAM = "Junk"
+    STARRED = "__STARRED__"  # virtual — SEARCH FLAGGED on INBOX
 
 
 class ImapDefaults(StrEnum):
@@ -68,6 +84,7 @@ IMAP_FLAG_MAP: dict[EmailFlag, str] = {
     EmailFlag.SEEN: "\\Seen",
     EmailFlag.FLAGGED: "\\Flagged",
     EmailFlag.ANSWERED: "\\Answered",
+    EmailFlag.DELETED: "\\Deleted",
 }
 
 
@@ -122,6 +139,7 @@ class EmailRecord(SQLModel, table=True):
     is_answered: bool = Field(default=False)
     has_attachments: bool = Field(default=False)
     content_fetched: bool = Field(default=False)
+    folder: str = Field(default="INBOX")
     synced_at: str = Field(default="")
 
 
@@ -149,6 +167,7 @@ class AttachmentRecord(SQLModel, table=True):
     local_path: str = Field(default="")
     file_size: int = Field(default=0)
     download_time: str = Field(default="")
+    is_downloaded: bool = Field(default=False)
 
 
 class EmailSettingsRecord(SQLModel, table=True):

@@ -64,7 +64,39 @@ class EmailStore:
         self._engine = create_async_engine(url, echo=False)
         async with self._engine.begin() as conn:
             await conn.run_sync(EmailRecord.metadata.create_all)
+        await self._migrate()
         logger.info("Email store initialised at %s", self.db_path)
+
+    async def _migrate(self) -> None:
+        """Apply forward-only schema migrations for new columns.
+
+        Uses SQLite's ``PRAGMA table_info`` to detect missing columns and
+        adds them via ``ALTER TABLE … ADD COLUMN`` so existing databases
+        are upgraded in-place without data loss.
+        """
+        if self._engine is None:
+            return
+
+        migrations: list[tuple[str, str, str]] = [
+            # (table, column, SQL fragment)
+            ("emails", "folder", "TEXT DEFAULT 'INBOX'"),
+            ("attachments", "is_downloaded", "INTEGER DEFAULT 0"),
+        ]
+
+        async with self._engine.connect() as conn:
+            for table, column, sql_type in migrations:
+                result = await conn.execute(
+                    __import__("sqlalchemy").text(f"PRAGMA table_info({table})")
+                )
+                columns = {row[1] for row in result.fetchall()}
+                if column not in columns:
+                    await conn.execute(
+                        __import__("sqlalchemy").text(
+                            f"ALTER TABLE {table} ADD COLUMN {column} {sql_type}"
+                        )
+                    )
+                    await conn.commit()
+                    logger.info("Migration: added column %s.%s", table, column)
 
     async def close(self) -> None:
         """Dispose the engine and release connections."""
@@ -117,6 +149,7 @@ class EmailStore:
         offset: int = 0,
         flagged_only: bool = False,
         unseen_only: bool = False,
+        folder: str | None = None,
     ) -> list[EmailRecord]:
         """Return a paginated list of emails, newest first."""
         statement = select(EmailRecord)
@@ -124,6 +157,8 @@ class EmailStore:
             statement = statement.where(EmailRecord.is_flagged == True)  # noqa: E712
         if unseen_only:
             statement = statement.where(EmailRecord.is_seen == False)  # noqa: E712
+        if folder is not None:
+            statement = statement.where(EmailRecord.folder == folder)
         statement = (
             statement.order_by(col(EmailRecord.date).desc()).offset(offset).limit(limit)
         )
@@ -157,19 +192,22 @@ class EmailStore:
         is_seen: bool | None = None,
         is_flagged: bool | None = None,
         is_answered: bool | None = None,
+        folder: str | None = None,
     ) -> bool:
         """Update flag columns for a single email.
 
         Only non-``None`` arguments are applied.  Returns ``True`` if
         at least one flag was changed.
         """
-        updates: dict[str, bool] = {}
+        updates: dict = {}
         if is_seen is not None:
             updates["is_seen"] = is_seen
         if is_flagged is not None:
             updates["is_flagged"] = is_flagged
         if is_answered is not None:
             updates["is_answered"] = is_answered
+        if folder is not None:
+            updates["folder"] = folder
 
         if not updates:
             return False
@@ -222,6 +260,12 @@ class EmailStore:
                 record.html_local_path = ""
                 record.content_fetched = False
                 session.add(record)
+            # Also reset all attachment is_downloaded flags
+            att_result = await session.exec(select(AttachmentRecord))
+            for att in att_result.all():
+                att.is_downloaded = False
+                att.local_path = ""
+                session.add(att)
             await session.commit()
         return len(records)
 
@@ -244,6 +288,27 @@ class EmailStore:
     # ------------------------------------------------------------------
     # Attachment CRUD
     # ------------------------------------------------------------------
+
+    async def get_attachment(self, att_id: int) -> AttachmentRecord | None:
+        """Fetch a single attachment row by its surrogate primary key."""
+        async with self._session() as session:
+            return await session.get(AttachmentRecord, att_id)
+
+    async def mark_attachment_downloaded(
+        self, att_id: int, local_path: str, file_size: int
+    ) -> AttachmentRecord | None:
+        """Mark attachment as downloaded and store its local path and size."""
+        async with self._session() as session:
+            att = await session.get(AttachmentRecord, att_id)
+            if att is None:
+                return None
+            att.local_path = local_path
+            att.file_size = file_size
+            att.is_downloaded = True
+            session.add(att)
+            await session.commit()
+            await session.refresh(att)
+            return att
 
     async def upsert_attachment(self, att: AttachmentRecord) -> AttachmentRecord:
         """Insert or update an attachment (dedup by email_uid + filename).

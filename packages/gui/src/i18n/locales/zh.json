@@ -66,6 +66,7 @@
       "resetConfirmTitle": "重置邮箱凭据",
       "resetConfirmMessage": "这将清除您的邮箱账户和密码。确定吗？"
     },
+    "saveErrorTitle": "保存失败",
     "extension": {
       "title": "扩展服务",
       "description": "第三方服务集成配置。",
@@ -145,7 +146,37 @@
     "sendSuccess": "邮件发送成功",
     "credentialsRequired": "请先在设置中配置邮箱账号与密码后再同步或发送邮件。",
     "credentialsRequiredTitle": "邮箱未配置",
-    "credentialsRequiredDismiss": "确认"
+    "credentialsRequiredDismiss": "确认",
+    "loading": "邮件加载中...",
+    "loadingCancel": "取消",
+    "folderInbox": "收件箱",
+    "folderSent": "已发送",
+    "folderStarred": "已加星",
+    "folderTrash": "垃圾箱",
+    "folderSpam": "垃圾邮件",
+    "syncingFolder": "正在同步 {folder}...",
+    "starPending": "标记星标中...",
+    "starSuccess": "标记成功",
+    "starFailed": "标记失败",
+    "unstarPending": "取消星标中...",
+    "unstarSuccess": "已取消星标",
+    "unstarFailed": "取消失败",
+    "markUnread": "标记为未读",
+    "moveToTrash": "移至垃圾箱",
+    "markSpam": "标记为垃圾邮件",
+    "flagActionPending": "操作中...",
+    "flagActionSuccess": "操作成功",
+    "flagActionFailed": "操作失败",
+    "downloadAttachment": "下载",
+    "downloadingAttachment": "下载中...",
+    "downloadSuccess": "下载完成",
+    "downloadFailed": "下载失败",
+    "downloadCancelled": "已取消下载"
+  },
+  "compose": {
+    "attachFile": "添加附件",
+    "removeAttachment": "移除",
+    "editorPlaceholder": "在此输入邮件正文..."
   },
   "errors": {
     "loadSettings": "加载设置失败",

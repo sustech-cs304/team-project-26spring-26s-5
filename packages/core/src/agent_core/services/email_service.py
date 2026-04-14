@@ -21,6 +21,7 @@ from agent_core.logging_utils import get_logger
 from agent_core.models.email import (
     ATTACHMENT_CACHE_DIR,
     HTML_CACHE_DIR,
+    AttachmentRecord,
     ClearCacheResult,
     EmailConnectionTestResult,
     EmailDetail,
@@ -28,6 +29,7 @@ from agent_core.models.email import (
     EmailSettingsInfo,
     EmailSummary,
     EmailSyncResult,
+    MailboxFolder,
     SendEmailRequest,
     now_iso,
     record_to_summary,
@@ -86,12 +88,15 @@ class EmailService:
     # Sync (IMAP pull)
     # ------------------------------------------------------------------
 
-    async def sync_emails(self, *, days: int | None = None) -> EmailSyncResult:
+    async def sync_emails(
+        self, *, days: int | None = None, folder: str = "INBOX"
+    ) -> EmailSyncResult:
         """Pull new emails from IMAP and upsert into the local store.
 
         Args:
             days: Number of days to look back.  ``None`` → use the
                 stored ``email_fetch_days`` setting.
+            folder: IMAP mailbox to sync (default ``INBOX``).
 
         Returns:
             An :class:`EmailSyncResult` with counts.
@@ -101,7 +106,9 @@ class EmailService:
             days = await self._store.get_fetch_days()
 
         existing_uids = await self._store.get_all_uids()
-        records = await self._client.fetch_emails(account, password, days=days)
+        records = await self._client.fetch_emails(
+            account, password, days=days, folder=folder
+        )
         att_records = self._client.get_last_attachment_records()
 
         new_count = 0
@@ -144,6 +151,7 @@ class EmailService:
         offset: int = 0,
         flagged_only: bool = False,
         unseen_only: bool = False,
+        folder: str | None = None,
     ) -> list[EmailSummary]:
         """Return a paginated list of email summaries from the local store."""
         records = await self._store.list_emails(
@@ -151,6 +159,7 @@ class EmailService:
             offset=offset,
             flagged_only=flagged_only,
             unseen_only=unseen_only,
+            folder=folder,
         )
         return [record_to_summary(r) for r in records]
 
@@ -213,7 +222,7 @@ class EmailService:
         if not record.content_fetched:
             account, password = await self._get_credentials()
             html_local_path, att_records = await self._client.fetch_email_content(
-                uid, account, password
+                uid, account, password, folder=record.folder
             )
             # Persist attachment records
             for att in att_records:
@@ -243,9 +252,36 @@ class EmailService:
         Returns True on success.
         """
         account, password = await self._get_credentials()
+        record = await self._store.get_email(uid)
+        folder = record.folder if record else "INBOX"
 
-        # Push to IMAP first
-        imap_ok = await self._client.set_flag(account, password, uid, flag, value)
+        if flag == EmailFlag.DELETED and value:
+            # Move to trash: set \Deleted on IMAP + EXPUNGE
+            imap_ok = await self._client.set_flag(
+                account, password, uid, flag, True, folder=folder
+            )
+            if imap_ok:
+                await self._client.expunge(account, password, uid, folder=folder)
+            # Move folder tag to trash in local DB
+            await self._store.update_flags(uid, folder=MailboxFolder.TRASH)
+            return imap_ok
+
+        if flag == EmailFlag.SPAM and value:
+            # Copy to Junk then delete from current folder
+            await self._client.copy_to_folder(
+                account, password, uid, src_folder=folder, dst_folder=MailboxFolder.SPAM
+            )
+            await self._client.set_flag(
+                account, password, uid, EmailFlag.DELETED, True, folder=folder
+            )
+            await self._client.expunge(account, password, uid, folder=folder)
+            await self._store.update_flags(uid, folder=MailboxFolder.SPAM)
+            return True
+
+        # Standard flag update (SEEN / FLAGGED / ANSWERED)
+        imap_ok = await self._client.set_flag(
+            account, password, uid, flag, value, folder=folder
+        )
         if not imap_ok:
             logger.warning(
                 "IMAP flag update failed for UID %d flag=%s value=%s; "
@@ -293,6 +329,45 @@ class EmailService:
             attachment_paths=request.attachment_paths,
         )
         logger.info("Email sent via service to %s", request.to)
+
+    # ------------------------------------------------------------------
+    # Attachment download (on-demand)
+    # ------------------------------------------------------------------
+
+    async def download_attachment(self, uid: int, att_id: int) -> AttachmentRecord:
+        """Download a single attachment from IMAP and persist metadata.
+
+        Args:
+            uid: IMAP UID of the parent email.
+            att_id: Surrogate PK of the AttachmentRecord.
+
+        Returns:
+            Updated :class:`AttachmentRecord` with ``is_downloaded=True``.
+
+        Raises:
+            ValueError: If the attachment or credentials are not found.
+            RuntimeError: If the IMAP download fails.
+        """
+        att = await self._store.get_attachment(att_id)
+        if att is None:
+            raise ValueError(f"Attachment {att_id} not found")
+        if att.is_downloaded and att.local_path:
+            return att  # already cached
+
+        account, password = await self._get_credentials()
+        record = await self._store.get_email(uid)
+        folder = record.folder if record else "INBOX"
+
+        local_path, file_size = await self._client.download_attachment_file(
+            uid, att.filename, account, password, folder=folder
+        )
+        updated = await self._store.mark_attachment_downloaded(
+            att_id, local_path, file_size
+        )
+        if updated is None:
+            raise RuntimeError(f"Failed to update attachment {att_id} after download")
+        logger.info("Downloaded attachment %s for UID %d", att.filename, uid)
+        return updated
 
     # ------------------------------------------------------------------
     # Connection test

@@ -869,7 +869,7 @@ class TestEmailStoreResetCacheFields:
     async def test_reset_cache_fields_clears_html_preserves_has_attachments(
         self, email_store: EmailStore
     ) -> None:
-        """After reset_cache_fields, html_local_path is cleared but has_attachments is preserved."""
+        """reset_cache_fields clears html_local_path; has_attachments is preserved."""
         rec1 = EmailRecord(
             uid=1,
             html_local_path="cache/email/html/1.html",
@@ -974,7 +974,7 @@ class TestLazyFetch:
     async def test_ensure_email_content_fetched_calls_imap_when_not_fetched(
         self, tmp_path: Path
     ) -> None:
-        """ensure_email_content_fetched triggers an IMAP fetch when content_fetched=False."""
+        """Triggers IMAP fetch when content_fetched is False."""
         from agent_core.persistence.profile_store import ProfileStore
         from agent_core.services.email_service import EmailService
 
@@ -1003,7 +1003,7 @@ class TestLazyFetch:
         detail = await service.ensure_email_content_fetched(20)
         assert detail is not None
         mock_client.fetch_email_content.assert_called_once_with(
-            20, "test@example.com", "secret"
+            20, "test@example.com", "secret", folder="INBOX"
         )
         # html_local_path and content_fetched must be updated in the store
         updated = await store.get_email(20)
