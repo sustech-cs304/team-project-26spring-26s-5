@@ -5,7 +5,7 @@ import warnings
 import requests
 from urllib3.exceptions import InsecureRequestWarning
 
-from agent_core.services.profile_provider import get_profile_service, get_profile_store
+from agent_core.api.dependencies import get_profile_service, get_profile_store
 from agent_core.services.profile_service import ProfileService
 
 warnings.filterwarnings("ignore", category=InsecureRequestWarning)
@@ -193,10 +193,9 @@ async def get_all_ddls(profile_service: ProfileService = None) -> dict:
         print(INFO + "Using provided CAS credentials")
     else:
         try:
-            profile_service = await get_profile_service()
+            profile_service = get_profile_service()
         except Exception:
-            # Fallback for contexts where API dependency singletons are not initialized.
-            profile_service = ProfileService(await get_profile_store())
+            profile_service = ProfileService(get_profile_store())
     user_name, pass_word = await profile_service.get_decrypted_profile()
     if user_name == "mock_user_name" and pass_word == "mock_pass_word":
         print(INFO + "Using mock CAS credentials, returning mock data")
