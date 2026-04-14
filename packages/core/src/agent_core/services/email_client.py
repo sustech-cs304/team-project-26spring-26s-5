@@ -25,6 +25,8 @@ from email.utils import parseaddr, parsedate_to_datetime
 from pathlib import Path
 from typing import Any
 
+from pathvalidate import sanitize_filename as _sanitize_filename
+
 from agent_core.logging_utils import get_logger
 from agent_core.models.email import (
     ATTACHMENT_CACHE_DIR,
@@ -405,11 +407,21 @@ class EmailClient:
             filename = _decode_header(filename)
             has_attachments = True
 
+            # Sanitize filename to prevent path traversal
+            filename = (
+                _sanitize_filename(filename, platform="auto") or f"attachment_{uid}"
+            )
+
             # Save to cache
             att_dir = self._data_root / ATTACHMENT_CACHE_DIR / f"uid_{uid}"
             att_dir.mkdir(parents=True, exist_ok=True)
 
-            att_path = att_dir / filename
+            att_path = (att_dir / filename).resolve()
+            # Guard against path traversal: resolved path must stay within att_dir
+            if not str(att_path).startswith(str(att_dir.resolve())):
+                logger.warning("Skipping attachment with unsafe path: %s", filename)
+                continue
+
             payload = part.get_payload(decode=True)
             if payload:
                 att_path.write_bytes(payload)

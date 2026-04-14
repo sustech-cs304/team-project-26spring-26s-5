@@ -143,7 +143,9 @@
     "empty": "暂无邮件",
     "syncSuccess": "已同步 {new} 封新邮件，共 {total} 封",
     "sendSuccess": "邮件发送成功",
-    "credentialsRequired": "请先在设置中配置邮箱账号与密码后再同步或发送邮件。"
+    "credentialsRequired": "请先在设置中配置邮箱账号与密码后再同步或发送邮件。",
+    "credentialsRequiredTitle": "邮箱未配置",
+    "credentialsRequiredDismiss": "确认"
   },
   "errors": {
     "loadSettings": "加载设置失败",

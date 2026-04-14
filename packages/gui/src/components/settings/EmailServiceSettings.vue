@@ -83,8 +83,8 @@ async function handleSave(): Promise<void> {
       email_fetch_days: fetchDays.value,
       auto_sync: autoSync.value,
     })
-  } catch {
-    // silently ignore if email settings save fails
+  } catch (e: unknown) {
+    settingsStore.error = e instanceof Error ? e.message : String(e)
   }
 }
 

@@ -114,6 +114,8 @@ chainlit.md
 **/nonpublic-*
 **/*-nonpublic-*
 **/output
+.github/skills
+.github/copilot-instructions.md
 
 # Runtime databases (auto-created, not part of source)
 *.db

@@ -205,6 +205,25 @@ class EmailStore:
             await session.commit()
         return count
 
+    async def reset_cache_fields(self) -> int:
+        """Reset cached-file references in all EmailRecords.
+
+        Clears only ``html_local_path`` (the cached HTML file pointer).
+        ``has_attachments`` is intentionally preserved because it reflects
+        the IMAP MIME structure (golden truth), not the local cache state.
+        After a cache clear, attachment rows are deleted by
+        :meth:`delete_all_attachments`; the next detail-view or sync will
+        re-fetch them.  Returns the number of records updated.
+        """
+        async with self._session() as session:
+            result = await session.exec(select(EmailRecord))
+            records = list(result.all())
+            for record in records:
+                record.html_local_path = ""
+                session.add(record)
+            await session.commit()
+        return len(records)
+
     # ------------------------------------------------------------------
     # Attachment CRUD
     # ------------------------------------------------------------------

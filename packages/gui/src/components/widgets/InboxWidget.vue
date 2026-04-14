@@ -36,11 +36,22 @@ const composeCc = ref('')
 const composeSubject = ref('')
 const composeBody = ref('')
 
-// Credentials error banner (shown instead of window.alert)
-const credentialsError = ref('')
+// Credentials error modal (spec: show as popup dialog, not inline banner)
+const showCredentialsModal = ref(false)
 
 onMounted(async () => {
   await emailStore.fetchEmails()
+  // Apply auto_sync setting: trigger an IMAP sync if configured
+  try {
+    const settings = await emailStore.fetchSettings()
+    if (settings?.auto_sync) {
+      await emailStore.sync().catch(() => {
+        // Non-fatal: auto-sync failure is silently ignored on mount
+      })
+    }
+  } catch {
+    // Settings fetch failure is non-fatal
+  }
 })
 
 function formatDate(iso: string): string {
@@ -64,13 +75,13 @@ function formatFileSize(bytes: number): string {
 }
 
 async function handleSync(): Promise<void> {
-  credentialsError.value = ''
+  showCredentialsModal.value = false
   try {
     await emailStore.sync()
   } catch (e: unknown) {
     const message = e instanceof Error ? e.message : String(e)
     if (message.includes('EMAIL_CREDENTIALS_MISSING')) {
-      credentialsError.value = t('email.credentialsRequired')
+      showCredentialsModal.value = true
     }
   }
 }
@@ -106,7 +117,7 @@ function handleNewEmail(): void {
 }
 
 async function handleSend(): Promise<void> {
-  credentialsError.value = ''
+  showCredentialsModal.value = false
   try {
     await emailStore.send({
       to: composeTo.value,
@@ -118,7 +129,7 @@ async function handleSend(): Promise<void> {
   } catch (e: unknown) {
     const message = e instanceof Error ? e.message : String(e)
     if (message.includes('EMAIL_CREDENTIALS_MISSING')) {
-      credentialsError.value = t('email.credentialsRequired')
+      showCredentialsModal.value = true
     }
   }
 }
@@ -126,16 +137,33 @@ async function handleSend(): Promise<void> {
 
 <template>
   <div class="flex flex-col h-full">
-    <!-- Credentials error banner -->
+    <!-- Credentials error modal -->
     <div
-      v-if="credentialsError"
-      class="flex items-center justify-between gap-2 px-4 py-2 bg-amber-50 border-b border-amber-200 text-amber-800 text-xs"
-      role="alert"
+      v-if="showCredentialsModal"
+      class="fixed inset-0 z-50 flex items-center justify-center bg-black/30"
+      @click.self="showCredentialsModal = false"
     >
-      <span>{{ credentialsError }}</span>
-      <button class="ml-2 text-amber-600 hover:text-amber-800" @click="credentialsError = ''">
-        ✕
-      </button>
+      <div class="mx-4 w-full max-w-sm rounded-lg bg-white shadow-xl">
+        <div class="flex items-center justify-between border-b border-gray-200 px-4 py-3">
+          <h3 class="text-sm font-semibold text-gray-700">
+            {{ t('email.credentialsRequiredTitle') }}
+          </h3>
+          <button class="text-gray-400 hover:text-gray-600" @click="showCredentialsModal = false">
+            ✕
+          </button>
+        </div>
+        <div class="px-4 py-4">
+          <p class="text-sm text-gray-600">{{ t('email.credentialsRequired') }}</p>
+        </div>
+        <div class="flex justify-end border-t border-gray-200 px-4 py-3">
+          <button
+            class="px-4 py-1.5 text-sm font-medium text-white bg-blue-600 rounded-lg hover:bg-blue-700"
+            @click="showCredentialsModal = false"
+          >
+            {{ t('email.credentialsRequiredDismiss') }}
+          </button>
+        </div>
+      </div>
     </div>
 
     <!-- ===== COMPOSE VIEW ===== -->

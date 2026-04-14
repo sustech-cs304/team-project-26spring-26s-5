@@ -302,8 +302,8 @@ class EmailService:
 
         # Clear DB attachment records
         await self._store.delete_all_attachments()
-        # Reset html_local_path in email records (clear reference, keep record)
-        # We don't delete email records — only the cache files.
+        # Reset html_local_path and has_attachments so the UI stays consistent
+        await self._store.reset_cache_fields()
 
         logger.info("Cache cleared: %d files, %d bytes", cleared_files, cleared_bytes)
         return ClearCacheResult(

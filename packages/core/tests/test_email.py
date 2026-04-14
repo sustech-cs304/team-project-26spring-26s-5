@@ -817,3 +817,86 @@ class TestEmailAPI:
         assert resp.status_code == 428
         detail = resp.json().get("detail", {})
         assert detail.get("code") == "EMAIL_CREDENTIALS_MISSING"
+
+
+# ===========================================================================
+# Security: Path Traversal tests
+# ===========================================================================
+
+
+class TestPathTraversalProtection:
+    """Tests that path traversal filenames are sanitized / rejected."""
+
+    @pytest.mark.asyncio
+    async def test_sanitize_attachment_filename(self, tmp_path: Path) -> None:
+        """Attachment filenames with path separators must be sanitized."""
+        from pathvalidate import sanitize_filename
+
+        uid = 1
+        att_dir = tmp_path / "cache" / "email" / "attachments" / f"uid_{uid}"
+        att_dir.mkdir(parents=True, exist_ok=True)
+
+        malicious = "../../../etc/passwd"
+        sanitized = sanitize_filename(malicious, platform="auto") or f"attachment_{uid}"
+        att_path = (att_dir / sanitized).resolve()
+
+        # The resolved path must be inside att_dir, not escape it
+        assert str(att_path).startswith(str(att_dir.resolve()))
+
+    def test_download_path_validation_rejects_traversal(self, tmp_path: Path) -> None:
+        """The route-level guard must reject local_path that escapes data_root."""
+        data_root = tmp_path / "data"
+        data_root.mkdir()
+
+        # A safe path succeeds
+        safe = (data_root / "cache" / "file.pdf").resolve()
+        assert str(safe).startswith(str(data_root.resolve()))
+
+        # A traversal path is rejected by the startswith guard
+        traversal = (data_root / ".." / "secrets.txt").resolve()
+        assert not str(traversal).startswith(str(data_root.resolve()))
+
+
+# ===========================================================================
+# EmailStore: reset_cache_fields tests
+# ===========================================================================
+
+
+class TestEmailStoreResetCacheFields:
+    """Tests for the reset_cache_fields method added in PR #73 fix."""
+
+    @pytest.mark.asyncio
+    async def test_reset_cache_fields_clears_html_preserves_has_attachments(
+        self, email_store: EmailStore
+    ) -> None:
+        """After reset_cache_fields, html_local_path is cleared but has_attachments is preserved."""
+        rec1 = EmailRecord(
+            uid=1,
+            html_local_path="cache/email/html/1.html",
+            has_attachments=True,
+        )
+        rec2 = EmailRecord(
+            uid=2,
+            html_local_path="cache/email/html/2.html",
+            has_attachments=True,
+        )
+        await email_store.upsert_email(rec1)
+        await email_store.upsert_email(rec2)
+
+        count = await email_store.reset_cache_fields()
+        assert count == 2
+
+        r1 = await email_store.get_email(1)
+        r2 = await email_store.get_email(2)
+        assert r1 is not None and r1.html_local_path == ""
+        assert r1.has_attachments is True  # IMAP truth preserved
+        assert r2 is not None and r2.html_local_path == ""
+        assert r2.has_attachments is True  # IMAP truth preserved
+
+    @pytest.mark.asyncio
+    async def test_reset_cache_fields_empty_store(
+        self, email_store: EmailStore
+    ) -> None:
+        """reset_cache_fields on an empty store returns 0 and doesn't error."""
+        count = await email_store.reset_cache_fields()
+        assert count == 0

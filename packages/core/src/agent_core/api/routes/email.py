@@ -157,7 +157,10 @@ async def download_attachment(
 
     from pathlib import Path
 
-    full_path = Path(service._data_root) / att.local_path
+    cache_root = Path(service._data_root).resolve()
+    full_path = (Path(service._data_root) / att.local_path).resolve()
+    if not str(full_path).startswith(str(cache_root)):
+        raise HTTPException(status_code=400, detail="Invalid attachment path")
     if not full_path.is_file():
         raise HTTPException(status_code=404, detail=_ERR_FILE_NOT_FOUND)
     return FileResponse(

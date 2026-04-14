@@ -107,10 +107,15 @@ async def init_dependencies(config: AgentConfig | None = None) -> None:
     _profile_service = ProfileService(_profile_store)
 
     # Email subsystem
+    import tempfile
     from pathlib import Path
 
-    email_db = str(Path(_config.db_path).with_name("email.db"))
-    data_root = str(Path(_config.db_path).parent)
+    if _config.db_path == ":memory:":
+        email_db = ":memory:"
+        data_root = tempfile.mkdtemp()
+    else:
+        email_db = str(Path(_config.db_path).with_name("email.db"))
+        data_root = str(Path(_config.db_path).parent)
     _email_store = EmailStore(email_db)
     await _email_store.initialize()
     _email_service = EmailService(
@@ -150,6 +155,14 @@ async def shutdown_dependencies() -> None:
     _email_service = None
     _agent = None
     _config = None
+    # Reset provider-module singletons so tools don't point at closed stores
+    from agent_core.persistence.email_provider import (
+        set_email_service,
+        set_email_store,
+    )
+
+    await set_email_store(None)
+    await set_email_service(None)
 
 
 def get_agent() -> ReactAgent:

@@ -143,7 +143,9 @@
     "empty": "No emails",
     "syncSuccess": "Synced {new} new email(s), {total} total",
     "sendSuccess": "Email sent successfully",
-    "credentialsRequired": "Please configure your email account and password in Settings first."
+    "credentialsRequired": "Please configure your email account and password in Settings first.",
+    "credentialsRequiredTitle": "Email Credentials Not Configured",
+    "credentialsRequiredDismiss": "OK"
   },
   "errors": {
     "loadSettings": "Failed to load settings",
