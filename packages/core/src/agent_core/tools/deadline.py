@@ -112,7 +112,12 @@ _MOCK_EXAMS: list[dict[str, str]] = [
 
 
 async def get_announcements() -> str:
-    """Fetch course announcements from Blackboard (mock).
+    """Fetch course deadlines from Blackboard and format as announcements.
+
+    Authenticates via CAS using credentials stored in the user profile,
+    then retrieves deadlines from all enrolled courses.  Each deadline is
+    converted into an announcement-style dict with ``course``, ``title``,
+    ``content``, and ``date`` (UTC+8) fields.
 
     Returns:
         JSON array of announcement objects with course, title, content, date.

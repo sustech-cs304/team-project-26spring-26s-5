@@ -1,3 +1,11 @@
+"""Blackboard integration — CAS login and deadline fetching.
+
+Authenticates via SUSTech CAS, then fetches course deadlines from the
+Blackboard Learn REST API.  All public functions carry full type
+annotations (mypy strict mode).
+"""
+
+import asyncio
 import json
 import re
 import warnings
@@ -7,7 +15,8 @@ import requests
 from requests import Session
 from urllib3.exceptions import InsecureRequestWarning
 
-from agent_core.api.dependencies import get_profile_service, get_profile_store
+from agent_core.api.dependencies import get_profile_service
+from agent_core.logging_utils import get_logger
 from agent_core.services.profile_service import ProfileService
 
 warnings.filterwarnings("ignore", category=InsecureRequestWarning)
@@ -18,13 +27,15 @@ UA = (
 )
 HEADERS: dict[str, str] = {"user-agent": UA, "x-requested-with": "XMLHttpRequest"}
 HEADERS_BB: dict[str, str] = {
+HEADERS: dict[str, str] = {"user-agent": UA, "x-requested-with": "XMLHttpRequest"}
+HEADERS_BB: dict[str, str] = {
     "Accept": (
         "text/html,application/xhtml+xml,application/xml;q=0.9,"
         "image/avif,image/webp,image/apng,*/*;q=0.8,"
         "application/signed-exchange;v=b3;q=0.7"
     ),
     "Accept-Encoding": "gzip, deflate, br, zstd",
-    "Accept-Language": "zh-CN,zh;q=0.9",
+    "Accept-Language": "en-US,en;q=0.9",
     "Cache-Control": "max-age=0",
     "Connection": "keep-alive",
     "Host": "bb.sustech.edu.cn",
@@ -67,7 +78,6 @@ def cas_login(sid: str, pwd: str) -> Session | None:
     :return: Logged-in Session object, returns None on failure
     """
     session = requests.Session()
-    session.verify = False
     session.headers.update(HEADERS)
 
     try:
@@ -75,19 +85,24 @@ def cas_login(sid: str, pwd: str) -> Session | None:
             "https://cas.sustech.edu.cn/cas/login?"
             "service=https%3A%2F%2Fbb.sustech.edu.cn/"
         )
-        req = session.get(login_url)
-        assert req.status_code == 200
+        req = session.get(login_url, timeout=_REQUEST_TIMEOUT)
+        if req.status_code != 200:
+            logger.error(
+                "CAS login page returned status %d", req.status_code
+            )
+            return None
     except Exception as ex:
         print(f"Cannot access CAS, please check network connection ({ex})")
+        logger.error("Cannot access CAS, please check network connection (%s)", ex)
         return None
 
     try:
         execution = re.findall(r'''name="execution" value="(.+?)"''', req.text)[0]
     except IndexError:
-        print("Failed to extract CAS execution parameter")
+        logger.error("Failed to extract CAS execution parameter")
         return None
 
-    data = {
+    data: dict[str, str] = {
         "username": sid,
         "password": pwd,
         "execution": execution,
@@ -96,80 +111,102 @@ def cas_login(sid: str, pwd: str) -> Session | None:
     }
 
     try:
-        req = session.post(login_url, data=data, allow_redirects=False)
+        req = session.post(
+            login_url, data=data, allow_redirects=False, timeout=_REQUEST_TIMEOUT
+        )
         if req.status_code == 500:
-            print("CAS service internal error")
+            logger.error("CAS service internal error")
             return None
 
         if "Location" not in req.headers:
-            print("Invalid username or password")
+            logger.error("Invalid username or password")
             return None
 
-        resp = session.get(req.headers["Location"], allow_redirects=True)
-        session.get(f"{BB_BASE_URL}/learn/", headers=HEADERS_BB)
+        resp = session.get(
+            req.headers["Location"], allow_redirects=True, timeout=_REQUEST_TIMEOUT
+        )
+        session.get(
+            f"{BB_BASE_URL}/learn/", headers=HEADERS_BB, timeout=_REQUEST_TIMEOUT
+        )
         if "bb" in resp.url:
-            print("CAS login successful, Blackboard session established")
+            logger.info("CAS login successful, Blackboard session established")
             return session
         else:
-            print("CAS login failed to redirect to Blackboard")
+            logger.error("CAS login failed to redirect to Blackboard")
             return None
     except Exception as ex:
-        print(f"CAS login exception: {ex}")
+        logger.error("CAS login exception: %s", ex)
         return None
 
 
-def get_bb_courses(session: Session) -> list[CourseItem]:
+def get_bb_courses(session: requests.Session) -> list[dict[str, Any]]:
+    """Retrieve the list of enrolled courses from the Blackboard calendar API.
+
+    Args:
+        session: An authenticated :class:`requests.Session`.
+
+    Returns:
+        List of course dictionaries (each has at least ``id`` and ``name``).
+    """
     try:
         url = f"{BB_API_ENDPOINT}/calendars"
-        resp = session.get(url, headers={**HEADERS_BB, "Referer": f"{BB_BASE_URL}/"})
+        resp = session.get(
+            url,
+            headers={**HEADERS_BB, "Referer": f"{BB_BASE_URL}/"},
+            timeout=_REQUEST_TIMEOUT,
+        )
 
         if resp.status_code != 200:
-            print(
-                f"Failed to get course list: {resp.status_code} - {resp.text}"
+            logger.error(
+                "Failed to get course list: %d - %s", resp.status_code, resp.text
             )
             return []
 
-        data: Any = resp.json()
-        if not isinstance(data, dict) or not data.get("results"):
+        data: dict[str, Any] = resp.json()
+        if not data.get("results"):
             return []
 
-        courses: list[CourseItem] = [
-            item
-            for item in data["results"]
-            if isinstance(item, dict)
-            and isinstance(item.get("id"), str)
-            and isinstance(item.get("name"), str)
-            and item["id"].startswith("_")
+        courses: list[dict[str, Any]] = [
+            item for item in data["results"] if item["id"].startswith("_")
         ]
-        print(f"Retrieved {len(courses)} courses")
+        logger.info("Retrieved %d courses", len(courses))
         return courses
     except Exception as ex:
-        print(f"Exception when getting course list: {ex}")
+        logger.error("Exception when getting course list: %s", ex)
         return []
 
 
-def get_course_ddls(session: Session, course_id: str) -> list[DeadlineItem]:
-    """
-    Get all deadlines (assignments, quizzes, due dates, etc.) for a single course
-    :param session: Logged-in Session object
-    :param course_id: Course ID
-    :return: List of deadlines for the course
+def get_course_ddls(
+    session: requests.Session, course_id: str
+) -> list[dict[str, str]]:
+    """Fetch deadlines for a single course from the gradebook API.
+
+    Args:
+        session: An authenticated :class:`requests.Session`.
+        course_id: Blackboard course ID.
+
+    Returns:
+        List of deadline dicts with ``title`` and ``dueDate`` keys.
     """
     try:
         url = f"{BB_API_ENDPOINT_V2}/courses/{course_id}/gradebook/columns"
-        resp = session.get(url, headers={**HEADERS_BB, "Referer": f"{BB_BASE_URL}/"})
+        resp = session.get(
+            url,
+            headers={**HEADERS_BB, "Referer": f"{BB_BASE_URL}/"},
+            timeout=_REQUEST_TIMEOUT,
+        )
 
         if resp.status_code != 200:
-            print(
-                f"Failed to get course grades: {resp.status_code} - {resp.text}"
+            logger.error(
+                "Failed to get course grades: %d - %s", resp.status_code, resp.text
             )
             return []
 
-        data: Any = resp.json()
-        if not isinstance(data, dict) or not data.get("results"):
+        data: dict[str, Any] = resp.json()
+        if not data.get("results"):
             return []
 
-        ddls: list[DeadlineItem] = []
+        ddls: list[dict[str, str]] = []
         for item in data["results"]:
             if (
                 isinstance(item, dict)
@@ -180,11 +217,19 @@ def get_course_ddls(session: Session, course_id: str) -> list[DeadlineItem]:
                 ddls.append({"title": item["name"], "dueDate": item["grading"]["due"]})
         return ddls
     except Exception as ex:
-        print(f"Exception when getting course grades: {ex}")
+        logger.error("Exception when getting course grades: %s", ex)
         return []
 
 
-def decorate_cookies(session: Session) -> Session:
+def decorate_cookies(session: requests.Session) -> requests.Session:
+    """Set additional cookies required by Blackboard.
+
+    Args:
+        session: Authenticated session to decorate.
+
+    Returns:
+        The same session (mutated in-place) with extra cookies set.
+    """
     session.cookies.set("COOKIE_CONSENT_ACCEPTED", "true", domain="bb.sustech.edu.cn")
     session.cookies.set("CdnSignedValidation", "false", domain="bb.sustech.edu.cn")
     session.cookies.set(
@@ -196,47 +241,73 @@ def decorate_cookies(session: Session) -> Session:
     return session
 
 
-MOCK_BB_DATA: BlackboardDeadlines = {
+MOCK_BB_DATA: dict[str, list[dict[str, str]]] = {
     "Mock Course": [
         {"title": "Mock Assignment 1", "dueDate": "2026-07-02T08:00:00.000Z"}
     ],
 }
 
 
-async def get_all_ddls(
-    profile_service: ProfileService | None = None,
-) -> BlackboardDeadlines:
-    """
-    Get all deadlines for all courses.
+def _fetch_all_ddls_sync(
+    user_name: str, pass_word: str
+) -> dict[str, list[dict[str, str]]]:
+    """Blocking helper that performs CAS login and fetches deadlines.
 
-    CAS credentials are loaded from profile settings.
-    If credentials are missing or CAS login fails, raise directly.
-    :return: Dictionary of all courses' deadlines
+    Runs synchronous ``requests`` calls.  Intended to be called inside
+    :func:`asyncio.to_thread` so the event loop is not blocked.
+
+    Raises:
+        RuntimeError: If CAS login fails.
     """
-    if profile_service is not None:
-        print("Using provided CAS credentials")
-    else:
-        try:
-            profile_service = get_profile_service()
-        except Exception:
-            profile_service = ProfileService(get_profile_store())
-    user_name, pass_word = await profile_service.get_decrypted_profile()
-    if user_name == "mock_user_name" and pass_word == "mock_pass_word":
-        print("Using mock CAS credentials, returning mock data")
-        return MOCK_BB_DATA
     session = cas_login(user_name, pass_word)
-
     if not session:
         raise RuntimeError(
             f"CAS login failed ({user_name}, {'*' * len(pass_word)}). "
             "Please verify your CAS account/password in Settings."
         )
 
-    # If login successful, fetch data
     session = decorate_cookies(session)
     courses = get_bb_courses(session)
-    all_ddls: BlackboardDeadlines = {}
+    all_ddls: dict[str, list[dict[str, str]]] = {}
     for course in courses:
         all_ddls[course["name"]] = get_course_ddls(session, course["id"])
 
     return all_ddls
+
+
+async def get_all_ddls(
+    profile_service: ProfileService | None = None,
+) -> dict[str, list[dict[str, str]]]:
+    """Fetch all course deadlines from Blackboard.
+
+    CAS credentials are loaded from profile settings.  If *profile_service*
+    is not supplied, the shared singleton is used.
+
+    Args:
+        profile_service: Optional explicit :class:`ProfileService` instance.
+
+    Returns:
+        Mapping of course name to a list of deadline dicts.
+
+    Raises:
+        RuntimeError: If CAS login fails or credentials are missing.
+    """
+    if profile_service is not None:
+        logger.info("Using provided ProfileService instance")
+    else:
+        try:
+            profile_service = get_profile_service()
+        except RuntimeError as exc:
+            raise RuntimeError(
+                "ProfileService is not initialised. "
+                "Ensure the application lifespan has started."
+            ) from exc
+
+    user_name, pass_word = await profile_service.get_decrypted_profile()
+
+    if user_name == "mock_user_name" and pass_word == "mock_pass_word":
+        logger.info("Using mock CAS credentials, returning mock data")
+        return MOCK_BB_DATA
+
+    # Run blocking HTTP I/O in a thread to avoid stalling the event loop
+    return await asyncio.to_thread(_fetch_all_ddls_sync, user_name, pass_word)
