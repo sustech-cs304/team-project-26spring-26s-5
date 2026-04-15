@@ -175,7 +175,7 @@ async function toggle(key: SectionKey): Promise<void> {
       class="flex flex-col items-center justify-center h-full text-gray-400"
     >
       <BookOpen class="w-12 h-12 mb-2 opacity-50" />
-      <p class="text-sm">No content to display</p>
+      <p class="text-sm">{{ t('widgets.courseCardsEmpty') }}</p>
     </div>
 
     <!-- Single section: render content directly without accordion header -->
