@@ -211,19 +211,39 @@ class EmailClient:
     ) -> EmailRecord | None:
         """Fetch metadata for a single email (synchronous, no file I/O).
 
-        Only parses headers, flags, plain-text body, and checks whether
-        attachments are present in the MIME structure.  HTML and attachment
-        files are **not** downloaded here — they are fetched lazily on the
-        first detail view via :meth:`fetch_email_content`.
+        Fetches only IMAP flags and message headers (``RFC822.HEADER``), which
+        is much faster than downloading full RFC822 bodies.  HTML and
+        attachment files are **not** downloaded here — they are fetched lazily
+        on the first detail view via :meth:`fetch_email_content`.
+
+        .. note::
+            Tencent Exmail places ``FLAGS`` **after** the RFC822 literal in the
+            combined ``FETCH (UID RFC822 FLAGS)`` response (as a trailing bytes
+            item), making it invisible to the standard metadata parser.  Using
+            ``(UID FLAGS RFC822.HEADER)`` forces the server to include FLAGS
+            **inside** the metadata tuple where :meth:`_parse_flags_from_meta`
+            can read it reliably.
         """
         try:
-            status, msg_data = imap.fetch(msg_num, "(UID RFC822 FLAGS)")
+            # Use RFC822.HEADER (headers only, no body) with FLAGS listed first.
+            # Tencent Exmail IMAP returns FLAGS inside the metadata tuple when
+            # the fetch spec starts with FLAGS, but puts them in a trailing
+            # unparsed bytes item when RFC822 comes first.  Header-only fetch
+            # is also significantly faster for large mailboxes.
+            status, msg_data = imap.fetch(msg_num, "(UID FLAGS RFC822.HEADER)")
             if status != "OK" or not msg_data:
+                logger.warning(
+                    "IMAP FETCH returned non-OK status for msg %s: %s",
+                    msg_num,
+                    status,
+                )
                 return None
 
-            uid_meta, raw_email = self._extract_fetch_payload(msg_data)
-            if not raw_email:
-                logger.warning("Skipping email %s: missing RFC822 payload", msg_num)
+            uid_meta, raw_header = self._extract_fetch_payload(msg_data)
+            if not raw_header:
+                logger.warning(
+                    "Skipping email %s: missing RFC822.HEADER payload", msg_num
+                )
                 return None
 
             uid = self._parse_uid_from_meta(uid_meta)
@@ -234,12 +254,29 @@ class EmailClient:
                 return None
 
             flags_str = self._parse_flags_from_meta(uid_meta)
+            if not flags_str and flags_str != "":
+                # Empty string is fine (no flags set); log only when the FLAGS
+                # field is genuinely absent from the response metadata.
+                logger.debug(
+                    "FLAGS not found in metadata for UID %s (msg %s); raw uid_meta=%r",
+                    uid,
+                    msg_num,
+                    uid_meta[:200],
+                )
             is_seen = "\\Seen" in flags_str
             is_flagged = "\\Flagged" in flags_str
             is_answered = "\\Answered" in flags_str
+            logger.debug(
+                "UID %s flags: seen=%s flagged=%s answered=%s (raw=%r)",
+                uid,
+                is_seen,
+                is_flagged,
+                is_answered,
+                flags_str,
+            )
 
-            # Parse email message
-            msg = email.message_from_bytes(raw_email, policy=policy.default)
+            # Parse MIME headers (no body parts in RFC822.HEADER)
+            msg = email.message_from_bytes(raw_header, policy=policy.default)
 
             # Extract headers
             subject = _decode_header(msg.get("Subject"))
@@ -249,11 +286,16 @@ class EmailClient:
             date_str = _parse_date(msg.get("Date"))
             message_id = msg.get("Message-ID", "")
 
-            # Extract plain-text body only; HTML is fetched lazily
-            body_text, _ = self._extract_body(msg)
+            # body_text is not available from header-only fetch; it will be
+            # populated lazily when the user opens the email (ensure_email_
+            # content_fetched → mark_content_fetched writes body_text).
+            body_text = ""
 
-            # Detect attachments from MIME structure without saving files
-            has_attachments = self._has_attachments(msg)
+            # Heuristic attachment detection from outer Content-Type header.
+            # multipart/mixed is the standard container for emails with regular
+            # file attachments.  This is less precise than walking the full MIME
+            # tree but avoids downloading RFC822 bodies during list sync.
+            has_attachments = msg.get_content_type() == "multipart/mixed"
 
             return EmailRecord(
                 uid=uid,
@@ -488,7 +530,7 @@ class EmailClient:
 
     async def fetch_email_content(
         self, uid: int, account: str, password: str, folder: str = "INBOX"
-    ) -> tuple[str, list[AttachmentRecord]]:
+    ) -> tuple[str, list[AttachmentRecord], str]:
         """Fetch and cache HTML body + attachments for a specific email UID.
 
         This is the on-demand half of the lazy-fetch pattern.  It opens a
@@ -502,11 +544,13 @@ class EmailClient:
             password: Email password / auth code.
 
         Returns:
-            ``(html_local_path, attachment_records)`` where *html_local_path*
-            is the relative path to the cached HTML file (empty string if the
-            email has no HTML part) and *attachment_records* is the list of
+            ``(html_local_path, attachment_records, body_text)`` where
+            *html_local_path* is the relative path to the cached HTML file
+            (empty string if the email has no HTML part),
+            *attachment_records* is the list of
             :class:`~agent_core.models.email.AttachmentRecord` objects for
-            saved attachments.
+            saved attachments, and *body_text* is the extracted plain-text
+            body (empty string when unavailable).
 
         Raises:
             RuntimeError: If the IMAP fetch fails or the email is not found.
@@ -517,13 +561,14 @@ class EmailClient:
 
     def _sync_fetch_email_content(
         self, uid: int, account: str, password: str, folder: str = "INBOX"
-    ) -> tuple[str, list[AttachmentRecord]]:
+    ) -> tuple[str, list[AttachmentRecord], str]:
         """Synchronous IMAP fetch for a single email's full content.
 
-        Opens the mailbox in read-write mode (not readonly) so that fetching
-        RFC822 naturally sets the ``\\Seen`` flag on the IMAP server — this
-        is the standard IMAP behavior and ensures that the next sync sees the
-        correct server-side read state.
+        Opens the mailbox in read-write mode so that the explicit
+        ``UID STORE +FLAGS (\\Seen)`` call in the caller (via
+        :meth:`ensure_email_content_fetched`) can mark the message as read.
+        Tencent Exmail does **not** auto-set ``\\Seen`` on an RFC822 fetch,
+        so the explicit STORE is the only reliable method.
         """
         context = ssl.create_default_context()
         imap = imaplib.IMAP4_SSL(
@@ -553,8 +598,8 @@ class EmailClient:
 
             msg = email.message_from_bytes(raw_email, policy=policy.default)
 
-            # Save HTML
-            _, html_body = self._extract_body(msg)
+            # Save HTML; also capture body_text for immediate persistence
+            body_text, html_body = self._extract_body(msg)
             html_local_path = ""
             if html_body:
                 html_local_path = self._save_html_cache(uid, html_body)
@@ -564,7 +609,7 @@ class EmailClient:
             self._process_body_attachments(msg, uid, folder=folder)
             attachment_records = list(self._last_attachment_records)
 
-            return html_local_path, attachment_records
+            return html_local_path, attachment_records, body_text
         finally:
             try:
                 imap.close()

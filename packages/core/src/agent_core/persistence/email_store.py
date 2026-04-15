@@ -198,8 +198,12 @@ class EmailStore:
                 # Update fields from the incoming (IMAP-derived) record, but
                 # preserve locally-computed fields that are never populated by
                 # the header-only sync fetch.
+                # NOTE: is_seen is intentionally NOT preserved so that a
+                # "mark unread" action from another client (which clears
+                # \Seen on the IMAP server) is reflected correctly on the
+                # next sync.
                 _preserve_if_truthy = frozenset(
-                    {"content_fetched", "html_local_path", "is_seen"}
+                    {"content_fetched", "html_local_path", "body_text"}
                 )
                 for field_name in EmailRecord.model_fields:
                     if field_name in ("uid", "folder"):
@@ -378,12 +382,18 @@ class EmailStore:
         return len(records)
 
     async def mark_content_fetched(
-        self, uid: int, html_local_path: str, folder: str = "INBOX"
+        self,
+        uid: int,
+        html_local_path: str,
+        body_text: str = "",
+        folder: str = "INBOX",
     ) -> bool:
-        """Mark an email's content as fetched and store the HTML path.
+        """Mark an email's content as fetched, store the HTML path and body text.
 
         Called by the service layer after a successful on-demand IMAP fetch.
         Uses the composite key ``(uid, folder)``.
+        *body_text* is optional; when provided it is persisted so the record
+        can serve text snippets without further I/O.
         Returns *True* if the record was found and updated.
         """
         async with self._session() as session:
@@ -398,6 +408,8 @@ class EmailStore:
                 return False
             record.html_local_path = html_local_path
             record.content_fetched = True
+            if body_text:
+                record.body_text = body_text
             session.add(record)
             await session.commit()
         return True

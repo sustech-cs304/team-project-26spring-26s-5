@@ -225,14 +225,17 @@ class EmailService:
 
         if not record.content_fetched:
             account, password = await self._get_credentials()
-            html_local_path, att_records = await self._client.fetch_email_content(
+            result = await self._client.fetch_email_content(
                 uid, account, password, folder=record.folder
             )
+            html_local_path, att_records, body_text = result
             # Persist attachment records
             for att in att_records:
                 await self._store.upsert_attachment(att)
-            # Mark the email record as fetched
-            await self._store.mark_content_fetched(uid, html_local_path, folder=folder)
+            # Mark the email record as fetched (also persists body_text)
+            await self._store.mark_content_fetched(
+                uid, html_local_path, body_text=body_text, folder=folder
+            )
             # Explicitly mark the email as read on the IMAP server.
             # RFC 3501 says RFC822 fetch in R/W mode SHOULD set \Seen
             # implicitly, but Tencent Enterprise Email (and some other

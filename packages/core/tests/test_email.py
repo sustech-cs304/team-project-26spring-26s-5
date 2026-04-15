@@ -988,7 +988,7 @@ class TestLazyFetch:
 
         mock_client = AsyncMock()
         mock_client.fetch_email_content = AsyncMock(
-            return_value=("cache/email/html/20.html", [])
+            return_value=("cache/email/html/20.html", [], "body text")
         )
         mock_profile = AsyncMock(spec=ProfileStore)
         mock_profile.get_profile.return_value = MagicMock(
