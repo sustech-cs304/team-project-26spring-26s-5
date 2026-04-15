@@ -206,8 +206,11 @@ async def evaluate_quiz(
                 )
             else:
                 # short_answer
-                score = float(parsed.get("score", 0.0))
-                score = max(0.0, min(10.0, score))
+                raw_score = float(parsed.get("score", 0.0))
+                raw_score = max(0.0, min(10.0, raw_score))
+                max_score_for_q = question.score if question.score is not None else 10.0
+                max_score_for_q = max(0.0, max_score_for_q)
+                score = (raw_score / 10.0) * max_score_for_q
 
                 evaluations[question_id] = QuestionEvaluation(
                     score=score,
