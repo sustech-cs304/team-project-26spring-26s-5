@@ -55,8 +55,10 @@ export const useEmailStore = defineStore('email', () => {
   /** True while an email detail is being fetched (open-email loading overlay). */
   const selectingEmail = ref(false)
 
-  /** AbortController used to cancel an in-progress selectEmail fetch. */
-  let selectAbortController: AbortController | null = null
+  /** AbortController used to cancel an in-progress selectEmail fetch.
+   * Note: signal is not currently threaded through getEmailDetail, so
+   * cancelSelectEmail acts as a UI-state reset only. */
+  let _selectInProgress = false
 
   /** Set of attachment IDs currently being downloaded. */
   const downloadingAtts = ref<Set<number>>(new Set())
@@ -130,11 +132,7 @@ export const useEmailStore = defineStore('email', () => {
 
   /** Select and load email detail (shows full-panel loading overlay). */
   async function selectEmail(uid: number): Promise<void> {
-    // Cancel any in-progress fetch
-    if (selectAbortController) {
-      selectAbortController.abort()
-    }
-    selectAbortController = new AbortController()
+    _selectInProgress = true
     selectingEmail.value = true
     error.value = null
     try {
@@ -147,20 +145,16 @@ export const useEmailStore = defineStore('email', () => {
         if (inList) inList.is_seen = true
       }
     } catch (e: unknown) {
-      if (e instanceof Error && e.name === 'AbortError') return
       error.value = e instanceof Error ? e.message : String(e)
     } finally {
       selectingEmail.value = false
-      selectAbortController = null
+      _selectInProgress = false
     }
   }
 
-  /** Cancel the in-progress email open fetch. */
+  /** Cancel the in-progress email open fetch (resets UI state only). */
   function cancelSelectEmail(): void {
-    if (selectAbortController) {
-      selectAbortController.abort()
-      selectAbortController = null
-    }
+    _selectInProgress = false
     selectingEmail.value = false
   }
 

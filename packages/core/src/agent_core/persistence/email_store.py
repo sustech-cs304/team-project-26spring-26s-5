@@ -440,15 +440,16 @@ class EmailStore:
             return att
 
     async def upsert_attachment(self, att: AttachmentRecord) -> AttachmentRecord:
-        """Insert or update an attachment (dedup by email_uid + filename).
+        """Insert or update an attachment (dedup by uid + folder + filename).
 
-        If an attachment with the same ``email_uid`` and ``filename``
-        already exists, the existing row is updated.  This prevents
+        If an attachment with the same ``email_uid``, ``email_folder``, and
+        ``filename`` already exists, the existing row is updated.  This prevents
         duplicate attachment records on repeated syncs.
         """
         async with self._session() as session:
             statement = select(AttachmentRecord).where(
                 AttachmentRecord.email_uid == att.email_uid,
+                AttachmentRecord.email_folder == att.email_folder,
                 AttachmentRecord.filename == att.filename,
             )
             result = await session.exec(statement)

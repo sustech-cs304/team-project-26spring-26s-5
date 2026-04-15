@@ -231,7 +231,7 @@ async def _get_credentials(self) -> tuple[str, str]:
     ...
 ```
 
-从 `ProfileStore` 获取加密存储的 `email_account` / `email_password`。若未配置则抛出 `ValueError`，Controller 捕获后返回 HTTP 422。
+从 `ProfileStore` 获取加密存储的 `email_account` / `email_password`。若未配置则抛出 `ValueError`，Controller 捕获后返回 HTTP 428（`EMAIL_CREDENTIALS_MISSING`）。
 
 ### 5.2 邮件同步流程
 
@@ -271,8 +271,8 @@ ensure_email_content_fetched(uid, folder)
 | 标志 | 行为 |
 |------|------|
 | `SEEN / FLAGGED / ANSWERED` | `client.set_flag()` → `store.update_flags()` |
-| `DELETED=True` | `client.set_flag(DELETED)` → `client.expunge()` → `store.delete_email()` |
-| `SPAM=True` | `client.copy_to_folder(src=folder, dst="Junk")` → `client.set_flag(DELETED)` → `client.expunge()` → `store.delete_email()` |
+| `DELETED=True` | `client.set_flag(DELETED)` → `client.expunge()` → `store.update_flags(folder=Trash)` |
+| `SPAM=True` | `client.copy_to_folder(src=folder, dst="Junk")` → `client.set_flag(DELETED)` → `client.expunge()` → `store.update_flags(folder=Spam)` |
 
 ### 5.5 附件下载（download_attachment）
 
@@ -312,10 +312,10 @@ download_attachment(uid, att_id)
 
 ```python
 def _raise_credentials_http_error(exc: ValueError) -> None:
-    # 未配置凭据 → HTTP 422 Unprocessable Entity
+    # 未配置凭据 → HTTP 428 Precondition Required + {code: EMAIL_CREDENTIALS_MISSING}
 ```
 
-凭据未配置时，所有需要 IMAP 的端点返回 422，前端 InboxWidget 显示设置引导弹窗。
+凭据未配置时，所有需要 IMAP 的端点返回 428（`EMAIL_CREDENTIALS_MISSING`），前端 InboxWidget 显示设置引导弹窗。
 
 
 ---

@@ -13,26 +13,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     - deadline display in 3 views (timeline, week, month)
 - Deprecated Chainlit POC frontend.
 - Email Agent Feature:
-    - Created IMAP/SMTP email client (`email_client.py`) with full protocol support
-    - Blocking I/O offloaded to threads via `asyncio.to_thread` for non-blocking UI
-    - CID inline image rewriting — embedded images now render in email HTML view
-    - `content_id` field on `AttachmentRecord` for CID-to-URL mapping
-    - Attachment deduplication via upsert prevents duplicates on repeated sync
-    - Email settings panel enhanced with fetch period, auto-sync toggle, test connection, and clear cache
-    - i18n keys added for all new email settings UI (en + zh)
-    - 73 backend email tests passing
-- Email A006 improvements:
-    - Multi-folder view: INBOX / Sent / Starred (virtual) / Trash / Spam sidebar in InboxWidget
-    - Loading overlay with cancel button while opening email body (non-blocking select)
-    - Body-only lazy fetch: regular attachments stored as stubs and fetched on demand
-    - Per-attachment download UI: spinner while downloading, inline link when ready
-    - Rich-text compose editor using WangEditor v5 (replaces plain textarea)
-    - Flag actions: mark unread / move to trash / mark as spam from detail view
-    - Non-blocking star/unstar with toast notifications
-    - Settings credentials error shown as modal popup
-    - Backend: `folder` parameter propagated through all IMAP operations
-    - Backend: `expunge` + `copy_to_folder` IMAP helpers for trash/spam operations
-    - Vite build: WangEditor Vue3 compat shim for default-import incompatibility
+    - Full IMAP/SMTP integration with async I/O (`asyncio.to_thread`), CID inline image rewriting, and attachment deduplication
+    - Multi-folder inbox (INBOX / Sent / Starred / Trash / Spam), lazy attachment fetch on demand, and per-attachment download UI
+    - Rich-text compose with WangEditor v5; flag actions (mark unread / trash / spam) from detail view
+    - Settings panel with fetch period, auto-sync toggle, test connection, and clear cache
+    - Security fixes: path traversal guard via `Path.relative_to()`, typed `AttachmentNotFoundError`, correct HTTP 428/404/503 status codes
+    - 73 backend email tests; i18n coverage (en + zh)
 
 ## [0.1.0] - 2025-04-01
 - Project Initialization:

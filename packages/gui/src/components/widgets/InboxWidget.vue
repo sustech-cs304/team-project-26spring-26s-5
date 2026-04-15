@@ -290,7 +290,7 @@ async function handleSend(): Promise<void> {
         </div>
         <div>
           <label class="block text-xs font-medium text-gray-600 mb-1">{{ t('email.body') }}</label>
-          <ComposeEditor v-model="composeHtmlBody" :placeholder="t('email.editorPlaceholder')" />
+          <ComposeEditor v-model="composeHtmlBody" :placeholder="t('compose.editorPlaceholder')" />
         </div>
       </div>
 

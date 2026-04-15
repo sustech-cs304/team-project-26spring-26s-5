@@ -41,6 +41,14 @@ from agent_core.services.email_client import EmailClient
 logger = get_logger("services.email")
 
 
+class AttachmentNotFoundError(ValueError):
+    """Raised when a requested attachment ID does not exist in the store."""
+
+    def __init__(self, att_id: int) -> None:
+        self.att_id = att_id
+        super().__init__(f"Attachment {att_id} not found")
+
+
 class EmailService:
     """High-level email operations consumed by controllers and tools.
 
@@ -371,12 +379,13 @@ class EmailService:
             Updated :class:`AttachmentRecord` with ``is_downloaded=True``.
 
         Raises:
-            ValueError: If the attachment or credentials are not found.
+            AttachmentNotFoundError: If the attachment ID does not exist.
+            ValueError: If credentials are not configured.
             RuntimeError: If the IMAP download fails.
         """
         att = await self._store.get_attachment(att_id)
         if att is None:
-            raise ValueError(f"Attachment {att_id} not found")
+            raise AttachmentNotFoundError(att_id)
         if att.is_downloaded and att.local_path:
             return att  # already cached
 
@@ -449,7 +458,8 @@ class EmailService:
 
         # Clear DB attachment records
         await self._store.delete_all_attachments()
-        # Reset html_local_path and has_attachments so the UI stays consistent
+        # Reset html_local_path / content_fetched so the UI stays consistent.
+        # Note: has_attachments is preserved — it reflects IMAP truth, not cache state.
         await self._store.reset_cache_fields()
 
         logger.info("Cache cleared: %d files, %d bytes", cleared_files, cleared_bytes)

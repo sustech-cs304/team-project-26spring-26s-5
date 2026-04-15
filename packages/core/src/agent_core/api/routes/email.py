@@ -21,7 +21,7 @@ from agent_core.models.email import (
     SendEmailRequest,
     UpdateFlagRequest,
 )
-from agent_core.services.email_service import EmailService
+from agent_core.services.email_service import AttachmentNotFoundError, EmailService
 
 logger = get_logger("api.email")
 
@@ -121,12 +121,15 @@ async def get_email_detail(
     Implements the lazy-fetch pattern: if the email content has not been
     downloaded yet (or was cleared via cache-clear), this endpoint triggers
     an on-demand IMAP fetch before returning.  If credentials are not
-    configured or the IMAP fetch fails, a 503 is returned so the frontend
-    can surface the error to the user.
+    configured, a 428 is returned with EMAIL_CREDENTIALS_MISSING so the
+    frontend can surface the settings guidance.  If the IMAP fetch fails
+    for other reasons, a 503 is returned.
     """
     try:
         detail = await service.ensure_email_content_fetched(uid, folder=folder)
-    except (ValueError, RuntimeError) as exc:
+    except ValueError as exc:
+        _raise_credentials_http_error(exc)
+    except RuntimeError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     if detail is None:
         raise HTTPException(status_code=404, detail=_ERR_EMAIL_NOT_FOUND)
@@ -176,8 +179,10 @@ async def download_attachment(
 
     cache_root = Path(service._data_root).resolve()
     full_path = (Path(service._data_root) / att.local_path).resolve()
-    if not str(full_path).startswith(str(cache_root)):
-        raise HTTPException(status_code=400, detail="Invalid attachment path")
+    try:
+        full_path.relative_to(cache_root)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail="Invalid attachment path") from exc
     if not full_path.is_file():
         raise HTTPException(status_code=404, detail=_ERR_FILE_NOT_FOUND)
     return FileResponse(
@@ -201,6 +206,8 @@ async def trigger_attachment_download(
     """
     try:
         return await service.download_attachment(uid, att_id, folder=folder)
+    except AttachmentNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
     except ValueError as exc:
         _raise_credentials_http_error(exc)
     except Exception as exc:
