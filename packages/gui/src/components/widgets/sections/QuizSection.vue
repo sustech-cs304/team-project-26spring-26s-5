@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { HelpCircle, CheckCircle2, XCircle, RotateCcw, Eye, EyeOff, Loader2 } from 'lucide-vue-next'
 import { useI18n } from 'vue-i18n'
 import {
@@ -25,6 +25,17 @@ const showAnswers = ref(false)
 const isEvaluating = ref(false)
 const useAiGrading = ref(true)
 const evaluationResults = ref<Record<string, QuestionEvaluation>>({})
+
+// Reset state when questions change (e.g., new quiz arrives)
+watch(
+  () => props.questions,
+  () => {
+    userAnswers.value = {}
+    submitted.value = false
+    showAnswers.value = false
+    evaluationResults.value = {}
+  },
+)
 
 // Pre-compute evaluations once per question (avoids repeated getEvaluation calls in template)
 const questionsWithEval = computed(() =>
