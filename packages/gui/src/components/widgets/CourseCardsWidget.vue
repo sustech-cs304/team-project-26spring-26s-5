@@ -1,10 +1,13 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { BookOpen, HelpCircle, FileText, ChevronDown } from 'lucide-vue-next'
+import { useI18n } from 'vue-i18n'
 import CourseSection from './sections/CourseSection.vue'
 import QuizSection from './sections/QuizSection.vue'
 import DocumentAnalysisSection from './sections/DocumentAnalysisSection.vue'
 import type { CourseInfo, QuizQuestion } from './types'
+
+const { t } = useI18n()
 
 // ========== Props ==========
 const props = defineProps<{
@@ -16,7 +19,7 @@ type SectionKey = 'courses' | 'questions' | 'analysis'
 
 interface Section {
   key: SectionKey
-  label: string
+  labelKey: string
   color: string
   icon: typeof BookOpen
   count: number
@@ -27,7 +30,7 @@ const courses = computed<CourseInfo[]>(() =>
   Array.isArray(props.data.courses) ? (props.data.courses as CourseInfo[]) : [],
 )
 
-const title = computed(() => (props.data.title as string) || '练习题')
+const title = computed(() => (props.data.title as string) || t('quiz.defaultTitle'))
 const questions = computed<QuizQuestion[]>(() => {
   const q = props.data.questions
   return Array.isArray(q) ? (q as QuizQuestion[]) : []
@@ -58,7 +61,7 @@ const availableSections = computed<Section[]>(() => {
   if (courses.value.length > 0) {
     sections.push({
       key: 'courses',
-      label: '课程推荐',
+      labelKey: 'quiz.courseRecommend',
       color: '#3b82f6',
       icon: BookOpen,
       count: courses.value.length,
@@ -67,7 +70,7 @@ const availableSections = computed<Section[]>(() => {
   if (questions.value.length > 0) {
     sections.push({
       key: 'questions',
-      label: '练习题',
+      labelKey: 'widgets.quiz',
       color: '#8b5cf6',
       icon: HelpCircle,
       count: questions.value.length,
@@ -76,13 +79,19 @@ const availableSections = computed<Section[]>(() => {
   if (summary.value || keyPoints.value.length > 0) {
     sections.push({
       key: 'analysis',
-      label: '文档分析',
+      labelKey: 'quiz.documentAnalysis',
       color: '#10b981',
       icon: FileText,
       count: keyPoints.value.length || (summary.value ? 1 : 0),
     })
   }
   return sections
+})
+
+const firstSection = computed<Section | null>(() => {
+  const sections = availableSections.value
+  if (sections.length === 0) return null
+  return sections[0] ?? null
 })
 
 // Initialize expansion state based on number of sections
@@ -95,16 +104,16 @@ const availableSections = computed<Section[]>(() => {
 const hasInitializedOnce = ref(false)
 
 const initExpansion = (sections: Section[]) => {
+  const first = sections[0]
+  if (!first) return
   const count = sections.length
   if (count === 1) {
-    expandedSections.value.add(sections[0].key)
+    expandedSections.value.add(first.key)
   } else if (count === 3) {
     // all collapsed (default empty set)
   } else {
     // 2 sections: expand first one
-    if (sections.length > 0) {
-      expandedSections.value.add(sections[0].key)
-    }
+    expandedSections.value.add(first.key)
   }
 }
 
@@ -113,7 +122,11 @@ watch(
   (newSections, oldSections) => {
     // Only auto-expand when going from "no content" to "has content"
     // oldSections is undefined on the first call with { immediate: true }
-    if (!hasInitializedOnce.value && newSections.length > 0 && (!oldSections || oldSections.length === 0)) {
+    if (
+      !hasInitializedOnce.value &&
+      newSections.length > 0 &&
+      (!oldSections || oldSections.length === 0)
+    ) {
       hasInitializedOnce.value = true
       initExpansion(newSections)
     }
@@ -157,16 +170,16 @@ async function toggle(key: SectionKey): Promise<void> {
     </div>
 
     <!-- Single section: render content directly without accordion header -->
-    <div v-else-if="availableSections.length === 1" class="h-full overflow-y-auto">
+    <div v-else-if="firstSection" class="h-full overflow-y-auto">
       <QuizSection
-        v-if="availableSections[0].key === 'questions'"
+        v-if="firstSection.key === 'questions'"
         :title="title"
         :questions="questions"
         :quiz-type="quizType"
       />
-      <CourseSection v-else-if="availableSections[0].key === 'courses'" :courses="courses" />
+      <CourseSection v-else-if="firstSection.key === 'courses'" :courses="courses" />
       <DocumentAnalysisSection
-        v-else-if="availableSections[0].key === 'analysis'"
+        v-else-if="firstSection.key === 'analysis'"
         :summary="summary"
         :key-points="keyPoints"
         :difficult-concepts="difficultConcepts"
@@ -177,7 +190,12 @@ async function toggle(key: SectionKey): Promise<void> {
     </div>
 
     <!-- Multiple sections: use accordion -->
-    <div v-else v-for="section in availableSections" :key="section.key" class="border-b border-gray-100">
+    <div
+      v-else
+      v-for="section in availableSections"
+      :key="section.key"
+      class="border-b border-gray-100"
+    >
       <!-- Accordion header -->
       <button
         class="w-full flex items-center gap-3 px-4 py-3 bg-white hover:bg-gray-50 transition-colors text-left"
@@ -191,7 +209,7 @@ async function toggle(key: SectionKey): Promise<void> {
           <component :is="section.icon" class="w-4 h-4" />
         </span>
         <!-- Title -->
-        <span class="flex-1 text-sm font-semibold text-gray-800">{{ section.label }}</span>
+        <span class="flex-1 text-sm font-semibold text-gray-800">{{ t(section.labelKey) }}</span>
         <!-- Count badge -->
         <span
           class="text-xs px-2 py-0.5 rounded-full font-medium"
@@ -209,7 +227,11 @@ async function toggle(key: SectionKey): Promise<void> {
       <!-- Accordion content -->
       <div
         v-show="isExpanded(section.key)"
-        :ref="(el) => { sectionRefs[section.key] = el as HTMLElement }"
+        :ref="
+          (el) => {
+            sectionRefs[section.key] = el as HTMLElement
+          }
+        "
         class="overflow-y-auto"
         :class="section.key === 'questions' ? 'max-h-[60vh]' : 'max-h-[50vh]'"
       >

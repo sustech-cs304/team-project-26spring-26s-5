@@ -1,6 +1,9 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { FileText, BookOpen, Lightbulb, AlertCircle, Hash } from 'lucide-vue-next'
+
+const { t } = useI18n()
 
 const props = defineProps<{
   summary: string
@@ -25,7 +28,7 @@ const formattedLength = computed(() => {
     <div class="flex items-center justify-between">
       <div class="flex items-center gap-2">
         <FileText class="w-5 h-5 text-purple-600" />
-        <h3 class="font-semibold text-gray-800">Document Analysis</h3>
+        <h3 class="font-semibold text-gray-800">{{ t('course.documentAnalysis') }}</h3>
       </div>
       <div class="flex items-center gap-2">
         <span class="text-xs text-gray-400 bg-gray-100 px-2 py-0.5 rounded uppercase">
@@ -41,7 +44,7 @@ const formattedLength = computed(() => {
     <div v-if="summary">
       <h4 class="flex items-center gap-2 text-sm font-medium text-gray-700 mb-2">
         <BookOpen class="w-4 h-4 text-purple-500" />
-        Summary
+        {{ t('course.summary') }}
       </h4>
       <div class="bg-purple-50 border-l-3 border-purple-400 rounded-r-lg p-4 text-sm text-gray-700">
         <p class="whitespace-pre-wrap">{{ summary }}</p>
@@ -52,7 +55,7 @@ const formattedLength = computed(() => {
     <div v-if="keyPoints.length > 0">
       <h4 class="flex items-center gap-2 text-sm font-medium text-gray-700 mb-2">
         <Lightbulb class="w-4 h-4 text-yellow-500" />
-        Key Points
+        {{ t('course.keyPoints') }}
       </h4>
       <div class="space-y-2">
         <div
@@ -74,7 +77,7 @@ const formattedLength = computed(() => {
     <div v-if="difficultConcepts.length > 0">
       <h4 class="flex items-center gap-2 text-sm font-medium text-gray-700 mb-2">
         <AlertCircle class="w-4 h-4 text-orange-500" />
-        Concepts to Review
+        {{ t('course.conceptsToReview') }}
       </h4>
       <div class="flex flex-wrap gap-2">
         <span
@@ -91,7 +94,7 @@ const formattedLength = computed(() => {
     <div v-if="suggestedTopics.length > 0">
       <h4 class="flex items-center gap-2 text-sm font-medium text-gray-700 mb-2">
         <Hash class="w-4 h-4 text-green-500" />
-        Suggested Study Topics
+        {{ t('course.suggestedStudyTopics') }}
       </h4>
       <div class="flex flex-wrap gap-2">
         <span

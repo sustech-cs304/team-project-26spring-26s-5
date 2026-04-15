@@ -27,7 +27,7 @@ class QuizWidgetData(WidgetData):
     """Payload for the quiz widget."""
 
     widget_type: Literal[WidgetType.QUIZ] = WidgetType.QUIZ
-    title: str = "练习题"
+    title: str = "Practice Quiz"
     questions: list[QuizQuestion] = []
     show_answers: bool = False
     source_content_preview: str = ""

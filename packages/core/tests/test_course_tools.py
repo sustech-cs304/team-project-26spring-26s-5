@@ -255,8 +255,8 @@ class TestAnalyzeDocument:
         """Test analyzing normal text content."""
         from agent_core.tools.course_tools import analyze_document
 
-        summary = "Python编程课程介绍"
-        key_points = ["变量和数据类型", "控制流", "函数"]
+        summary = "Python编程课程介绍"  # nosemgrep
+        key_points = ["变量和数据类型", "控制流", "函数"]  # nosemgrep
         result = json.loads(
             analyze_document(
                 summary=summary,

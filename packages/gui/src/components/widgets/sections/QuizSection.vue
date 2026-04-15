@@ -1,14 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import {
-  HelpCircle,
-  CheckCircle2,
-  XCircle,
-  RotateCcw,
-  Eye,
-  EyeOff,
-  Loader2,
-} from 'lucide-vue-next'
+import { HelpCircle, CheckCircle2, XCircle, RotateCcw, Eye, EyeOff, Loader2 } from 'lucide-vue-next'
+import { useI18n } from 'vue-i18n'
 import {
   evaluateQuiz,
   type QuizQuestionForEval,
@@ -16,6 +9,8 @@ import {
   type QuestionEvaluation,
 } from '@/api/agent'
 import type { QuizQuestion } from '../types'
+
+const { t, locale } = useI18n()
 
 const props = defineProps<{
   title: string
@@ -41,8 +36,8 @@ const questionsWithEval = computed(() =>
 
 const totalQuestions = computed(() => props.questions.length)
 
-const answeredCount = computed(() =>
-  props.questions.filter((q) => userAnswers.value[q.id] !== undefined).length,
+const answeredCount = computed(
+  () => props.questions.filter((q) => userAnswers.value[q.id] !== undefined).length,
 )
 
 const allAnswered = computed(() => answeredCount.value >= totalQuestions.value)
@@ -108,6 +103,10 @@ const scoreText = computed(() => {
   return `${totalScore.value}/${maxScore.value}`
 })
 
+const scoreLabel = computed(() => {
+  return t('quiz.score', { text: scoreText.value })
+})
+
 function isCorrect(question: QuizQuestion): boolean | null {
   if (!submitted.value) return null
   if (question.type === 'short_answer') {
@@ -132,6 +131,34 @@ function getQuestionState(question: QuizQuestion): 'correct' | 'wrong' | 'unansw
 function selectAnswer(questionId: number, answer: string): void {
   if (submitted.value) return
   userAnswers.value[questionId] = answer
+}
+
+function getQuizTypeLabel(type: string): string {
+  const typeMap: Record<string, string> = {
+    multiple_choice: t('quiz.typeMultipleChoice'),
+    true_false: t('quiz.typeTrueFalse'),
+    fill_blank: t('quiz.typeFillBlank'),
+    short_answer: t('quiz.typeShortAnswer'),
+    mixed: t('quiz.typeMixed'),
+  }
+  return typeMap[type] || type
+}
+
+function getQuestionTypeLabel(type: string): string {
+  const typeMap: Record<string, string> = {
+    multiple_choice: t('quiz.typeMultipleChoice'),
+    true_false: t('quiz.typeTrueFalse'),
+    fill_blank: t('quiz.typeFillBlank'),
+    short_answer: t('quiz.typeShortAnswer'),
+  }
+  return typeMap[type] || type
+}
+
+function getPlaceholder(type: string): string {
+  if (type === 'fill_blank') {
+    return t('quiz.placeholderFillBlank')
+  }
+  return t('quiz.placeholderShortAnswer')
 }
 
 async function submitQuiz(): Promise<void> {
@@ -164,6 +191,7 @@ async function submitQuiz(): Promise<void> {
       questionsForApi,
       userAnswersForApi,
       useAiGrading.value,
+      locale.value,
     )
     evaluationResults.value = result.evaluations
   } catch (err) {
@@ -183,7 +211,7 @@ async function submitQuiz(): Promise<void> {
         evaluationResults.value[String(q.id)] = {
           score: 0,
           standard_answer: q.correct_answer,
-          analysis: '（评估服务暂时不可用，请查看参考答案后自行评判）',
+          analysis: t('quiz.serviceUnavailableManual'),
           total_score_included: q.type === 'short_answer' ? false : true,
         }
       }
@@ -203,7 +231,16 @@ function toggleShowAnswers(): void {
 }
 
 function defaultScore(q: QuizQuestion): number {
-  return q.score ?? (q.type === 'multiple_choice' ? 3 : q.type === 'true_false' ? 1 : q.type === 'fill_blank' ? 5 : 10)
+  return (
+    q.score ??
+    (q.type === 'multiple_choice'
+      ? 3
+      : q.type === 'true_false'
+        ? 1
+        : q.type === 'fill_blank'
+          ? 5
+          : 10)
+  )
 }
 </script>
 
@@ -222,7 +259,7 @@ function defaultScore(q: QuizQuestion): number {
           @click="toggleShowAnswers"
         >
           <component :is="showAnswers ? EyeOff : Eye" class="w-3.5 h-3.5" />
-          {{ showAnswers ? '隐藏答案' : '显示答案' }}
+          {{ showAnswers ? t('quiz.hideAnswers') : t('quiz.showAnswers') }}
         </button>
       </div>
       <!-- Progress bar -->
@@ -261,14 +298,14 @@ function defaultScore(q: QuizQuestion): number {
           >
             {{ scorePercent }}%
           </div>
-          <div class="text-xs text-gray-500">得分 ({{ scoreText }})</div>
+          <div class="text-xs text-gray-500">{{ scoreLabel }}</div>
         </div>
         <button
           class="flex items-center gap-1.5 px-3 py-2 bg-white border border-gray-200 rounded-lg text-sm text-gray-600 hover:bg-gray-50 transition-colors"
           @click="resetQuiz"
         >
           <RotateCcw class="w-4 h-4" />
-          重新答题
+          {{ t('quiz.resetQuiz') }}
         </button>
       </div>
       <!-- Quiz type badge -->
@@ -283,17 +320,7 @@ function defaultScore(q: QuizQuestion): number {
             'bg-gray-50 text-gray-600': quizType === 'mixed',
           }"
         >
-          {{
-            quizType === 'multiple_choice'
-              ? '单选题'
-              : quizType === 'true_false'
-                ? '判断题'
-                : quizType === 'fill_blank'
-                  ? '填空题'
-                  : quizType === 'short_answer'
-                    ? '简答题'
-                    : '混合题型'
-          }}
+          {{ getQuizTypeLabel(quizType) }}
         </span>
       </div>
     </div>
@@ -305,7 +332,7 @@ function defaultScore(q: QuizQuestion): number {
         class="flex flex-col items-center justify-center py-12 text-gray-400"
       >
         <HelpCircle class="w-12 h-12 mb-2" />
-        <p class="text-sm">暂无题目</p>
+        <p class="text-sm">{{ t('quiz.noQuestions') }}</p>
       </div>
 
       <template v-else>
@@ -319,228 +346,231 @@ function defaultScore(q: QuizQuestion): number {
             'border-gray-200': getQuestionState(question) === 'unanswered',
           }"
         >
-        <!-- Question header -->
-        <div class="p-4 border-b border-gray-100">
-          <div class="flex items-start gap-3">
-            <span
-              class="flex-shrink-0 w-7 h-7 flex items-center justify-center rounded-full text-xs font-medium"
-              :class="{
-                'bg-green-100 text-green-700': getQuestionState(question) === 'correct',
-                'bg-red-100 text-red-700': getQuestionState(question) === 'wrong',
-                'bg-purple-100 text-purple-700': getQuestionState(question) === 'unanswered',
-              }"
-            >
-              {{ index + 1 }}
-            </span>
-            <div class="flex-1 min-w-0">
-              <p class="text-sm text-gray-800 font-medium leading-relaxed whitespace-pre-wrap">
-                {{ question.question }}
-              </p>
+          <!-- Question header -->
+          <div class="p-4 border-b border-gray-100">
+            <div class="flex items-start gap-3">
               <span
-                class="inline-block mt-1.5 px-2 py-0.5 text-xs rounded-full"
+                class="flex-shrink-0 w-7 h-7 flex items-center justify-center rounded-full text-xs font-medium"
                 :class="{
-                  'bg-blue-50 text-blue-600': question.type === 'multiple_choice',
-                  'bg-green-50 text-green-600': question.type === 'true_false',
-                  'bg-orange-50 text-orange-600': question.type === 'fill_blank',
-                  'bg-purple-50 text-purple-600': question.type === 'short_answer',
+                  'bg-green-100 text-green-700': getQuestionState(question) === 'correct',
+                  'bg-red-100 text-red-700': getQuestionState(question) === 'wrong',
+                  'bg-purple-100 text-purple-700': getQuestionState(question) === 'unanswered',
                 }"
               >
-                {{
-                  question.type === 'multiple_choice'
-                    ? '单选题'
-                    : question.type === 'true_false'
-                      ? '判断题'
-                      : question.type === 'fill_blank'
-                        ? '填空题'
-                        : '简答题'
-                }}
-                {{ defaultScore(question) }}分
+                {{ index + 1 }}
               </span>
-              <!-- fill_blank and short_answer score badge — uses pre-cached evaluation -->
-              <span
-                v-if="
-                  submitted &&
-                  (question.type === 'fill_blank' || question.type === 'short_answer') &&
-                  question.evaluation
-                "
-                class="inline-block ml-1.5 px-2 py-0.5 text-xs rounded-full"
-                :class="
-                  question.evaluation!.score >= 7
-                    ? 'bg-green-100 text-green-700'
-                    : question.evaluation!.score >= 5
-                      ? 'bg-yellow-100 text-yellow-700'
-                      : 'bg-red-100 text-red-700'
-                "
-              >
-                {{ question.evaluation!.score }}/{{
-                  question.score ?? (question.type === 'fill_blank' ? 5 : 10)
-                }}
-              </span>
-            </div>
-            <!-- Result icon -->
-            <div v-if="submitted" class="flex-shrink-0">
-              <CheckCircle2 v-if="isCorrect(question) === true" class="w-5 h-5 text-green-600" />
-              <XCircle v-else-if="isCorrect(question) === false" class="w-5 h-5 text-red-600" />
-            </div>
-          </div>
-        </div>
-
-        <!-- Options (for multiple_choice and true_false) -->
-        <div
-          v-if="question.type === 'multiple_choice' || question.type === 'true_false'"
-          class="p-4 space-y-2"
-        >
-          <button
-            v-for="(option, optIndex) in question.options"
-            :key="optIndex"
-            class="w-full flex items-center gap-3 p-3 rounded-lg border text-left transition-all duration-150"
-            :class="{
-              'border-green-300 bg-green-100': showAnswers && option === question.correct_answer,
-              'border-red-300 bg-red-100':
-                showAnswers &&
-                userAnswers[question.id] === option &&
-                option !== question.correct_answer,
-              'border-blue-300 bg-blue-50': !showAnswers && userAnswers[question.id] === option,
-              'border-gray-200 hover:border-purple-300 hover:bg-purple-50':
-                !showAnswers && userAnswers[question.id] !== option,
-              'border-gray-200 cursor-default': submitted && userAnswers[question.id] !== option,
-            }"
-            :disabled="submitted"
-            @click="selectAnswer(question.id, option)"
-          >
-            <span
-              class="flex-shrink-0 w-5 h-5 rounded-full border-2 flex items-center justify-center transition-colors"
-              :class="{
-                'border-green-500 bg-green-500': showAnswers && option === question.correct_answer,
-                'border-red-500 bg-red-500':
-                  showAnswers &&
-                  userAnswers[question.id] === option &&
-                  option !== question.correct_answer,
-                'border-blue-500 bg-blue-500': !showAnswers && userAnswers[question.id] === option,
-                'border-gray-300': !showAnswers && userAnswers[question.id] !== option,
-                'border-gray-300 bg-gray-100': submitted && userAnswers[question.id] !== option,
-              }"
-            >
-              <span
-                v-if="!showAnswers && userAnswers[question.id] === option"
-                class="w-2 h-2 rounded-full bg-white"
-              />
-              <CheckCircle2
-                v-if="showAnswers && option === question.correct_answer"
-                class="w-3 h-3 text-white"
-              />
-            </span>
-            <span
-              class="text-sm"
-              :class="{
-                'text-green-700 font-medium': showAnswers && option === question.correct_answer,
-                'text-red-700':
-                  showAnswers &&
-                  userAnswers[question.id] === option &&
-                  option !== question.correct_answer,
-                'text-gray-700':
-                  !showAnswers ||
-                  (userAnswers[question.id] !== option && option !== question.correct_answer),
-              }"
-            >
-              {{ option }}
-            </span>
-          </button>
-        </div>
-
-        <!-- Fill blank and short answer input -->
-        <div v-if="question.type === 'fill_blank' || question.type === 'short_answer'" class="p-4">
-          <div v-if="!submitted" class="mb-3">
-            <textarea
-              v-model="userAnswers[question.id]"
-              class="w-full p-3 border border-gray-200 rounded-lg text-sm resize-none focus:outline-none focus:ring-2 focus:ring-purple-300 focus:border-purple-300 transition-colors"
-              rows="3"
-              :placeholder="question.type === 'fill_blank' ? '请填入空白处的答案...' : '请输入你的答案...'"
-            />
-          </div>
-          <div v-if="submitted">
-            <div class="mb-3 p-3 bg-gray-50 border border-gray-200 rounded-lg">
-              <div class="text-xs text-gray-500 mb-1">你的答案</div>
-              <div class="text-sm text-gray-700 whitespace-pre-wrap">
-                {{ userAnswers[question.id] || '（未作答）' }}
-              </div>
-            </div>
-            <div v-if="isEvaluating" class="flex items-center justify-center py-4 text-gray-400">
-              <Loader2 class="w-5 h-5 animate-spin mr-2" />
-              <span class="text-sm">AI 评分中...</span>
-            </div>
-            <template v-else-if="question.evaluation">
-              <!-- Standard answer -->
-              <div class="mb-2 p-3 bg-green-50 border border-green-200 rounded-lg">
-                <div class="text-xs text-green-600 font-medium mb-1">参考答案</div>
-                <div class="text-sm text-green-700">
-                  {{ question.evaluation!.standard_answer }}
-                </div>
-              </div>
-              <!-- Score -->
-              <div
-                v-if="question.evaluation!.total_score_included !== false"
-                class="mb-2 text-center"
-              >
+              <div class="flex-1 min-w-0">
+                <p class="text-sm text-gray-800 font-medium leading-relaxed whitespace-pre-wrap">
+                  {{ question.question }}
+                </p>
                 <span
-                  class="text-2xl font-bold"
+                  class="inline-block mt-1.5 px-2 py-0.5 text-xs rounded-full"
+                  :class="{
+                    'bg-blue-50 text-blue-600': question.type === 'multiple_choice',
+                    'bg-green-50 text-green-600': question.type === 'true_false',
+                    'bg-orange-50 text-orange-600': question.type === 'fill_blank',
+                    'bg-purple-50 text-purple-600': question.type === 'short_answer',
+                  }"
+                >
+                  {{ getQuestionTypeLabel(question.type) }} {{ defaultScore(question)
+                  }}{{ t('quiz.score').replace('{text}', '').replace('(', '').replace(')', '') }}
+                </span>
+                <!-- fill_blank and short_answer score badge — uses pre-cached evaluation -->
+                <span
+                  v-if="
+                    submitted &&
+                    (question.type === 'fill_blank' || question.type === 'short_answer') &&
+                    question.evaluation
+                  "
+                  class="inline-block ml-1.5 px-2 py-0.5 text-xs rounded-full"
                   :class="
                     question.evaluation!.score >= 7
-                      ? 'text-green-600'
+                      ? 'bg-green-100 text-green-700'
                       : question.evaluation!.score >= 5
-                        ? 'text-yellow-600'
-                        : 'text-red-600'
+                        ? 'bg-yellow-100 text-yellow-700'
+                        : 'bg-red-100 text-red-700'
                   "
                 >
-                  {{ question.evaluation!.score }}
+                  {{ question.evaluation!.score }}/{{
+                    question.score ?? (question.type === 'fill_blank' ? 5 : 10)
+                  }}
                 </span>
-                <span class="text-gray-400 text-lg"
-                  >/{{ question.score ?? (question.type === 'fill_blank' ? 5 : 10) }}</span
-                >
               </div>
-              <div
-                v-if="question.evaluation!.total_score_included === false"
-                class="text-center text-gray-400 text-sm mb-2"
-              >
-                （未启用AI评分，不计入总分）
+              <!-- Result icon -->
+              <div v-if="submitted" class="flex-shrink-0">
+                <CheckCircle2 v-if="isCorrect(question) === true" class="w-5 h-5 text-green-600" />
+                <XCircle v-else-if="isCorrect(question) === false" class="w-5 h-5 text-red-600" />
               </div>
-              <!-- Analysis -->
-              <div
-                v-if="question.evaluation!.analysis"
-                class="p-3 bg-purple-50 border border-purple-100 rounded-lg"
+            </div>
+          </div>
+
+          <!-- Options (for multiple_choice and true_false) -->
+          <div
+            v-if="question.type === 'multiple_choice' || question.type === 'true_false'"
+            class="p-4 space-y-2"
+          >
+            <button
+              v-for="(option, optIndex) in question.options"
+              :key="optIndex"
+              class="w-full flex items-center gap-3 p-3 rounded-lg border text-left transition-all duration-150"
+              :class="{
+                'border-green-300 bg-green-100': showAnswers && option === question.correct_answer,
+                'border-red-300 bg-red-100':
+                  showAnswers &&
+                  userAnswers[question.id] === option &&
+                  option !== question.correct_answer,
+                'border-blue-300 bg-blue-50': !showAnswers && userAnswers[question.id] === option,
+                'border-gray-200 hover:border-purple-300 hover:bg-purple-50':
+                  !showAnswers && userAnswers[question.id] !== option,
+                'border-gray-200 cursor-default': submitted && userAnswers[question.id] !== option,
+              }"
+              :disabled="submitted"
+              @click="selectAnswer(question.id, option)"
+            >
+              <span
+                class="flex-shrink-0 w-5 h-5 rounded-full border-2 flex items-center justify-center transition-colors"
+                :class="{
+                  'border-green-500 bg-green-500':
+                    showAnswers && option === question.correct_answer,
+                  'border-red-500 bg-red-500':
+                    showAnswers &&
+                    userAnswers[question.id] === option &&
+                    option !== question.correct_answer,
+                  'border-blue-500 bg-blue-500':
+                    !showAnswers && userAnswers[question.id] === option,
+                  'border-gray-300': !showAnswers && userAnswers[question.id] !== option,
+                  'border-gray-300 bg-gray-100': submitted && userAnswers[question.id] !== option,
+                }"
               >
-                <div class="text-xs text-purple-600 font-medium mb-1">得分点 / 失分点分析</div>
+                <span
+                  v-if="!showAnswers && userAnswers[question.id] === option"
+                  class="w-2 h-2 rounded-full bg-white"
+                />
+                <CheckCircle2
+                  v-if="showAnswers && option === question.correct_answer"
+                  class="w-3 h-3 text-white"
+                />
+              </span>
+              <span
+                class="text-sm"
+                :class="{
+                  'text-green-700 font-medium': showAnswers && option === question.correct_answer,
+                  'text-red-700':
+                    showAnswers &&
+                    userAnswers[question.id] === option &&
+                    option !== question.correct_answer,
+                  'text-gray-700':
+                    !showAnswers ||
+                    (userAnswers[question.id] !== option && option !== question.correct_answer),
+                }"
+              >
+                {{ option }}
+              </span>
+            </button>
+          </div>
+
+          <!-- Fill blank and short answer input -->
+          <div
+            v-if="question.type === 'fill_blank' || question.type === 'short_answer'"
+            class="p-4"
+          >
+            <div v-if="!submitted" class="mb-3">
+              <textarea
+                v-model="userAnswers[question.id]"
+                class="w-full p-3 border border-gray-200 rounded-lg text-sm resize-none focus:outline-none focus:ring-2 focus:ring-purple-300 focus:border-purple-300 transition-colors"
+                rows="3"
+                :placeholder="getPlaceholder(question.type)"
+              />
+            </div>
+            <div v-if="submitted">
+              <div class="mb-3 p-3 bg-gray-50 border border-gray-200 rounded-lg">
+                <div class="text-xs text-gray-500 mb-1">{{ t('quiz.yourAnswer') }}</div>
                 <div class="text-sm text-gray-700 whitespace-pre-wrap">
-                  {{ question.evaluation!.analysis }}
+                  {{ userAnswers[question.id] || t('quiz.notAnswered') }}
                 </div>
               </div>
-            </template>
-            <div
-              v-else
-              class="p-3 bg-gray-50 border border-gray-200 rounded-lg text-center text-sm text-gray-500"
-            >
-              评分暂不可用，请查看参考答案自行评判
+              <div v-if="isEvaluating" class="flex items-center justify-center py-4 text-gray-400">
+                <Loader2 class="w-5 h-5 animate-spin mr-2" />
+                <span class="text-sm">{{ t('quiz.aiGrading') }}</span>
+              </div>
+              <template v-else-if="question.evaluation">
+                <!-- Standard answer -->
+                <div class="mb-2 p-3 bg-green-50 border border-green-200 rounded-lg">
+                  <div class="text-xs text-green-600 font-medium mb-1">
+                    {{ t('quiz.referenceAnswer') }}
+                  </div>
+                  <div class="text-sm text-green-700">
+                    {{ question.evaluation!.standard_answer }}
+                  </div>
+                </div>
+                <!-- Score -->
+                <div
+                  v-if="question.evaluation!.total_score_included !== false"
+                  class="mb-2 text-center"
+                >
+                  <span
+                    class="text-2xl font-bold"
+                    :class="
+                      question.evaluation!.score >= 7
+                        ? 'text-green-600'
+                        : question.evaluation!.score >= 5
+                          ? 'text-yellow-600'
+                          : 'text-red-600'
+                    "
+                  >
+                    {{ question.evaluation!.score }}
+                  </span>
+                  <span class="text-gray-400 text-lg"
+                    >/{{ question.score ?? (question.type === 'fill_blank' ? 5 : 10) }}</span
+                  >
+                </div>
+                <div
+                  v-if="question.evaluation!.total_score_included === false"
+                  class="text-center text-gray-400 text-sm mb-2"
+                >
+                  {{ t('quiz.aiGradingDisabled') }}
+                </div>
+                <!-- Analysis -->
+                <div
+                  v-if="question.evaluation!.analysis"
+                  class="p-3 bg-purple-50 border border-purple-100 rounded-lg"
+                >
+                  <div class="text-xs text-purple-600 font-medium mb-1">
+                    {{ t('quiz.analysisLabel') }}
+                  </div>
+                  <div class="text-sm text-gray-700 whitespace-pre-wrap">
+                    {{ question.evaluation!.analysis }}
+                  </div>
+                </div>
+              </template>
+              <div
+                v-else
+                class="p-3 bg-gray-50 border border-gray-200 rounded-lg text-center text-sm text-gray-500"
+              >
+                {{ t('quiz.serviceUnavailableManual') }}
+              </div>
+            </div>
+          </div>
+
+          <!-- Explanation (for non fill_blank/short_answer, shown after submit) -->
+          <div
+            v-if="
+              submitted &&
+              question.type !== 'fill_blank' &&
+              question.type !== 'short_answer' &&
+              question.explanation
+            "
+            class="px-4 pb-4"
+          >
+            <div class="p-3 bg-purple-50 border border-purple-100 rounded-lg">
+              <div class="text-xs text-purple-600 font-medium mb-1">
+                {{ t('quiz.explanation') }}
+              </div>
+              <p class="text-sm text-gray-700">{{ question.explanation }}</p>
             </div>
           </div>
         </div>
-
-        <!-- Explanation (for non fill_blank/short_answer, shown after submit) -->
-        <div
-          v-if="
-            submitted &&
-            question.type !== 'fill_blank' &&
-            question.type !== 'short_answer' &&
-            question.explanation
-          "
-          class="px-4 pb-4"
-        >
-          <div class="p-3 bg-purple-50 border border-purple-100 rounded-lg">
-            <div class="text-xs text-purple-600 font-medium mb-1">解析</div>
-            <p class="text-sm text-gray-700">{{ question.explanation }}</p>
-          </div>
-        </div>
-      </div>
-    </template>
+      </template>
     </div>
 
     <!-- Footer: Submit button -->
@@ -556,7 +586,7 @@ function defaultScore(q: QuizQuestion): number {
           class="w-4 h-4 text-purple-600 rounded border-gray-300"
         />
         <label for="ai-grading-toggle" class="text-sm text-gray-600">
-          启用AI评分（填空题和简答题将获得详细反馈）
+          {{ t('quiz.enableAiGrading') }}
         </label>
       </div>
       <button
@@ -565,7 +595,7 @@ function defaultScore(q: QuizQuestion): number {
         @click="submitQuiz"
       >
         <Loader2 v-if="isEvaluating" class="w-4 h-4 animate-spin" />
-        {{ isEvaluating ? 'AI 评分中...' : '提交答案' }}
+        {{ isEvaluating ? t('quiz.aiGrading') : t('quiz.submitAnswers') }}
       </button>
     </div>
   </div>
