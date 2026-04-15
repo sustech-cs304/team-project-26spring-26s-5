@@ -168,13 +168,11 @@ def generate_quiz(
         # Validate options for multiple_choice and true_false
         if q_type in ("multiple_choice", "true_false"):
             if not options or not isinstance(options, list) or len(options) < 2:
-                errors.append(
-                    f"Question {i + 1}: {q_type} requires at least 2 options"
-                )
+                errors.append(f"Question {i + 1}: {q_type} requires at least 2 options")
                 continue
             if correct not in options:
                 errors.append(
-                    f"Question {i + 1}: correct_answer '{correct}' must match one of the options"
+                    f"Question {i + 1}: correct_answer '{correct}' must be in options"
                 )
                 continue
         # For fill_blank and short_answer, options should be None
