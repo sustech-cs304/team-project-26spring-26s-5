@@ -363,6 +363,9 @@ export async function evaluateQuiz(
       use_ai_grading: useAiGrading,
     }),
   })
+  if (!response.ok) {
+    throw new Error(`API error: ${response.status}`)
+  }
   return response.json()
 }
 

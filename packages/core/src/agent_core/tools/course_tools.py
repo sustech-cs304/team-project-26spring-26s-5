@@ -6,6 +6,7 @@ analysis of course materials and formatting quiz data for the frontend.
 
 import json
 import os
+import tempfile
 from typing import Any, Literal
 
 from pydantic import Field
@@ -378,11 +379,56 @@ def _resolve_path(path: str) -> str:
     return path
 
 
+def _get_workspace_root() -> str:
+    """Return the repository / workspace root directory.
+
+    course_tools.py lives at
+    ``<repo>/packages/core/src/agent_core/tools/course_tools.py``
+    so we ascend 6 directory levels to reach the repo root.
+    """
+    here = os.path.abspath(__file__)
+    for _ in range(6):
+        here = os.path.dirname(here)
+    return here
+
+
+def _get_allowed_roots() -> list[str]:
+    """Return the directories from which file reads are permitted.
+
+    By default the workspace (repo) root and the OS temp directory are
+    allowed.  Extra roots can be added via the ``COURSE_TOOLS_ALLOWED_ROOTS``
+    environment variable (paths separated by ``os.pathsep``).
+    """
+    roots = [
+        os.path.realpath(_get_workspace_root()),
+        os.path.realpath(tempfile.gettempdir()),
+    ]
+    extra = os.environ.get("COURSE_TOOLS_ALLOWED_ROOTS", "")
+    if extra:
+        for entry in extra.split(os.pathsep):
+            entry = entry.strip()
+            if entry:
+                roots.append(os.path.realpath(entry))
+    return roots
+
+
 def _validate_path(path: str) -> tuple[bool, str]:
-    """Validate file path for security issues."""
+    """Validate file path for security issues.
+
+    The resolved real path must reside inside one of the allowed root
+    directories (workspace root, temp dir, or any directory listed in
+    the ``COURSE_TOOLS_ALLOWED_ROOTS`` env var).
+    """
     if ".." in path:
         return False, "Path traversal not allowed"
     abs_path = _resolve_path(path)
+    real_path = os.path.realpath(abs_path)
+    allowed = _get_allowed_roots()
+    if not any(
+        real_path == root or real_path.startswith(root + os.sep)
+        for root in allowed
+    ):
+        return False, "Access denied: path is outside allowed directories"
     if not os.path.exists(abs_path):
         return False, f"File not found: {path}"
     if not os.path.isfile(abs_path):

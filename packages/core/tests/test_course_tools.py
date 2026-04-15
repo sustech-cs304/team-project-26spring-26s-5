@@ -130,7 +130,11 @@ class TestReadFile:
         """Test reading a file that does not exist."""
         from agent_core.tools.course_tools import read_file
 
-        result = json.loads(read_file("/nonexistent/path/file.txt"))
+        # Use a path inside the temp directory (an allowed root) so the
+        # allowlist check passes and we reach the "file not found" error.
+        result = json.loads(
+            read_file(os.path.join(tempfile.gettempdir(), "nonexistent_file.txt"))
+        )
         assert "error" in result
         assert "File not found" in result["error"]
 
@@ -141,6 +145,14 @@ class TestReadFile:
         result = json.loads(read_file("../../../etc/passwd"))
         assert "error" in result
         assert "Path traversal" in result["error"]
+
+    def test_read_outside_allowed_roots(self) -> None:
+        """Test that reading a file outside allowed directories is blocked."""
+        from agent_core.tools.course_tools import read_file
+
+        result = json.loads(read_file("/etc/hostname"))
+        assert "error" in result
+        assert "Access denied" in result["error"]
 
     def test_unsupported_format(self) -> None:
         """Test reading a file with unsupported format."""
