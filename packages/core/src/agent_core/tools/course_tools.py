@@ -296,7 +296,7 @@ def _read_pdf(path: str) -> str:
     reader = PdfReader(path)
     text_parts = []
     for page in reader.pages:
-        text_parts.append(page.extract_text())
+        text_parts.append(page.extract_text() or "")
     return "\n\n".join(text_parts)
 
 
@@ -411,7 +411,9 @@ def read_file(path: str, doc_type: str = "auto") -> str:
     if not is_valid:
         return json.dumps({"error": error_msg})
 
-    ext = os.path.splitext(path)[1].lower()
+    abs_path = _resolve_path(path)
+
+    ext = os.path.splitext(abs_path)[1].lower()
     if doc_type != "auto":
         ext = f".{doc_type}"
 
@@ -426,15 +428,15 @@ def read_file(path: str, doc_type: str = "auto") -> str:
 
     try:
         if ext in {".html", ".htm", ".txt", ".md", ".markdown"}:
-            content = _read_text_file(path)
+            content = _read_text_file(abs_path)
         elif ext == ".pdf":
-            content = _read_pdf(path)
+            content = _read_pdf(abs_path)
         elif ext == ".docx":
-            content = _read_docx(path)
+            content = _read_docx(abs_path)
         elif ext == ".pptx":
-            content = _read_pptx(path)
+            content = _read_pptx(abs_path)
         elif ext == ".xlsx":
-            content = _read_xlsx(path)
+            content = _read_xlsx(abs_path)
         else:
             return json.dumps(
                 {
