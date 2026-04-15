@@ -14,9 +14,6 @@ importers:
       '@wangeditor/editor':
         specifier: ^5.1.23
         version: 5.1.23
-      '@wangeditor/editor-for-vue':
-        specifier: ^1.0.2
-        version: 1.0.2(@wangeditor/editor@5.1.23)(vue@3.5.30(typescript@5.9.3))
       dompurify:
         specifier: ^3.3.3
         version: 3.3.3
@@ -1307,12 +1304,6 @@ packages:
       nanoid: ^3.2.0
       slate: ^0.72.0
       snabbdom: ^3.1.0
-
-  '@wangeditor/editor-for-vue@1.0.2':
-    resolution: {integrity: sha512-BOENvAXJVtVXlE2X50AAvjV82YlCUeu5cbeR0cvEQHQjYtiVnJtq7HSoj85r2kTgGouI5OrpJG9BBEjSjUSPyA==}
-    peerDependencies:
-      '@wangeditor/editor': '>=5.1.0'
-      vue: ^2.6.14
 
   '@wangeditor/editor@5.1.23':
     resolution: {integrity: sha512-0RxfeVTuK1tktUaPROnCoFfaHVJpRAIE2zdS0mpP+vq1axVQpLjM8+fCvKzqYIkH0Pg+C+44hJpe3VVroSkEuQ==}
@@ -3891,11 +3882,6 @@ snapshots:
       slate: 0.72.8
       slate-history: 0.66.0(slate@0.72.8)
       snabbdom: 3.6.3
-
-  '@wangeditor/editor-for-vue@1.0.2(@wangeditor/editor@5.1.23)(vue@3.5.30(typescript@5.9.3))':
-    dependencies:
-      '@wangeditor/editor': 5.1.23
-      vue: 3.5.30(typescript@5.9.3)
 
   '@wangeditor/editor@5.1.23':
     dependencies:
