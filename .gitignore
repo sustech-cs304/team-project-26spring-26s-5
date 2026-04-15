@@ -121,3 +121,5 @@ chainlit.md
 *.db
 *.sqlite
 *.sqlite3
+
+bb_cached_ddls.json
