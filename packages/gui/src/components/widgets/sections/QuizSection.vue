@@ -394,9 +394,9 @@ function defaultScore(q: QuizQuestion): number {
                   "
                   class="inline-block ml-1.5 px-2 py-0.5 text-xs rounded-full"
                   :class="
-                    question.evaluation!.score >= 7
+                    question.evaluation!.score / (question.score ?? (question.type === 'fill_blank' ? 5 : 10)) >= 0.7
                       ? 'bg-green-100 text-green-700'
-                      : question.evaluation!.score >= 5
+                      : question.evaluation!.score / (question.score ?? (question.type === 'fill_blank' ? 5 : 10)) >= 0.5
                         ? 'bg-yellow-100 text-yellow-700'
                         : 'bg-red-100 text-red-700'
                   "
