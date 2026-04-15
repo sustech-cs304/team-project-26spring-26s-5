@@ -76,13 +76,22 @@ const availableSections = computed<Section[]>(() => {
       count: questions.value.length,
     })
   }
-  if (summary.value || keyPoints.value.length > 0) {
+  if (
+    summary.value ||
+    keyPoints.value.length > 0 ||
+    difficultConcepts.value.length > 0 ||
+    suggestedTopics.value.length > 0
+  ) {
     sections.push({
       key: 'analysis',
       labelKey: 'quiz.documentAnalysis',
       color: '#10b981',
       icon: FileText,
-      count: keyPoints.value.length || (summary.value ? 1 : 0),
+      count:
+        keyPoints.value.length +
+        difficultConcepts.value.length +
+        suggestedTopics.value.length +
+        (summary.value ? 1 : 0),
     })
   }
   return sections
