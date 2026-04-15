@@ -383,8 +383,7 @@ function defaultScore(q: QuizQuestion): number {
                     'bg-purple-50 text-purple-600': question.type === 'short_answer',
                   }"
                 >
-                  {{ getQuestionTypeLabel(question.type) }} {{ defaultScore(question)
-                  }}{{ t('quiz.score').replace('{text}', '').replace('(', '').replace(')', '') }}
+                  {{ getQuestionTypeLabel(question.type) }} {{ t('quiz.score', { text: defaultScore(question) }) }}
                 </span>
                 <!-- fill_blank and short_answer score badge — uses pre-cached evaluation -->
                 <span
