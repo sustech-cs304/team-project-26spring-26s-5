@@ -278,7 +278,7 @@ function defaultScore(q: QuizQuestion): number {
         <div class="flex-1 h-2 bg-gray-200 rounded-full overflow-hidden">
           <div
             class="h-full bg-purple-500 transition-all duration-300"
-            :style="{ width: `${(answeredCount / totalQuestions) * 100}%` }"
+            :style="{ width: `${totalQuestions > 0 ? (answeredCount / totalQuestions) * 100 : 0}%` }"
           />
         </div>
         <span class="text-xs text-gray-500 font-medium shrink-0">
