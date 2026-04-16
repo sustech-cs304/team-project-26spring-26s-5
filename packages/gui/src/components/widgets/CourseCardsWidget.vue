@@ -103,6 +103,11 @@ const firstSection = computed<Section | null>(() => {
   return sections[0] ?? null
 })
 
+/** The single section when exactly one is available — always non-null within the single-section template branch. */
+const singleSection = computed<Section | undefined>(() =>
+  availableSections.value.length === 1 ? availableSections.value[0] : undefined,
+)
+
 // Initialize expansion state based on number of sections
 // - 1 section: auto expand
 // - 3 sections: all collapsed
@@ -179,16 +184,16 @@ async function toggle(key: SectionKey): Promise<void> {
     </div>
 
     <!-- Single section: render content directly without accordion header -->
-    <div v-else-if="firstSection" class="h-full overflow-y-auto">
+    <div v-else-if="availableSections.length === 1" class="h-full overflow-y-auto">
       <QuizSection
-        v-if="firstSection.key === 'questions'"
+        v-if="singleSection!.key === 'questions'"
         :title="title"
         :questions="questions"
         :quiz-type="quizType"
       />
-      <CourseSection v-else-if="firstSection.key === 'courses'" :courses="courses" />
+      <CourseSection v-else-if="singleSection!.key === 'courses'" :courses="courses" />
       <DocumentAnalysisSection
-        v-else-if="firstSection.key === 'analysis'"
+        v-else-if="singleSection!.key === 'analysis'"
         :summary="summary"
         :key-points="keyPoints"
         :difficult-concepts="difficultConcepts"
@@ -200,7 +205,7 @@ async function toggle(key: SectionKey): Promise<void> {
 
     <!-- Multiple sections: use accordion -->
     <div
-      v-else
+      v-if="availableSections.length > 1"
       v-for="section in availableSections"
       :key="section.key"
       class="border-b border-gray-100"

@@ -72,10 +72,22 @@ async def evaluate_quiz(
     request: EvaluateRequest,
     llm: ChatOpenAI = Depends(get_llm),
 ) -> EvaluateResponse:
-    """Evaluate user quiz answers using LLM.
+    """Evaluate user quiz answers.
 
-    Only evaluates short_answer questions. Multiple choice and true/false
-    are auto-scored on the frontend.
+    Scoring strategy per question type:
+    - **multiple_choice / true_false**: always auto-scored against correct_answer
+      (no LLM call, no use_ai_grading effect).
+    - **fill_blank**: when use_ai_grading=true the LLM decides correctness; when
+      false (or the LLM returns unparseable output) an exact-match fallback is
+      applied.
+    - **short_answer**: when use_ai_grading=true the LLM returns a 0–10 score which
+      is scaled to the question's max score; when false the question is not scored
+      (score=0, total_score_included=False) so the answer is shown to the student
+      without a computed grade.
+
+    When the LLM is unavailable or returns malformed JSON for fill_blank, the
+    exact-match fallback is used and the analysis field carries a service-
+    unavailable message. For short_answer the fallback always yields score=0.
 
     The language for prompts is determined by the X-Language header
     sent from the frontend (defaults to English).
