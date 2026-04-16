@@ -278,7 +278,9 @@ function defaultScore(q: QuizQuestion): number {
         <div class="flex-1 h-2 bg-gray-200 rounded-full overflow-hidden">
           <div
             class="h-full bg-purple-500 transition-all duration-300"
-            :style="{ width: `${totalQuestions > 0 ? (answeredCount / totalQuestions) * 100 : 0}%` }"
+            :style="{
+              width: `${totalQuestions > 0 ? (answeredCount / totalQuestions) * 100 : 0}%`,
+            }"
           />
         </div>
         <span class="text-xs text-gray-500 font-medium shrink-0">
@@ -383,7 +385,8 @@ function defaultScore(q: QuizQuestion): number {
                     'bg-purple-50 text-purple-600': question.type === 'short_answer',
                   }"
                 >
-                  {{ getQuestionTypeLabel(question.type) }} {{ t('quiz.score', { text: defaultScore(question) }) }}
+                  {{ getQuestionTypeLabel(question.type) }}
+                  {{ t('quiz.score', { text: defaultScore(question) }) }}
                 </span>
                 <!-- fill_blank and short_answer score badge — uses pre-cached evaluation -->
                 <span
@@ -394,9 +397,13 @@ function defaultScore(q: QuizQuestion): number {
                   "
                   class="inline-block ml-1.5 px-2 py-0.5 text-xs rounded-full"
                   :class="
-                    question.evaluation!.score / (question.score ?? (question.type === 'fill_blank' ? 5 : 10)) >= 0.7
+                    question.evaluation!.score /
+                      (question.score ?? (question.type === 'fill_blank' ? 5 : 10)) >=
+                    0.7
                       ? 'bg-green-100 text-green-700'
-                      : question.evaluation!.score / (question.score ?? (question.type === 'fill_blank' ? 5 : 10)) >= 0.5
+                      : question.evaluation!.score /
+                            (question.score ?? (question.type === 'fill_blank' ? 5 : 10)) >=
+                          0.5
                         ? 'bg-yellow-100 text-yellow-700'
                         : 'bg-red-100 text-red-700'
                   "

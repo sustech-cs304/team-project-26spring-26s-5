@@ -425,8 +425,7 @@ def _validate_path(path: str) -> tuple[bool, str]:
     real_path = os.path.realpath(abs_path)
     allowed = _get_allowed_roots()
     if not any(
-        real_path == root or real_path.startswith(root + os.sep)
-        for root in allowed
+        real_path == root or real_path.startswith(root + os.sep) for root in allowed
     ):
         return False, "Access denied: path is outside allowed directories"
     if not os.path.exists(abs_path):
