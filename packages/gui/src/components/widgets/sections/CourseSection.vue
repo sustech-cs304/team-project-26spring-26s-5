@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import { computed } from 'vue'
 import { Clock, Star } from 'lucide-vue-next'
 import type { CourseInfo } from '../types'
 
