@@ -11,11 +11,13 @@ import pytest
 @pytest.fixture
 def temp_file() -> Generator[str, None, None]:
     """Create a temporary file and clean it up after the test."""
-    temp_path = None
+    with tempfile.NamedTemporaryFile(delete=False) as f:
+        temp_path = f.name
+
     try:
         yield temp_path
     finally:
-        if temp_path and os.path.exists(temp_path):
+        if os.path.exists(temp_path):
             os.unlink(temp_path)
 
 
