@@ -61,6 +61,7 @@ describe('useSettingsStore', () => {
 
   afterEach(() => {
     vi.useRealTimers()
+    vi.unstubAllGlobals()
   })
 
   it('initializes with correct default state', () => {
