@@ -121,6 +121,10 @@
     "webPreview": "Web Preview",
     "newsDigest": "News Digest",
     "inbox": "Inbox",
+    "policySearch": "Policy Search",
+    "policySearchCopy": "Copy citation",
+    "policySearchOpen": "Open PDF",
+    "policySearchEmpty": "No results found",
     "empty": "Workspace"
   },
   "email": {
