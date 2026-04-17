@@ -18,6 +18,15 @@ from agent_core.models.session import (
     SessionRecord,
     SessionSummary,
 )
+from agent_core.models.news import (
+    NewsArticle,
+    NewsArticleDetail,
+    NewsDigestWidgetData,
+    NewsHighlight,
+    NewsListResponse,
+    NewsSourceRef,
+    NewsSourceType,
+)
 
 __all__ = [
     "CustomEventName",
@@ -26,6 +35,13 @@ __all__ = [
     "LangGraphEventKind",
     "MessageRecord",
     "MessageRole",
+    "NewsArticle",
+    "NewsArticleDetail",
+    "NewsDigestWidgetData",
+    "NewsHighlight",
+    "NewsListResponse",
+    "NewsSourceRef",
+    "NewsSourceType",
     "SessionDetail",
     "SessionRecord",
     "SessionSummary",

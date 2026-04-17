@@ -39,7 +39,7 @@ class TestCampusNewsTools:
         articles = json.loads(result)
 
         assert len(articles) == 2
-        assert articles[0]["id"] == "news-001"
+        assert articles[0]["date"] >= articles[1]["date"]
         assert "content" not in articles[0]
 
     def test_get_daily_news(self) -> None:
@@ -79,6 +79,7 @@ class TestCampusNewsTools:
         result = create_news_digest(target_date="2026-04-11", limit=5)
         digest = json.loads(result)
 
+        assert digest["widget_type"] == "news_digest"
         assert digest["date"] == "2026-04-11"
         assert digest["mode"] == "daily"
         assert digest["headline_count"] == 1

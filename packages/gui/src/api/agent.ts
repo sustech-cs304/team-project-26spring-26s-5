@@ -250,6 +250,77 @@ export async function checkHealth(): Promise<boolean> {
   }
 }
 
+// ---------- Campus News ----------
+
+/** Compact campus news article from the backend mock source. */
+export interface CampusNewsArticle {
+  id: string
+  title: string
+  date: string
+  category: string
+  summary: string
+  source: string
+  url: string
+  source_type?: 'mock' | 'email' | 'wechat' | 'official_site' | 'rss' | 'api' | 'manual' | 'unknown'
+  source_name?: string
+  source_id?: string
+  external_id?: string
+  author?: string
+  tags?: string[]
+  raw_metadata?: Record<string, unknown>
+}
+
+/** Full campus news article detail. */
+export interface CampusNewsArticleDetail extends CampusNewsArticle {
+  content: string
+}
+
+/** Response for date and keyword campus news queries. */
+export interface CampusNewsListResponse {
+  date: string | null
+  query: string | null
+  mode: 'daily' | 'search' | 'latest'
+  count: number
+  articles: CampusNewsArticle[]
+}
+
+/** Fetch campus news by date or keyword. Keyword takes precedence over date. */
+export async function fetchCampusNews(options: {
+  targetDate?: string
+  query?: string
+  limit?: number
+} = {}): Promise<CampusNewsListResponse> {
+  const params = new URLSearchParams()
+  if (options.targetDate) params.set('target_date', options.targetDate)
+  if (options.query) params.set('query', options.query)
+  if (options.limit) params.set('limit', String(options.limit))
+
+  const qs = params.toString()
+  const response = await fetch(`${API_BASE}/news${qs ? `?${qs}` : ''}`)
+  if (!response.ok) {
+    throw new Error(`API error: ${response.status}`)
+  }
+  return response.json()
+}
+
+/** Fetch latest campus news, independent of date. */
+export async function fetchLatestCampusNews(limit: number = 10): Promise<CampusNewsListResponse> {
+  const response = await fetch(`${API_BASE}/news/latest?limit=${limit}`)
+  if (!response.ok) {
+    throw new Error(`API error: ${response.status}`)
+  }
+  return response.json()
+}
+
+/** Fetch full detail for one campus news article. */
+export async function fetchCampusNewsDetail(newsId: string): Promise<CampusNewsArticleDetail> {
+  const response = await fetch(`${API_BASE}/news/${encodeURIComponent(newsId)}`)
+  if (!response.ok) {
+    throw new Error(`API error: ${response.status}`)
+  }
+  return response.json()
+}
+
 // ---------- Deadlines ----------
 
 /** Date classification for a deadline task (mirrors backend DateType). */

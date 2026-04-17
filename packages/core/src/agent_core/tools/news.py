@@ -9,6 +9,14 @@ import json
 from datetime import date
 from typing import Any
 
+from agent_core.models.news import (
+    NewsArticle,
+    NewsArticleDetail,
+    NewsDigestWidgetData,
+    NewsHighlight,
+    NewsSourceRef,
+    NewsSourceType,
+)
 from agent_core.tools.registry import ToolRegistry, ToolSensitivity
 
 # ---------------------------------------------------------------------------
@@ -22,7 +30,30 @@ _DEFAULT_LIMIT = 5
 # Mock campus news source
 # ---------------------------------------------------------------------------
 
-_MOCK_NEWS: list[dict[str, str]] = [
+_MOCK_NEWS: list[dict[str, Any]] = [
+    {
+        "id": "news-today-001",
+        "title": "Daily campus briefing is available",
+        "date": date.today().isoformat(),
+        "category": "announcement",
+        "summary": (
+            "A fresh campus briefing is ready with today's student services, "
+            "events, and academic reminders."
+        ),
+        "source": "Campus Communications",
+        "source_type": NewsSourceType.MOCK,
+        "source_name": "Campus Communications",
+        "source_id": "mock-campus-comms",
+        "external_id": "daily-campus-briefing",
+        "tags": ["daily", "student-services"],
+        "url": "https://example.edu/news/daily-campus-briefing",
+        "content": (
+            "The daily campus briefing collects student service updates, "
+            "campus activities, academic reminders, and opportunity highlights "
+            "for the current day."
+        ),
+        "raw_metadata": {"mock": True, "future_adapter": "campus_api"},
+    },
     {
         "id": "news-001",
         "title": "Library extends opening hours during exam week",
@@ -33,12 +64,18 @@ _MOCK_NEWS: list[dict[str, str]] = [
             "upcoming exam week."
         ),
         "source": "University Library",
+        "source_type": NewsSourceType.OFFICIAL_SITE,
+        "source_name": "University Library",
+        "source_id": "library",
+        "external_id": "library-hours",
+        "tags": ["library", "exam-week"],
         "url": "https://example.edu/news/library-hours",
         "content": (
             "To support students during exam preparation, the university library "
             "will extend its opening hours until midnight from April 13 to "
             "April 24. Study rooms can be reserved through the library portal."
         ),
+        "raw_metadata": {"mock": True, "future_adapter": "official_site"},
     },
     {
         "id": "news-002",
@@ -50,12 +87,18 @@ _MOCK_NEWS: list[dict[str, str]] = [
             "recruiters and internship opportunities."
         ),
         "source": "Career Development Center",
+        "source_type": NewsSourceType.WECHAT,
+        "source_name": "Career Development Center",
+        "source_id": "career-center-wechat",
+        "external_id": "spring-career-fair",
+        "tags": ["career", "internship", "event"],
         "url": "https://example.edu/news/spring-career-fair",
         "content": (
             "The Spring Career Fair will be held at the Student Activity Center "
             "on April 18. Participating employers will offer internships, "
             "graduate roles, and resume review sessions."
         ),
+        "raw_metadata": {"mock": True, "future_adapter": "wechat"},
     },
     {
         "id": "news-003",
@@ -67,11 +110,17 @@ _MOCK_NEWS: list[dict[str, str]] = [
             "community learning program."
         ),
         "source": "Student Volunteer Office",
+        "source_type": NewsSourceType.EMAIL,
+        "source_name": "Student Volunteer Office",
+        "source_id": "student-volunteer-office",
+        "external_id": "weekend-mentors",
+        "tags": ["volunteer", "mentor", "weekend"],
         "url": "https://example.edu/news/weekend-mentors",
         "content": (
             "Volunteers will mentor local middle school students in science, "
             "reading, and English. Training sessions are scheduled this Friday."
         ),
+        "raw_metadata": {"mock": True, "future_adapter": "email"},
     },
 ]
 
@@ -81,23 +130,15 @@ _MOCK_NEWS: list[dict[str, str]] = [
 # ---------------------------------------------------------------------------
 
 
-def _limit_items(items: list[dict[str, str]], limit: int) -> list[dict[str, str]]:
+def _limit_items(items: list[dict[str, Any]], limit: int) -> list[dict[str, Any]]:
     """Return at most ``limit`` items, with a safe fallback for invalid limits."""
     safe_limit = limit if limit > 0 else _DEFAULT_LIMIT
     return items[:safe_limit]
 
 
-def _public_news_fields(article: dict[str, str]) -> dict[str, str]:
+def _public_news_fields(article: dict[str, Any]) -> dict[str, Any]:
     """Return the compact article fields suitable for list/search responses."""
-    return {
-        "id": article["id"],
-        "title": article["title"],
-        "date": article["date"],
-        "category": article["category"],
-        "summary": article["summary"],
-        "source": article["source"],
-        "url": article["url"],
-    }
+    return NewsArticle.model_validate(article).model_dump(mode="json")
 
 
 # ---------------------------------------------------------------------------
@@ -192,7 +233,8 @@ def get_news_detail(news_id: str) -> str:
     """
     for article in _MOCK_NEWS:
         if article["id"] == news_id:
-            return json.dumps(article, ensure_ascii=False)
+            detail = NewsArticleDetail.model_validate(article)
+            return detail.model_dump_json()
     return json.dumps(
         {"error": f"News article not found: {news_id}"},
         ensure_ascii=False,
@@ -214,28 +256,31 @@ def create_news_digest(target_date: str = "", limit: int = _DEFAULT_LIMIT) -> st
     articles = same_day or sorted(_MOCK_NEWS, key=lambda item: item["date"], reverse=True)
     selected_articles = _limit_items(articles, limit)
 
-    digest: dict[str, Any] = {
-        "date": selected_date,
-        "mode": "daily" if same_day else "latest_available",
-        "headline_count": len(selected_articles),
-        "highlights": [
-            {
-                "title": article["title"],
-                "category": article["category"],
-                "summary": article["summary"],
-            }
+    digest = NewsDigestWidgetData(
+        date=selected_date,
+        mode="daily" if same_day else "latest_available",
+        headline_count=len(selected_articles),
+        highlights=[
+            NewsHighlight(
+                id=article["id"],
+                title=article["title"],
+                category=article["category"],
+                summary=article["summary"],
+                source_type=article.get("source_type", NewsSourceType.UNKNOWN),
+            )
             for article in selected_articles
         ],
-        "sources": [
-            {
-                "title": article["title"],
-                "source": article["source"],
-                "url": article["url"],
-            }
+        sources=[
+            NewsSourceRef(
+                title=article["title"],
+                source=article["source"],
+                url=article["url"],
+                source_type=article.get("source_type", NewsSourceType.UNKNOWN),
+            )
             for article in selected_articles
         ],
-    }
-    return json.dumps(digest, ensure_ascii=False)
+    )
+    return digest.model_dump_json()
 
 
 # ---------------------------------------------------------------------------
