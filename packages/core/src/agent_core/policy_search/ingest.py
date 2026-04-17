@@ -81,14 +81,13 @@ def parse_pdf(path: Path) -> list[dict[str, str | int]]:
     Returns:
         List of dicts with keys 'text' and 'page' (1-based).
     """
-    doc = fitz.open(str(path))
     pages: list[dict[str, str | int]] = []
-    for page_num in range(len(doc)):
-        page = doc.load_page(page_num)
-        text = page.get_text("text")
-        if text.strip():
-            pages.append({"text": text, "page": page_num + 1})
-    doc.close()
+    with fitz.open(str(path)) as doc:
+        for page_num in range(len(doc)):
+            page = doc.load_page(page_num)
+            text = page.get_text("text")
+            if text.strip():
+                pages.append({"text": text, "page": page_num + 1})
     logger.info("Parsed %d non-empty pages from %s", len(pages), path.name)
     return pages
 
@@ -113,7 +112,7 @@ def chunk_text(
     """
     chunks: list[dict[str, str | int]] = []
     buffer = ""
-    current_page = 1
+    buffer_spans: list[dict[str, int]] = []
 
     for page_data in pages:
         text = str(page_data["text"])
@@ -122,28 +121,48 @@ def chunk_text(
         if not buffer:
             current_page = page
 
+        start = len(buffer)
         buffer += text
+        buffer_spans.append({"start": start, "end": len(buffer), "page": page})
 
         while len(buffer) >= chunk_size:
             chunk_text_content = buffer[:chunk_size]
             section = _detect_section_heading(chunk_text_content)
+            # Use the page of the chunk's starting character
+            chunk_page = buffer_spans[0]["page"] if buffer_spans else current_page
             chunks.append(
                 {
                     "text": chunk_text_content,
-                    "page": current_page,
+                    "page": chunk_page,
                     "section": section,
                 }
             )
-            buffer = buffer[chunk_size - chunk_overlap :]
-            current_page = page
+
+            consumed = chunk_size - chunk_overlap
+            buffer = buffer[consumed:]
+
+            # Remove spans that are fully consumed
+            updated_spans: list[dict[str, int]] = []
+            for span in buffer_spans:
+                if span["end"] <= consumed:
+                    continue
+                updated_spans.append(
+                    {
+                        "start": max(0, span["start"] - consumed),
+                        "end": span["end"] - consumed,
+                        "page": span["page"],
+                    }
+                )
+            buffer_spans = updated_spans
 
     # Flush remaining buffer
     if buffer.strip():
         section = _detect_section_heading(buffer)
+        chunk_page = buffer_spans[0]["page"] if buffer_spans else current_page
         chunks.append(
             {
                 "text": buffer,
-                "page": current_page,
+                "page": chunk_page,
                 "section": section,
             }
         )
