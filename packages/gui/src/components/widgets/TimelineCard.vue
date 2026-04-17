@@ -57,6 +57,7 @@ const statusBorder: Record<string, string> = {
           <h4
             class="truncate text-sm font-medium"
             :class="task.completed ? 'text-gray-400 line-through' : 'text-gray-800'"
+            data-testid="task-title"
           >
             {{ task.title }}
           </h4>
