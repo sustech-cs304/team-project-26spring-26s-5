@@ -11,10 +11,13 @@ from langchain_openai import ChatOpenAI
 from agent_core.api.approval import make_api_approval_handler
 from agent_core.config import AgentConfig
 from agent_core.engine.agent import ReactAgent
+from agent_core.persistence.alarm_store import AlarmStore
 from agent_core.persistence.email_store import EmailStore
 from agent_core.persistence.profile_store import ProfileStore
 from agent_core.persistence.session_store import SessionStore
 from agent_core.security.encryption import reset_fernet
+from agent_core.services.alarm_scheduler import AlarmScheduler
+from agent_core.services.alarm_service import AlarmService
 from agent_core.services.email_client import EmailClient
 from agent_core.services.email_service import EmailService
 from agent_core.services.profile_service import ProfileService
@@ -29,6 +32,9 @@ _profile_store: ProfileStore | None = None
 _profile_service: ProfileService | None = None
 _email_store: EmailStore | None = None
 _email_service: EmailService | None = None
+_alarm_store: AlarmStore | None = None
+_alarm_service: AlarmService | None = None
+_alarm_scheduler: AlarmScheduler | None = None
 _config: AgentConfig | None = None
 
 
@@ -92,7 +98,8 @@ async def init_dependencies(config: AgentConfig | None = None) -> None:
         config: Optional configuration.
     """
     global _agent, _store, _profile_store, _profile_service
-    global _email_store, _email_service, _config
+    global _email_store, _email_service, _alarm_store, _alarm_service
+    global _alarm_scheduler, _config
     _config = config or AgentConfig.from_env()
 
     # Configure encryption key if provided
@@ -133,6 +140,16 @@ async def init_dependencies(config: AgentConfig | None = None) -> None:
     await set_email_store(_email_store)
     await set_email_service(_email_service)
 
+    # Alarm subsystem
+    _alarm_store = AlarmStore(_config.db_path)
+    await _alarm_store.initialize()
+    _alarm_service = AlarmService(
+        deadline_store=await _get_deadline_store_for_alarm(),
+        alarm_store=_alarm_store,
+    )
+    _alarm_scheduler = AlarmScheduler(_alarm_service)
+    await _alarm_scheduler.start()
+
     _agent = create_agent(_config)
     _agent.session_store = _store
     _agent.approval_handler = make_api_approval_handler
@@ -141,7 +158,15 @@ async def init_dependencies(config: AgentConfig | None = None) -> None:
 async def shutdown_dependencies() -> None:
     """Release all singletons (called during lifespan shutdown)."""
     global _agent, _store, _profile_store, _profile_service
-    global _email_store, _email_service, _config
+    global _email_store, _email_service, _alarm_store, _alarm_service
+    global _alarm_scheduler, _config
+    if _alarm_scheduler:
+        await _alarm_scheduler.stop()
+        _alarm_scheduler = None
+    if _alarm_store:
+        await _alarm_store.close()
+        _alarm_store = None
+    _alarm_service = None
     if _store:
         await _store.close()
         _store = None
@@ -256,3 +281,24 @@ def get_email_service() -> EmailService:
     if _email_service is None:
         raise RuntimeError("EmailService not initialized")
     return _email_service
+
+
+def get_alarm_service() -> AlarmService:
+    """FastAPI dependency that provides the AlarmService.
+
+    Returns:
+        The initialized AlarmService.
+
+    Raises:
+        RuntimeError: If the service has not been initialized.
+    """
+    if _alarm_service is None:
+        raise RuntimeError("AlarmService not initialized")
+    return _alarm_service
+
+
+async def _get_deadline_store_for_alarm():
+    """Obtain the DeadlineStore for wiring into AlarmService at startup."""
+    from agent_core.persistence.deadline_provider import get_deadline_store
+
+    return await get_deadline_store()
