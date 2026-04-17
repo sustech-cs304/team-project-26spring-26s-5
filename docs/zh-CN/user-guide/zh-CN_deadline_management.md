@@ -45,7 +45,7 @@ Deadline Management 支持以下操作：
 
 ### 3.1 查看 DDL 列表
 
-打开前端面板后，系统自动调用 `GET /deadlines` 加载所有 DDL。
+打开前端面板后，系统自动调用 `GET /api/deadlines` 加载所有 DDL。
 
 #### 筛选功能
 
