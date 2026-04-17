@@ -143,7 +143,9 @@ def format_results_for_llm(results: list[RetrievalResult]) -> str:
             f"Content: {snippet_preview}\n"
         )
 
-    output_parts = ["Retrieved relevant content from campus policy documents:\n\n"]  # nosemgrep
+    output_parts = [
+        "Retrieved relevant content from campus policy documents:\n\n"
+    ]  # nosemgrep
     output_parts.extend(sections)
     output_parts.append("--- Citation Index ---")
     for src in sources:

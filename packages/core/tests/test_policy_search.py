@@ -74,7 +74,9 @@ class TestModels:
         assert result.title == "Doc"
 
     def test_formatted_source_citation(self) -> None:
-        src = FormattedSource(index=1, title="通识培养方案", page=3, section="第一章")  # nosemgrep
+        src = FormattedSource(
+            index=1, title="通识培养方案", page=3, section="第一章"
+        )  # nosemgrep
         citation = src.to_citation()
         assert "[来源 1]" in citation  # nosemgrep
         assert "通识培养方案" in citation  # nosemgrep
@@ -116,10 +118,18 @@ class TestIngest:
         assert _extract_title_from_filename(Path("plain.pdf")) == "plain"
 
     def test_detect_section_heading(self) -> None:
-        assert _detect_section_heading("第一章 总则\n其他内容") == "第一章 总则"  # nosemgrep
-        assert _detect_section_heading("一、基本要求\n详情") == "一、基本要求"  # nosemgrep
-        assert _detect_section_heading("（一）培养目标\n说明") == "（一）培养目标"  # nosemgrep
-        assert _detect_section_heading("1. 课程设置\n详情") == "1. 课程设置"  # nosemgrep
+        assert (
+            _detect_section_heading("第一章 总则\n其他内容") == "第一章 总则"
+        )  # nosemgrep
+        assert (
+            _detect_section_heading("一、基本要求\n详情") == "一、基本要求"
+        )  # nosemgrep
+        assert (
+            _detect_section_heading("（一）培养目标\n说明") == "（一）培养目标"
+        )  # nosemgrep
+        assert (
+            _detect_section_heading("1. 课程设置\n详情") == "1. 课程设置"
+        )  # nosemgrep
         assert _detect_section_heading("普通文本内容\n更多内容") == ""  # nosemgrep
 
     def test_chunk_text_basic(self) -> None:
@@ -354,4 +364,6 @@ class TestSkillUpdate:
     def test_skill_prompt_forbids_fabrication(self) -> None:
         skill = get_skill(SkillType.POLICY_SEARCH)
         assert skill is not None
-        assert "未找到" in skill.system_prompt or "不得" in skill.system_prompt  # nosemgrep
+        assert (
+            "未找到" in skill.system_prompt or "不得" in skill.system_prompt
+        )  # nosemgrep
