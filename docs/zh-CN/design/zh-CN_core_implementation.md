@@ -1,6 +1,6 @@
 # Core 核心引擎实现详解
 
-本文档深入分析 `packages/core` 包的实现细节，包括 ReAct 引擎、工具系统、RAG 检索、API 服务器和配置管理。
+本文档深入分析 `packages/core` 包的实现细节，包括 ReAct 引擎、工具系统、API 服务器和配置管理。
 
 ---
 
@@ -263,8 +263,6 @@ def add(a: float, b: float) -> float:
     return a + b
 ```
 
-该装饰器只负责在函数上附加工具元数据，真正注册到 `ToolRegistry` 仍需显式收集或通过自动发现机制完成。
-
 此装饰器不直接注册到 Registry，而是在函数上附加 `_tool_meta` 属性：
 
 ```python
@@ -353,17 +351,11 @@ def register_calculator_tools(registry: ToolRegistry) -> None:
 
 ---
 
-## 5. Campus Policy Search（RAG）实现
-
-详见 [zh-CN_policy_search_implementation.md](./zh-CN_policy_search_implementation.md)。
-
----
-
-## 6. FastAPI 服务器
+## 5. FastAPI 服务器
 
 **文件：** `packages/core/src/agent_core/api/server.py`
 
-### 6.1 应用创建与生命周期
+### 5.1 应用创建与生命周期
 
 ```python
 def create_app(config: AgentConfig | None = None) -> FastAPI:
@@ -390,7 +382,7 @@ def create_app(config: AgentConfig | None = None) -> FastAPI:
 - 关闭时将 `_agent` 置为 `None`
 - 好处：避免在每次请求时重新创建 Agent，确保 LLM 连接和工具注册只执行一次
 
-### 6.2 Agent 工厂函数
+### 5.2 Agent 工厂函数
 
 ```python
 def _create_agent(config: AgentConfig | None = None) -> ReactAgent:
@@ -412,7 +404,7 @@ def _create_agent(config: AgentConfig | None = None) -> ReactAgent:
 
 **条件参数传递：** `api_key` 和 `base_url` 仅在配置中非空时传入 `llm_kwargs`，支持使用环境变量中的默认值或自定义代理 URL。
 
-### 6.3 端点实现
+### 5.3 端点实现
 
 #### 健康检查
 
@@ -477,7 +469,7 @@ async def chat_stream(request: ChatRequest) -> StreamingResponse:
 - 流正常结束时发送 `data: [DONE]\n\n` 作为结束标记
 - 异常时发送 `{"type": "error", "content": "..."}` 事件，不中断 SSE 连接
 
-### 6.4 CORS 配置
+### 5.4 CORS 配置
 
 ```python
 app.add_middleware(
@@ -491,7 +483,7 @@ app.add_middleware(
 
 全开放 CORS 策略，适合开发阶段。生产环境应限制 `allow_origins` 为具体前端域名。
 
-### 6.5 Pydantic 模型
+### 5.5 Pydantic 模型
 
 | 模型 | 用途 | 字段 |
 |------|------|------|
@@ -501,11 +493,11 @@ app.add_middleware(
 
 ---
 
-## 7. 配置管理
+## 6. 配置管理
 
 **文件：** `packages/core/src/agent_core/config.py`
 
-### 7.1 AgentConfig 数据类
+### 6.1 AgentConfig 数据类
 
 ```python
 @dataclass
@@ -522,7 +514,7 @@ class AgentConfig:
     ))
 ```
 
-### 7.2 环境变量加载
+### 6.2 环境变量加载
 
 ```python
 @classmethod
@@ -550,7 +542,7 @@ def from_env(cls, env_file: str | Path | None = None) -> "AgentConfig":
 
 ---
 
-## 8. 公共 API 导出
+## 7. 公共 API 导出
 
 **文件：** `packages/core/src/agent_core/__init__.py`
 
