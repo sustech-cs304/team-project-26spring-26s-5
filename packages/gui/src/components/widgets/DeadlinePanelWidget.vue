@@ -134,6 +134,7 @@ watch(() => chatStore.deadlineVersion, loadDeadlines)
       <!-- Course filter -->
       <select
         v-model="filterCourse"
+        aria-label="Course filter"
         data-testid="filter-course"
         class="rounded-md border border-gray-200 bg-white px-2 py-1 text-xs text-gray-600 focus:outline-none focus:ring-1 focus:ring-blue-300"
       >
@@ -144,6 +145,7 @@ watch(() => chatStore.deadlineVersion, loadDeadlines)
       <!-- Priority filter -->
       <select
         v-model="filterPriority"
+        aria-label="Priority filter"
         data-testid="filter-priority"
         class="rounded-md border border-gray-200 bg-white px-2 py-1 text-xs text-gray-600 focus:outline-none focus:ring-1 focus:ring-blue-300"
       >
