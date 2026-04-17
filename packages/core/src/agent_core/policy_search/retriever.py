@@ -4,6 +4,7 @@ Provides the main search interface used by the policy search tool.
 Manages a singleton index instance loaded lazily on first query.
 """
 
+import threading
 from pathlib import Path
 
 import faiss
@@ -27,6 +28,7 @@ DEFAULT_INDEX_DIR = Path(__file__).resolve().parents[3] / "output" / "policy_ind
 _index: faiss.Index | None = None
 _chunks: list[TextChunk] = []
 _index_dir: Path = DEFAULT_INDEX_DIR
+_lock = threading.Lock()
 
 
 def set_index_dir(index_dir: Path) -> None:
@@ -35,18 +37,20 @@ def set_index_dir(index_dir: Path) -> None:
     Also resets any loaded index so the next search triggers a reload.
     """
     global _index, _chunks, _index_dir
-    _index = None
-    _chunks = []
-    _index_dir = index_dir
+    with _lock:
+        _index = None
+        _chunks = []
+        _index_dir = index_dir
 
 
 def _ensure_loaded() -> tuple[faiss.Index, list[TextChunk]]:
     """Lazily load the FAISS index on first use."""
     global _index, _chunks
-    if _index is None:
-        logger.info("Loading policy index from %s", _index_dir)
-        _index, _chunks = load_index(_index_dir)
-    return _index, _chunks
+    with _lock:
+        if _index is None:
+            logger.info("Loading policy index from %s", _index_dir)
+            _index, _chunks = load_index(_index_dir)
+        return _index, _chunks
 
 
 def search(
