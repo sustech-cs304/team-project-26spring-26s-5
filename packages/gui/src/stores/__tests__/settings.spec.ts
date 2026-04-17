@@ -260,9 +260,10 @@ describe('useSettingsStore', () => {
 
     it('setLocale updates localStorage', () => {
       const store = useSettingsStore()
-      vi.stubGlobal('localStorage', { setItem: vi.fn() })
+      const spy = vi.spyOn(Storage.prototype, 'setItem')
       store.setLocale('zh')
-      expect(vi.mocked(globalThis.localStorage.setItem)).toHaveBeenCalledWith('app-locale', 'zh')
+      expect(spy).toHaveBeenCalledWith('app-locale', 'zh')
+      spy.mockRestore()
     })
   })
 })
