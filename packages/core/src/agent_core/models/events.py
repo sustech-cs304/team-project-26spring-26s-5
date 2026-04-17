@@ -41,6 +41,7 @@ class WidgetType(StrEnum):
     SOURCES = "sources"
     NEWS_DIGEST = "news_digest"
     INBOX = "inbox"
+    POLICY_SEARCH = "policy_search"
     EMPTY = "empty"
 
 

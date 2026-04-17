@@ -134,6 +134,8 @@ def format_results_for_llm(results: list[RetrievalResult]) -> str:
             title=result.title,
             page=result.page,
             section=result.section,
+            source_path=result.source_path,
+            chunk_id=result.chunk_id,
         )
         sources.append(source)
 
@@ -144,6 +146,7 @@ def format_results_for_llm(results: list[RetrievalResult]) -> str:
         sections.append(
             f"--- Search Result {i} ---\n"  # nosemgrep
             f"Source: {source.to_citation()}\n"
+            f"File: {result.source_path}\n"
             f"Content: {snippet_preview}\n"
         )
 

@@ -19,6 +19,7 @@ export const WIDGET_COMPONENTS: Record<WidgetType, Component> = {
   [WIDGET_TYPES.WEB_PREVIEW]: defineAsyncComponent(() => import('./WebPreviewWidget.vue')),
   [WIDGET_TYPES.NEWS_DIGEST]: defineAsyncComponent(() => import('./EmptyWidget.vue')),
   [WIDGET_TYPES.INBOX]: defineAsyncComponent(() => import('./InboxWidget.vue')),
+  [WIDGET_TYPES.POLICY_SEARCH]: defineAsyncComponent(() => import('./PolicySearchWidget.vue')),
   [WIDGET_TYPES.EMPTY]: defineAsyncComponent(() => import('./EmptyWidget.vue')),
 }
 
@@ -31,6 +32,7 @@ export const WIDGET_TITLE_I18N_KEYS: Record<WidgetType, string> = {
   [WIDGET_TYPES.WEB_PREVIEW]: 'widgets.webPreview',
   [WIDGET_TYPES.NEWS_DIGEST]: 'widgets.newsDigest',
   [WIDGET_TYPES.INBOX]: 'widgets.inbox',
+  [WIDGET_TYPES.POLICY_SEARCH]: 'widgets.policySearch',
   [WIDGET_TYPES.EMPTY]: 'widgets.empty',
 }
 

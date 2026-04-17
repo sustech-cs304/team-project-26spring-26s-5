@@ -121,6 +121,10 @@
     "webPreview": "网页预览",
     "newsDigest": "新闻摘要",
     "inbox": "收件箱",
+    "policySearch": "政策搜索",
+    "policySearch.copy": "复制引用",
+    "policySearch.open": "打开 PDF",
+    "policySearch.empty": "未找到结果",
     "empty": "工作区"
   },
   "email": {

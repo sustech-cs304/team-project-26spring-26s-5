@@ -28,6 +28,7 @@ export const WIDGET_TYPES = {
   SOURCES: 'sources',
   NEWS_DIGEST: 'news_digest',
   INBOX: 'inbox',
+  POLICY_SEARCH: 'policy_search',
   EMPTY: 'empty',
 } as const
 
