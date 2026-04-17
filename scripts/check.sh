@@ -94,7 +94,7 @@ export PATH="$HOME/.local/bin:$PATH"
 if [ "$CHECK_ONLY" = false ]; then
     print_header "Step 1/6: Code Formatting (ruff + prettier)"
 
-    for pkg in packages/core packages/cli packages/poc_frontend; do
+    for pkg in packages/core packages/cli; do
         if [ -d "$pkg/src" ]; then
             echo "Formatting $pkg..."
             cd "$PROJECT_ROOT/$pkg"
@@ -130,7 +130,7 @@ fi
 print_header "Step $STEP_NUM: Lint Check (ruff + prettier)"
 
 LINT_FAILED=0
-for pkg in packages/core packages/cli packages/poc_frontend; do
+for pkg in packages/core packages/cli; do
     if [ -d "$pkg/src" ]; then
         echo "Linting $pkg..."
         cd "$PROJECT_ROOT/$pkg"
@@ -155,16 +155,29 @@ fi
 print_success "Lint check passed"
 
 # =============================================================================
-# Step 3 (or 2 if --check-only): Language Check
+# Step 3 (or 2 if --check-only): Language Check (Semgrep)
 # =============================================================================
 STEP_NUM=$((NEXT_STEP))/$(echo "$TOTAL_STEPS")
-print_header "Step $STEP_NUM: Language Check"
+print_header "Step $STEP_NUM: Language Check (Semgrep)"
 
-echo "Checking for Chinese characters in source code..."
-if python3 scripts/check_language.py --root "$PROJECT_ROOT"; then
+echo "Checking for CJK characters in source code via Semgrep..."
+if ! command -v semgrep &>/dev/null; then
+    print_error "semgrep not found. Install with: pip install semgrep"
+    exit 1
+fi
+if semgrep --config "$PROJECT_ROOT/semgrep-rules.yaml" \
+           --no-git-ignore \
+           --error \
+           --quiet \
+           "$PROJECT_ROOT/packages" \
+           "$PROJECT_ROOT/.github/workflows" \
+           "$PROJECT_ROOT/.github/PULL_REQUEST_TEMPLATE.md" \
+           "$PROJECT_ROOT/.github/ISSUE_TEMPLATE" \
+           "$PROJECT_ROOT/scripts"; then
     print_success "Language check passed"
 else
-    print_error "Language check failed"
+    print_error "Language check failed: CJK characters found in source code"
+    print_info "To suppress a single line, add '# nosemgrep' (Python/YAML/Shell) or '// nosemgrep' (JS/TS/Vue) at the end of the line"
     exit 1
 fi
 
@@ -178,7 +191,7 @@ STEP_NUM=$((NEXT_STEP))/$TOTAL_STEPS
 print_header "Step $STEP_NUM: Run Python Tests (pytest)"
 
 TEST_FAILED=0
-for pkg in packages/core packages/cli packages/poc_frontend; do
+for pkg in packages/core packages/cli; do
     if [ -d "$pkg/tests" ]; then
         echo "Testing $pkg..."
         cd "$PROJECT_ROOT/$pkg"

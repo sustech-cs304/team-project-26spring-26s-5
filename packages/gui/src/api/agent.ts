@@ -94,11 +94,15 @@ export async function sendMessage(
 /**
  * Stream a chat response via SSE.
  * Yields AgentEvent objects for real-time UI updates.
+ *
+ * The language is sent via X-Language header to the backend for
+ * multi-language prompt selection.
  */
 export async function* streamMessage(
   message: string,
   sessionId?: string,
   skill?: string,
+  language: string = 'en',
 ): AsyncGenerator<AgentEvent> {
   const body: Record<string, unknown> = { message }
   if (sessionId) body.session_id = sessionId
@@ -106,7 +110,10 @@ export async function* streamMessage(
 
   const response = await fetch(`${API_BASE}/chat/stream`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: {
+      'Content-Type': 'application/json',
+      'X-Language': language,
+    },
     body: JSON.stringify(body),
   })
 
@@ -245,6 +252,16 @@ export async function checkHealth(): Promise<boolean> {
 
 // ---------- Deadlines ----------
 
+/** Date classification for a deadline task (mirrors backend DateType). */
+export const DateType = {
+  NO_DATE: 'no_date',
+  MOMENT_DAY: 'moment_day',
+  MOMENT_HM: 'moment_hm',
+  PERIOD_DAY: 'period_day',
+  PERIOD_HM: 'period_hm',
+} as const
+export type DateTypeValue = (typeof DateType)[keyof typeof DateType]
+
 /** A single deadline record from the backend. */
 export interface DeadlineInfo {
   id: string
@@ -254,6 +271,26 @@ export interface DeadlineInfo {
   priority: string
   source: string
   description: string
+  date_type: DateTypeValue
+  start_date: string
+  completed: boolean
+}
+
+/** A candidate that duplicates an existing record (from sync-preview). */
+export interface DuplicateEntry {
+  candidate: DeadlineInfo
+  existing_id: string
+}
+
+/** Response from the sync-preview endpoint. */
+export interface SyncPreviewResult {
+  new_tasks: DeadlineInfo[]
+  duplicate_tasks: DuplicateEntry[]
+}
+
+/** Response from the sync-commit endpoint. */
+export interface SyncCommitResult {
+  added: DeadlineInfo[]
 }
 
 /**
@@ -272,4 +309,179 @@ export async function fetchDeadlines(course?: string, priority?: string): Promis
   }
   const data = await response.json()
   return data.deadlines
+}
+
+// ---------- Quiz Evaluation ----------
+
+/** A single quiz question for evaluation request. */
+export interface QuizQuestionForEval {
+  id: number
+  type: 'multiple_choice' | 'true_false' | 'fill_blank' | 'short_answer'
+  question: string
+  options: string[] | null
+  correct_answer: string
+  explanation: string | null
+  score: number
+}
+
+/** Evaluation result for a single question. */
+export interface QuestionEvaluation {
+  score: number
+  standard_answer: string
+  analysis: string
+  total_score_included: boolean
+}
+
+/** Evaluation result for the whole quiz. */
+export interface QuizEvaluationResult {
+  evaluations: Record<string, QuestionEvaluation>
+}
+
+/**
+ * Evaluate quiz answers using LLM.
+ * fill_blank and short_answer questions are sent to LLM for evaluation;
+ * multiple_choice and true_false are auto-scored.
+ *
+ * The language is determined by the frontend i18n locale and sent via
+ * the X-Language header to the backend for prompt selection.
+ */
+export async function evaluateQuiz(
+  questions: QuizQuestionForEval[],
+  userAnswers: Record<string, string>,
+  useAiGrading: boolean = true,
+  language: string = 'en',
+): Promise<QuizEvaluationResult> {
+  const response = await fetch(`${API_BASE}/evaluate`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'X-Language': language,
+    },
+    body: JSON.stringify({
+      questions,
+      user_answers: userAnswers,
+      use_ai_grading: useAiGrading,
+    }),
+  })
+  if (!response.ok) {
+    throw new Error(`API error: ${response.status}`)
+  }
+  return response.json()
+}
+
+/**
+ * Toggle the completed status of a deadline.
+ */
+export async function toggleDeadlineComplete(
+  id: string,
+  completed: boolean,
+): Promise<{ id: string; completed: boolean }> {
+  const response = await fetch(`${API_BASE}/deadlines/${id}/complete`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ completed }),
+  })
+  if (!response.ok) {
+    throw new Error(`API error: ${response.status}`)
+  }
+  return response.json()
+}
+
+/**
+ * Preview sync results — separate new tasks from duplicates.
+ */
+export async function syncPreview(deadlines: DeadlineInfo[]): Promise<SyncPreviewResult> {
+  const response = await fetch(`${API_BASE}/deadlines/sync-preview`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ deadlines }),
+  })
+  if (!response.ok) {
+    throw new Error(`API error: ${response.status}`)
+  }
+  return response.json()
+}
+
+/**
+ * Commit confirmed tasks from the sync preview.
+ */
+export async function syncCommit(tasks: DeadlineInfo[]): Promise<SyncCommitResult> {
+  const response = await fetch(`${API_BASE}/deadlines/sync-commit`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ tasks }),
+  })
+  if (!response.ok) {
+    throw new Error(`API error: ${response.status}`)
+  }
+  return response.json()
+}
+
+/**
+ * Delete a deadline by ID.
+ */
+export async function deleteDeadline(id: string): Promise<{ status: string; id: string }> {
+  const response = await fetch(`${API_BASE}/deadlines/${id}`, {
+    method: 'DELETE',
+  })
+  if (!response.ok) {
+    throw new Error(`API error: ${response.status}`)
+  }
+  return response.json()
+}
+
+/** Fields for creating a new deadline (title is required). */
+export interface CreateDeadlineFields {
+  title: string
+  course?: string
+  due_date?: string
+  priority?: string
+  description?: string
+  date_type?: DateTypeValue
+  start_date?: string
+}
+
+/**
+ * Create a new deadline via POST.
+ */
+export async function createDeadline(fields: CreateDeadlineFields): Promise<DeadlineInfo> {
+  const response = await fetch(`${API_BASE}/deadlines`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(fields),
+  })
+  if (!response.ok) {
+    throw new Error(`API error: ${response.status}`)
+  }
+  return response.json()
+}
+
+/** Fields that can be updated on a deadline (all optional). */
+export interface UpdateDeadlineFields {
+  title?: string
+  course?: string
+  due_date?: string
+  priority?: string
+  description?: string
+  date_type?: DateTypeValue
+  start_date?: string
+  completed?: boolean
+}
+
+/**
+ * Update one or more fields of a deadline.
+ */
+export async function updateDeadline(
+  id: string,
+  fields: UpdateDeadlineFields,
+): Promise<DeadlineInfo> {
+  const response = await fetch(`${API_BASE}/deadlines/${id}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(fields),
+  })
+  if (!response.ok) {
+    throw new Error(`API error: ${response.status}`)
+  }
+  return response.json()
 }

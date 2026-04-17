@@ -18,12 +18,14 @@
   },
   "dependencies": {
     "@vueuse/core": "^14.2.1",
+    "@wangeditor/editor": "^5.1.23",
     "dompurify": "^3.3.3",
     "lucide-vue-next": "^1.0.0",
     "markdown-it": "^14.1.1",
     "pinia": "^3.0.4",
     "tailwindcss": "^4.2.2",
     "vue": "^3.5.29",
+    "vue-i18n": "^11.3.2",
     "vue-router": "^5.0.3"
   },
   "devDependencies": {

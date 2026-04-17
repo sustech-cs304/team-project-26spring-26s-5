@@ -1,6 +1,6 @@
 # 已实现功能模块概览
 
-本文档概述 ReAct Agent 项目中所有已实现的功能模块，涵盖核心引擎、工具系统、API 层、CLI 前端、Chainlit POC 前端及 Vue3 前端。
+本文档概述 ReAct Agent 项目中所有已实现的功能模块，涵盖核心引擎、工具系统、API 层、CLI 前端及 Vue3 前端。
 
 ---
 
@@ -56,6 +56,7 @@ class AgentState(TypedDict):
 **相关文件：**
 - `packages/core/src/agent_core/tools/registry.py`
 - `packages/core/src/agent_core/tools/calculator.py`
+- `packages/core/src/agent_core/tools/policy_search.py`
 
 ### 2.1 ToolRegistry 类
 
@@ -118,6 +119,39 @@ def add(a: float, b: float) -> float:
 
 ---
 
+### 2.6 Campus Policy Search 工具（RAG）
+
+Campus Policy Search 是当前已实现的检索增强生成能力，用于回答校园政策、培养方案、课程要求、毕业要求等问题。
+
+**相关文件：**
+- `packages/core/src/agent_core/policy_search/ingest.py`
+- `packages/core/src/agent_core/policy_search/embeddings.py`
+- `packages/core/src/agent_core/policy_search/index.py`
+- `packages/core/src/agent_core/policy_search/retriever.py`
+- `packages/core/src/agent_core/policy_search/build_index.py`
+- `packages/core/src/agent_core/tools/policy_search.py`
+- `packages/core/src/agent_core/skills/policy_search.py`
+
+**实现链路：**
+
+```
+PDF 文档 → 文本提取与切片 → Embedding → FAISS 索引
+用户问题 → search_campus_policy → 向量检索 Top-K → LLM 基于结果回答
+```
+
+**关键特性：**
+- 使用本地 FAISS 索引，不依赖独立向量数据库服务
+- 检索结果附带文档名、页码、章节等元数据
+- 工具返回 `[来源 n]` 格式的引用，供 Agent 在回答中使用
+- 第一版只支持中文 PDF 文档，索引通过离线脚本构建
+
+**当前范围：**
+- 已实现后端 `core` + API 侧能力
+- 可通过 API 的 `skill=policy_search` 触发专用系统提示词
+- 本次实现不包含 GUI 改造
+
+---
+
 ## 3. API 层
 
 **相关文件：**
@@ -136,8 +170,28 @@ def add(a: float, b: float) -> float:
 |------|------|--------|------|------|
 | `/health` | GET | — | `{"status": "ok"}` | 健康检查 |
 | `/tools` | GET | — | `ToolInfo[]` | 列出所有可用工具 |
-| `/chat` | POST | `ChatRequest{message}` | `ChatResponse{response}` | 同步对话 |
-| `/chat/stream` | POST | `ChatRequest{message}` | SSE 流 | 流式对话 |
+| `/chat` | POST | `ChatRequest{message, skill?}` | `ChatResponse{response}` | 同步对话 |
+| `/chat/stream` | POST | `ChatRequest{message, skill?}` | SSE 流 | 流式对话 |
+| `/skills` | GET | — | `SkillDefinition[]` | 列出可用 skills |
+
+### 3.2.1 Email API 错误语义（A003 修复）
+
+邮件相关端点在“凭据未配置”场景下统一返回机器可读错误：
+
+- **状态码**：`428 Precondition Required`
+- **错误码**：`EMAIL_CREDENTIALS_MISSING`
+- **响应结构**：
+
+```json
+{
+    "detail": {
+        "code": "EMAIL_CREDENTIALS_MISSING",
+        "message": "Email credentials not configured..."
+    }
+}
+```
+
+这样前端可以精确识别并给出友好引导，而不是仅显示模糊的 `400` 文本。
 
 ### 3.3 错误处理
 
@@ -157,6 +211,9 @@ def add(a: float, b: float) -> float:
 | `temperature` | `TEMPERATURE` | `0.0` |
 | `max_iterations` | `MAX_ITERATIONS` | `10` |
 | `system_prompt` | `SYSTEM_PROMPT` | 内置默认提示词 |
+| `embedding_api_key` | `EMBEDDING_API_KEY` | `""` |
+| `embedding_base_url` | `EMBEDDING_BASE_URL` | `""` |
+| `embedding_model` | `EMBEDDING_MODEL` | `"text-embedding-v4"` |
 
 ### 3.5 公共 API
 
@@ -190,31 +247,7 @@ __all__ = ["ReactAgent", "ToolRegistry", "tool"]
 
 ---
 
-## 5. Chainlit POC 前端
-
-**相关文件：**
-- `packages/poc_frontend/src/poc_frontend/app.py`
-
-### 5.1 功能概述
-
-基于 **Chainlit** 框架的概念验证前端，提供带有思维链可视化的对话 GUI。
-
-### 5.2 核心处理器
-
-| 处理器 | 说明 |
-|--------|------|
-| `@cl.on_chat_start` | 会话初始化，创建 `ReactAgent` 并存入 `cl.user_session` |
-| `@cl.on_message` | 消息处理，流式接收 agent 事件并渲染 |
-
-### 5.3 思维链可视化
-
-- **工具调用显示**：`tool_start` 事件创建 `cl.Step`（类型为 `"tool"`），显示工具名称和输入参数。
-- **工具结果显示**：`tool_end` 事件更新对应 `cl.Step` 的 `output` 字段。
-- **Token 流式输出**：`token` 事件通过 `cl.Message.stream_token()` 实时追加到响应消息。
-
----
-
-## 6. Vue3 前端
+## 5. Vue3 前端
 
 **相关文件：**
 - `packages/gui/src/api/agent.ts`
@@ -267,6 +300,12 @@ SSE 解析实现：使用 `ReadableStream` 的 `getReader()` 逐块读取，按 
 - **Vue Router**：单路由 `/` 指向 `ChatView` 组件，使用 `createWebHistory` 模式。
 - **Vite 代理**：开发模式下 `/api` 路径代理到 `http://localhost:8000`，去除 `/api` 前缀后转发。
 
+### 6.5 Inbox 邮件功能稳定性修复（A003）
+
+- **i18n 编译错误修复**：修复邮件编辑/写信界面中占位文案触发 `Invalid linked format` 的问题，确保点击“写邮件/回复”可正常打开编辑界面。
+- **错误提示可读性提升**：邮箱凭据缺失时，前端通过错误码识别并弹窗提示用户先到设置页配置邮箱账号和密码。
+- **API 客户端错误解析统一化**：`src/api/email.ts` 统一解析后端 `detail`（字符串或对象），保留错误码用于界面分支处理。
+
 ---
 
 ## 模块依赖关系
@@ -274,14 +313,14 @@ SSE 解析实现：使用 `ReadableStream` 的 `getReader()` 逐块读取，按 
 ```
 ┌─────────────────────────────────────────────────────────────┐
 │                      前端层                                  │
-│  ┌──────────┐  ┌──────────────┐  ┌───────────────────────┐  │
-│  │ CLI      │  │ Chainlit POC │  │ Vue3 GUI              │  │
-│  │ (chat/   │  │ (app.py)     │  │ (agent.ts/chat.ts/    │  │
-│  │  serve)  │  │              │  │  ChatView.vue)        │  │
-│  └────┬─────┘  └──────┬───────┘  └──────────┬────────────┘  │
-│       │               │                     │               │
-│       │   直接调用     │   直接调用          │ HTTP /api     │
-│       ▼               ▼                     ▼               │
+│  ┌──────────┐  ┌───────────────────────┐  │
+│  │ CLI      │  │ Vue3 GUI              │  │
+│  │ (chat/   │  │ (agent.ts/chat.ts/    │  │
+│  │  serve)  │  │  ChatView.vue)        │  │
+│  └────┬─────┘  └──────────┬────────────┘  │
+│       │                   │               │
+│       │   直接调用        │ HTTP /api     │
+│       ▼                   ▼               │
 │  ┌──────────────────────────────────────────────────────┐   │
 │  │              API 层 (server.py)                       │   │
 │  │  /health  /tools  /chat  /chat/stream                │   │

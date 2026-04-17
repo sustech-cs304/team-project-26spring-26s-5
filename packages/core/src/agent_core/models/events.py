@@ -1,7 +1,7 @@
 """Structured event models for the agent streaming protocol.
 
 Defines the event types and Pydantic models used for communication
-between the agent engine and frontends (API, Chainlit, Vue).
+between the agent engine and frontends (API, CLI, Vue).
 """
 
 from enum import StrEnum
@@ -36,11 +36,13 @@ class WidgetType(StrEnum):
 
     CALENDAR = "calendar"
     DOCUMENT = "document"
+    DOCUMENT_ANALYSIS = "document_analysis"
     WEB_PREVIEW = "web_preview"
     COURSE_CARDS = "course_cards"
     SOURCES = "sources"
     NEWS_DIGEST = "news_digest"
     INBOX = "inbox"
+    QUIZ = "quiz"
     EMPTY = "empty"
 
 

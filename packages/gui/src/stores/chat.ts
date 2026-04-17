@@ -18,6 +18,7 @@ import {
   TRACE_STEP_TYPES,
   SESSION_MESSAGE_ROLES,
   MESSAGE_ROLES,
+  DEADLINE_MUTATING_TOOLS,
 } from './chatConstants'
 import type { WidgetType } from './chatConstants'
 import type {
@@ -59,6 +60,12 @@ export const useChatStore = defineStore('chat', () => {
   const activeWidget = ref<WidgetState>({ type: WIDGET_TYPES.EMPTY, data: {} })
   const isWorkspaceOpen = ref(true)
   const isSidebarCollapsed = ref(false)
+
+  /**
+   * Monotonically increasing counter bumped whenever a deadline-mutating
+   * tool completes.  The DeadlinePanelWidget watches this to auto-refresh.
+   */
+  const deadlineVersion = ref(0)
 
   // Skills
   const skills = ref<SkillInfo[]>([])
@@ -270,8 +277,11 @@ export const useChatStore = defineStore('chat', () => {
 
   // ---- Chat ----
 
-  /** Send a message and stream the response. */
-  async function sendMessage(content: string): Promise<void> {
+  /** Send a message and stream the response.
+   * @param content The message content to send.
+   * @param language The language code for multi-language prompt selection (e.g., 'en' or 'zh').
+   */
+  async function sendMessage(content: string, language: string = 'en'): Promise<void> {
     if (!content.trim() || isLoading.value) return
 
     error.value = null
@@ -322,6 +332,7 @@ export const useChatStore = defineStore('chat', () => {
         content,
         currentSessionId ?? undefined,
         session.skill,
+        language,
       )) {
         handleStreamEvent(event, reactiveMsg)
       }
@@ -380,6 +391,10 @@ export const useChatStore = defineStore('chat', () => {
         if (tc) {
           tc.output = event.output || ''
           tc.status = TOOL_CALL_STATUS.COMPLETED
+        }
+        // Bump deadline version so the panel auto-refreshes
+        if (event.name && DEADLINE_MUTATING_TOOLS.has(event.name)) {
+          deadlineVersion.value++
         }
         msg.traceSteps?.push({
           type: TRACE_STEP_TYPES.TOOL_END,
@@ -480,6 +495,7 @@ export const useChatStore = defineStore('chat', () => {
     isWorkspaceOpen,
     isSidebarCollapsed,
     skills,
+    deadlineVersion,
     // Computed
     activeSession,
     messages,

@@ -23,11 +23,13 @@ export type EventType = (typeof EVENT_TYPES)[keyof typeof EVENT_TYPES]
 export const WIDGET_TYPES = {
   CALENDAR: 'calendar',
   DOCUMENT: 'document',
+  DOCUMENT_ANALYSIS: 'document_analysis',
   WEB_PREVIEW: 'web_preview',
   COURSE_CARDS: 'course_cards',
   SOURCES: 'sources',
   NEWS_DIGEST: 'news_digest',
   INBOX: 'inbox',
+  QUIZ: 'quiz',
   EMPTY: 'empty',
 } as const
 
@@ -76,3 +78,16 @@ export const SESSION_MESSAGE_ROLES = {
 } as const
 
 export type SessionMessageRole = (typeof SESSION_MESSAGE_ROLES)[keyof typeof SESSION_MESSAGE_ROLES]
+
+/**
+ * Tool names whose completion should trigger a deadline panel refresh.
+ * When a TOOL_END event fires for any of these tools, the deadline
+ * version counter is incremented so the widget auto-fetches fresh data.
+ */
+export const DEADLINE_MUTATING_TOOLS: ReadonlySet<string> = new Set([
+  'add_deadline',
+  'save_deadlines',
+  'show_deadline_dashboard',
+  'delete_deadline',
+  'update_deadline',
+])
