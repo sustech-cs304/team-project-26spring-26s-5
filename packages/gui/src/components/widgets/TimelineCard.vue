@@ -46,6 +46,7 @@ const statusBorder: Record<string, string> = {
         :checked="task.completed"
         class="mt-0.5 h-4 w-4 flex-shrink-0 cursor-pointer rounded border-gray-300"
         @change="emit('toggle-complete', task.id, !task.completed)"
+        @click.stop
       />
 
       <div class="min-w-0 flex-1">
