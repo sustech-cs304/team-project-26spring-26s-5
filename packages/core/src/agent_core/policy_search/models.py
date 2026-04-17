@@ -69,12 +69,16 @@ class FormattedSource(BaseModel):
         title: Document title.
         page: Page number.
         section: Section heading.
+        source_path: Absolute path to the PDF file on the server.
+        chunk_id: Unique identifier of the retrieved chunk.
     """
 
     index: int = Field(ge=1)
     title: str
     page: int
     section: str = ""
+    source_path: str = ""
+    chunk_id: str = ""
 
     def to_citation(self) -> str:
         """Format as a citation string."""
