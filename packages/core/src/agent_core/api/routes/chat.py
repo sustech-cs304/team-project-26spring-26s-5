@@ -3,7 +3,7 @@
 import json
 from collections.abc import AsyncGenerator
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, Header, HTTPException
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 
@@ -43,29 +43,22 @@ class ChatResponse(BaseModel):
     response: str
 
 
-def _get_language_from_request(request: Request) -> str:
-    """Extract language from X-Language header or default to English.
-
-    Args:
-        request: The FastAPI request object.
-
-    Returns:
-        Language code (e.g., "en" or "zh").
-    """
-    return request.headers.get("X-Language", DEFAULT_LANGUAGE)
+def _get_language(x_language: str = Header(default=DEFAULT_LANGUAGE)) -> str:
+    """Extract language from X-Language header or default to English."""
+    return x_language
 
 
 @router.post("/chat", response_model=ChatResponse)
 async def chat(
-    http_request: Request,
     request: ChatRequest,
+    language: str = Depends(_get_language),
     agent: ReactAgent = Depends(get_agent),
 ) -> ChatResponse:
     """Send a message and get a complete response.
 
     Args:
-        http_request: FastAPI request object (for header access).
         request: The chat request payload.
+        language: Language code from X-Language header.
         agent: Injected ReactAgent instance.
 
     Returns:
@@ -75,7 +68,6 @@ async def chat(
         HTTPException: 502 if the LLM call fails.
     """
     try:
-        language = _get_language_from_request(http_request)
         target = (
             get_agent_for_skill(request.skill, language) if request.skill else agent
         )
@@ -88,21 +80,20 @@ async def chat(
 
 @router.post("/chat/stream")
 async def chat_stream(
-    http_request: Request,
     request: ChatRequest,
+    language: str = Depends(_get_language),
     agent: ReactAgent = Depends(get_agent),
 ) -> StreamingResponse:
     """Stream agent execution steps as Server-Sent Events.
 
     Args:
-        http_request: FastAPI request object (for header access).
         request: The chat request payload.
+        language: Language code from X-Language header.
         agent: Injected ReactAgent instance.
 
     Returns:
         SSE stream of agent events.
     """
-    language = _get_language_from_request(http_request)
     target = get_agent_for_skill(request.skill, language) if request.skill else agent
 
     async def event_generator() -> AsyncGenerator[str, None]:
