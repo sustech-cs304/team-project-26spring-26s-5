@@ -60,7 +60,7 @@ Deadline Management 支持以下操作：
 - 筛选在**前端本地**执行，无需重新请求 API，切换即时生效
 - 课程下拉的选项由当前已加载 DDL 的 `course` 字段动态生成（去重 + 排序）
 - 两个筛选条件**同时叠加**：同时选择 `CS302` 和 `High`，只显示高优先级的 CS302 任务
-- 如果筛选结果为空，各子视图显示 "No deadlines match current filters."
+- 如果筛选结果为空，各子视图显示空状态提示
 
 **典型操作流程**：
 1. 打开 DeadlinePanelWidget
