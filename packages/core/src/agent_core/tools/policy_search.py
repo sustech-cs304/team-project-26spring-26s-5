@@ -35,7 +35,7 @@ def search_campus_policy(query: str) -> str:
         return formatted
     except FileNotFoundError:
         logger.warning("Policy index not found — has it been built?")
-        return "Policy index not built yet. Please run the build script first."  # nosemgrep
+        return "Policy index not built. Run the build script first."  # nosemgrep
     except ValueError as exc:
         logger.error("Policy search configuration error: %s", exc)
         return f"Policy search config error: {exc}"  # nosemgrep
