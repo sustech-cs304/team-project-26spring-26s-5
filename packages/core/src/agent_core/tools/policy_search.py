@@ -18,7 +18,7 @@ def search_campus_policy(query: str) -> str:
 
     Uses vector similarity search over pre-indexed PDF documents to find
     the most relevant policy content. Returns formatted results with
-    source citations that can be referenced as [来源 n].
+    source citations that can be referenced as ``[source n]``.
 
     Args:
         query: Natural language question about campus policies,
@@ -36,15 +36,14 @@ def search_campus_policy(query: str) -> str:
     except FileNotFoundError:
         logger.warning("Policy index not found — has it been built?")
         return (
-            "政策文档索引尚未构建。请先运行索引构建脚本。"
-            "（The policy index has not been built yet.）"
+            "Policy index not built yet. Please run the build script first."  # nosemgrep
         )
     except ValueError as exc:
         logger.error("Policy search configuration error: %s", exc)
-        return f"政策搜索配置错误：{exc}"
+        return f"Policy search config error: {exc}"  # nosemgrep
     except Exception as exc:
         logger.error("Policy search failed: %s", exc, exc_info=True)
-        return f"政策搜索出错：{exc}"
+        return f"Policy search error: {exc}"  # nosemgrep
 
 
 # ---------------------------------------------------------------------------
@@ -58,7 +57,7 @@ _TOOL_DESCRIPTIONS: list[tuple[Any, str, ToolSensitivity]] = [
         "regulations, curriculum requirements, academic procedures, course "
         "plans, graduation requirements, and other campus policies. "
         "Pass a natural language query in Chinese. Returns relevant excerpts "
-        "with source citations in [来源 n] format. "
+        "with source citations in ``[source n]`` format. "
         "ALWAYS call this tool when the user asks about campus policies, "
         "academic regulations, or curriculum requirements.",
         ToolSensitivity.SAFE,

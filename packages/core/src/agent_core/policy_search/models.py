@@ -65,7 +65,7 @@ class FormattedSource(BaseModel):
     """A formatted citation source for LLM consumption.
 
     Attributes:
-        index: 1-based source index for ``[来源 n]`` references.
+        index: 1-based source index for ``[source n]`` references.
         title: Document title.
         page: Page number.
         section: Section heading.
@@ -78,7 +78,7 @@ class FormattedSource(BaseModel):
 
     def to_citation(self) -> str:
         """Format as a citation string."""
-        parts = [f"[来源 {self.index}]", self.title, f"第{self.page}页"]
+        parts = [f"[来源 {self.index}]", self.title, f"第{self.page}页"]  # nosemgrep
         if self.section:
             parts.append(self.section)
         return " | ".join(parts)

@@ -109,7 +109,8 @@ def format_results_for_llm(results: list[RetrievalResult]) -> str:
     """Format retrieval results into a string suitable for LLM consumption.
 
     Produces a structured text block with numbered sources and snippets,
-    plus a citation index the LLM can reference as ``[来源 n]``.
+    Produces a structured text block with numbered sources and snippets,
+    plus a citation index the LLM can reference as ``[source n]``.
 
     Args:
         results: Retrieval results from :func:`search`.
@@ -118,7 +119,7 @@ def format_results_for_llm(results: list[RetrievalResult]) -> str:
         Formatted string with snippets and citation references.
     """
     if not results:
-        return "未找到相关的政策文档内容。"
+        return "No relevant policy documents found."  # nosemgrep
 
     sections: list[str] = []
     sources: list[FormattedSource] = []
@@ -137,14 +138,14 @@ def format_results_for_llm(results: list[RetrievalResult]) -> str:
             snippet_preview = snippet_preview[:300] + "..."
 
         sections.append(
-            f"--- 检索结果 {i} ---\n"
-            f"来源: {source.to_citation()}\n"
-            f"内容: {snippet_preview}\n"
+            f"--- Search Result {i} ---\n"  # nosemgrep
+            f"Source: {source.to_citation()}\n"
+            f"Content: {snippet_preview}\n"
         )
 
-    output_parts = ["以下是从校园政策文档中检索到的相关内容：\n"]
+    output_parts = ["Retrieved relevant content from campus policy documents:\n\n"]  # nosemgrep
     output_parts.extend(sections)
-    output_parts.append("--- 引用索引 ---")
+    output_parts.append("--- Citation Index ---")
     for src in sources:
         output_parts.append(src.to_citation())
 

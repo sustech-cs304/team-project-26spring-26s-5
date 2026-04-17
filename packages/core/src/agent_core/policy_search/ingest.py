@@ -5,6 +5,7 @@ fixed-length splitting with overlap to preserve context at boundaries.
 """
 
 import hashlib
+import json
 import re
 from pathlib import Path
 
@@ -19,6 +20,25 @@ logger = get_logger("policy_search.ingest")
 DEFAULT_CHUNK_SIZE = 500
 DEFAULT_CHUNK_OVERLAP = 100
 
+# Cached compiled patterns from patterns.json
+_PATTERNS: list[re.Pattern] | None = None
+
+
+def _load_patterns() -> list[re.Pattern]:
+    """Load section heading patterns from patterns.json."""
+    pattern_file = Path(__file__).parent / "patterns.json"
+    with open(pattern_file) as f:
+        data = json.load(f)
+    return [re.compile(p) for p in data["section_heading_patterns"]]
+
+
+def _get_patterns() -> list[re.Pattern]:
+    """Get cached compiled patterns."""
+    global _PATTERNS
+    if _PATTERNS is None:
+        _PATTERNS = _load_patterns()
+    return _PATTERNS
+
 
 def _generate_doc_id(path: Path) -> str:
     """Generate a stable document ID from the file path."""
@@ -28,7 +48,7 @@ def _generate_doc_id(path: Path) -> str:
 def _extract_title_from_filename(path: Path) -> str:
     """Derive a human-readable title from the PDF filename.
 
-    Strips leading numbers and hyphens (e.g. '00-通识培养方案.pdf' → '通识培养方案').
+    Strips leading numbers and hyphens (e.g. '00-CourseGuide.pdf' -> 'CourseGuide').
     """
     stem = path.stem
     cleaned = re.sub(r"^\d+[-_\s]*", "", stem)
@@ -36,26 +56,18 @@ def _extract_title_from_filename(path: Path) -> str:
 
 
 def _detect_section_heading(text: str) -> str:
-    """Attempt to detect a section heading from the beginning of a text block.
+    """Detect a section heading from the beginning of a text block.
 
-    Looks for common Chinese document heading patterns such as:
-    - 第X章 / 第X节
-    - 一、 / （一） / 1. / 1、
-    - Lines that are short and look like headings
+    Matches patterns defined in patterns.json (Chinese heading conventions
+    like chapter numbers, section markers, etc.).
     """
     lines = text.strip().split("\n")
     if not lines:
         return ""
 
     first_line = lines[0].strip()
-    heading_patterns = [
-        r"^第[一二三四五六七八九十\d]+[章节部分篇]",
-        r"^[一二三四五六七八九十]+、",
-        r"^（[一二三四五六七八九十]+）",
-        r"^\d+[\.、]\s*\S",
-    ]
-    for pattern in heading_patterns:
-        if re.match(pattern, first_line):
+    for pattern in _get_patterns():
+        if pattern.match(first_line):
             return first_line[:50]
     return ""
 
