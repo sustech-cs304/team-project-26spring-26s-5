@@ -162,9 +162,7 @@ class QuizEvaluationService:
         )
         user_answered = user_answer == question.correct_answer
         analysis_key = (
-            "auto_scored"
-            if question.type == "true_false"
-            else "choice_no_manual"
+            "auto_scored" if question.type == "true_false" else "choice_no_manual"
         )
         return QuestionEvaluation(
             score=max_score if user_answered else 0.0,
@@ -180,9 +178,7 @@ class QuizEvaluationService:
     ) -> QuestionEvaluation:
         """Exact-match scoring for fill_blank when AI is disabled."""
         max_score = (
-            question.score
-            if question.score is not None
-            else DEFAULT_SCORE_FILL_BLANK
+            question.score if question.score is not None else DEFAULT_SCORE_FILL_BLANK
         )
         correct = user_answer.strip() == question.correct_answer.strip()
         return QuestionEvaluation(
@@ -239,9 +235,7 @@ class QuizEvaluationService:
                 ],
             )
             content = (
-                response.content
-                if hasattr(response, "content")
-                else str(response)
+                response.content if hasattr(response, "content") else str(response)
             )
             parsed = _parse_llm_json_response(content)
 
@@ -262,9 +256,7 @@ class QuizEvaluationService:
         """Build result for fill_blank from LLM-parsed JSON."""
         correct = parsed.get("correct", False)
         max_score = (
-            question.score
-            if question.score is not None
-            else DEFAULT_SCORE_FILL_BLANK
+            question.score if question.score is not None else DEFAULT_SCORE_FILL_BLANK
         )
         return QuestionEvaluation(
             score=max_score if correct else 0.0,
@@ -284,17 +276,13 @@ class QuizEvaluationService:
         raw_score = float(parsed.get("score", 0.0))
         raw_score = max(0.0, min(LLM_SCORE_MAX, raw_score))
         max_score = (
-            question.score
-            if question.score is not None
-            else DEFAULT_SCORE_SHORT_ANSWER
+            question.score if question.score is not None else DEFAULT_SCORE_SHORT_ANSWER
         )
         max_score = max(0.0, max_score)
         score = (raw_score / LLM_SCORE_MAX) * max_score
         return QuestionEvaluation(
             score=score,
-            standard_answer=parsed.get(
-                "standard_answer", question.correct_answer
-            ),
+            standard_answer=parsed.get("standard_answer", question.correct_answer),
             analysis=parsed.get(
                 "analysis", get_fallback_message("no_analysis", self._language)
             ),
