@@ -10,7 +10,12 @@ import { ref, computed, onMounted, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { fetchDeadlines, toggleDeadlineComplete, type DeadlineInfo } from '@/api/agent'
 import { useChatStore } from '@/stores/chat'
-import { PANEL_VIEWS, PANEL_VIEW_TABS, PRIORITY_FILTER_OPTIONS, type PanelView } from './deadlineConstants'
+import {
+  PANEL_VIEWS,
+  PANEL_VIEW_TABS,
+  PRIORITY_FILTER_OPTIONS,
+  type PanelView,
+} from './deadlineConstants'
 import TaskListView from './TaskListView.vue'
 import WeekView from './WeekView.vue'
 import MonthView from './MonthView.vue'
@@ -142,11 +147,9 @@ watch(() => chatStore.deadlineVersion, loadDeadlines)
         data-testid="filter-priority"
         class="rounded-md border border-gray-200 bg-white px-2 py-1 text-xs text-gray-600 focus:outline-none focus:ring-1 focus:ring-blue-300"
       >
-        <option
-          v-for="opt in PRIORITY_FILTER_OPTIONS"
-          :key="opt.value"
-          :value="opt.value"
-        >{{ t(opt.labelKey) }}</option>
+        <option v-for="opt in PRIORITY_FILTER_OPTIONS" :key="opt.value" :value="opt.value">
+          {{ t(opt.labelKey) }}
+        </option>
       </select>
 
       <!-- New Task button -->
