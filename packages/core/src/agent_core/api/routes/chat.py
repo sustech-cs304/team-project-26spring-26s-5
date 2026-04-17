@@ -3,16 +3,16 @@
 import json
 from collections.abc import AsyncGenerator
 
-from fastapi import APIRouter, Depends, Header, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 
 from agent_core.api.approval import resolve_pending
 from agent_core.api.dependencies import get_agent, get_agent_for_skill
+from agent_core.api.routes.utils import get_language
 from agent_core.engine.agent import ReactAgent
 from agent_core.logging_utils import get_logger
 from agent_core.models.events import ErrorEvent
-from agent_core.prompts_loader import DEFAULT_LANGUAGE
 
 logger = get_logger("api.chat")
 
@@ -43,15 +43,10 @@ class ChatResponse(BaseModel):
     response: str
 
 
-def _get_language(x_language: str = Header(default=DEFAULT_LANGUAGE)) -> str:
-    """Extract language from X-Language header or default to English."""
-    return x_language
-
-
 @router.post("/chat", response_model=ChatResponse)
 async def chat(
     request: ChatRequest,
-    language: str = Depends(_get_language),
+    language: str = Depends(get_language),
     agent: ReactAgent = Depends(get_agent),
 ) -> ChatResponse:
     """Send a message and get a complete response.
@@ -81,7 +76,7 @@ async def chat(
 @router.post("/chat/stream")
 async def chat_stream(
     request: ChatRequest,
-    language: str = Depends(_get_language),
+    language: str = Depends(get_language),
     agent: ReactAgent = Depends(get_agent),
 ) -> StreamingResponse:
     """Stream agent execution steps as Server-Sent Events.

@@ -3,18 +3,18 @@
 import json
 from typing import Any
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends
 from langchain_core.messages import HumanMessage, SystemMessage
 from langchain_openai import ChatOpenAI
 from pydantic import BaseModel
 
 from agent_core.api.dependencies import get_llm
+from agent_core.api.routes.utils import get_language
 from agent_core.models.course_assistant import (
     QuestionEvaluation,
     QuizQuestion,
 )
 from agent_core.prompts_loader import (
-    DEFAULT_LANGUAGE,
     build_evaluation_prompt,
     get_evaluation_prompt,
     get_fallback_message,
@@ -54,22 +54,10 @@ class EvaluateResponse(BaseModel):
 # ---------------------------------------------------------------------------
 
 
-def _get_language_from_request(request: Request) -> str:
-    """Extract language from X-Language header or default to English.
-
-    Args:
-        request: The FastAPI request object.
-
-    Returns:
-        Language code (e.g., "en" or "zh").
-    """
-    return request.headers.get("X-Language", DEFAULT_LANGUAGE)
-
-
 @router.post("/evaluate", response_model=EvaluateResponse)
 async def evaluate_quiz(
-    http_request: Request,
     request: EvaluateRequest,
+    language: str = Depends(get_language),
     llm: ChatOpenAI = Depends(get_llm),
 ) -> EvaluateResponse:
     """Evaluate user quiz answers.
@@ -93,8 +81,8 @@ async def evaluate_quiz(
     sent from the frontend (defaults to English).
 
     Args:
-        http_request: FastAPI request object (for header access).
         request: Questions and user answers.
+        language: Language code from X-Language header.
         llm: Injected ChatOpenAI instance.
 
     Returns:
@@ -103,7 +91,6 @@ async def evaluate_quiz(
     """
     evaluations: dict[str, QuestionEvaluation] = {}
     use_ai = request.use_ai_grading
-    language = _get_language_from_request(http_request)
 
     for question in request.questions:
         question_id = str(question.id)
