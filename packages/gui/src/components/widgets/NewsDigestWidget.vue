@@ -16,18 +16,25 @@ import {
   fetchCampusNewsDetail,
   type CampusNewsArticle,
   type CampusNewsArticleDetail,
+  type CampusNewsSourceType,
 } from '@/api/agent'
+
+type NewsSourceFilter = CampusNewsSourceType | 'all'
 
 interface NewsHighlight {
   title?: string
   category?: string
   summary?: string
+  source_type?: CampusNewsArticle['source_type']
+  source_name?: string
 }
 
 interface NewsSource {
   title?: string
   source?: string
   url?: string
+  source_type?: CampusNewsArticle['source_type']
+  source_name?: string
 }
 
 const props = defineProps<{
@@ -37,6 +44,7 @@ const props = defineProps<{
 const articles = ref<CampusNewsArticle[]>([])
 const selectedDate = ref('')
 const keyword = ref('')
+const selectedSource = ref<NewsSourceFilter>('all')
 const mode = ref<'daily' | 'search' | 'latest'>('daily')
 const activeDate = ref('')
 const activeQuery = ref('')
@@ -53,12 +61,25 @@ const digestSources = computed<NewsSource[]>(() =>
   Array.isArray(props.data?.sources) ? (props.data.sources as NewsSource[]) : [],
 )
 
+const sourceOptions: Array<{ label: string; value: NewsSourceFilter }> = [
+  { label: 'All sources', value: 'all' },
+  { label: 'Email', value: 'email' },
+  { label: 'Mock', value: 'mock' },
+  { label: 'WeChat', value: 'wechat' },
+  { label: 'Official site', value: 'official_site' },
+  { label: 'RSS', value: 'rss' },
+  { label: 'API', value: 'api' },
+  { label: 'Manual', value: 'manual' },
+]
+
 const displayItems = computed<NewsHighlight[]>(() => {
   if (articles.value.length > 0) {
     return articles.value.map((article) => ({
       title: article.title,
       category: article.category,
       summary: article.summary,
+      source_type: article.source_type,
+      source_name: article.source_name || article.source,
     }))
   }
   return digestHighlights.value
@@ -70,6 +91,8 @@ const sourceItems = computed<NewsSource[]>(() => {
       title: article.title,
       source: article.source,
       url: article.url,
+      source_type: article.source_type,
+      source_name: article.source_name,
     }))
   }
   return digestSources.value
@@ -95,6 +118,35 @@ function formatCategory(category?: string): string {
     .join(' ')
 }
 
+function formatSourceType(sourceType?: CampusNewsArticle['source_type']): string {
+  const sourceTypeLabels: Record<NonNullable<CampusNewsArticle['source_type']>, string> = {
+    mock: 'Mock',
+    email: 'Email',
+    wechat: 'WeChat',
+    official_site: 'Official Site',
+    rss: 'RSS',
+    api: 'API',
+    manual: 'Manual',
+    unknown: 'Unknown',
+  }
+  return sourceTypeLabels[sourceType ?? 'unknown']
+}
+
+function formatSourceFilter(source: NewsSourceFilter): string {
+  return source === 'all' ? 'All sources' : formatSourceType(source)
+}
+
+function formatSourceLabel(item: NewsHighlight | NewsSource | CampusNewsArticle): string {
+  const sourceType = formatSourceType(item.source_type)
+  const sourceName =
+    'source_name' in item && item.source_name
+      ? item.source_name
+      : 'source' in item && item.source
+        ? item.source
+        : ''
+  return sourceName ? `${sourceType} · ${sourceName}` : sourceType
+}
+
 async function loadNews(): Promise<void> {
   loading.value = true
   errorMsg.value = ''
@@ -105,6 +157,7 @@ async function loadNews(): Promise<void> {
     const response = await fetchCampusNews({
       targetDate: selectedDate.value || undefined,
       query: query || undefined,
+      source: selectedSource.value,
       limit: 20,
     })
     articles.value = response.articles
@@ -206,11 +259,33 @@ onMounted(loadNews)
               Search
             </button>
           </form>
+
+          <label
+            class="flex items-center gap-2 rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 focus-within:border-blue-300 focus-within:bg-white"
+          >
+            <span class="text-xs font-medium text-gray-500">Source</span>
+            <select
+              v-model="selectedSource"
+              class="min-w-0 flex-1 bg-transparent text-sm text-gray-700 outline-none"
+              @change="loadNews"
+            >
+              <option
+                v-for="option in sourceOptions"
+                :key="option.value"
+                :value="option.value"
+              >
+                {{ option.label }}
+              </option>
+            </select>
+          </label>
         </div>
 
         <div class="mt-4 flex flex-wrap items-center gap-2">
           <span class="rounded-full bg-gray-100 px-3 py-1 text-xs text-gray-600">
             {{ activeDate || 'All dates' }}
+          </span>
+          <span class="rounded-full bg-gray-100 px-3 py-1 text-xs text-gray-600">
+            {{ formatSourceFilter(selectedSource) }}
           </span>
           <span
             v-if="activeQuery"
@@ -277,6 +352,9 @@ onMounted(loadNews)
           <div class="mb-4 flex flex-wrap items-center gap-2">
             <span class="rounded-full bg-amber-50 px-2.5 py-1 text-xs font-medium text-amber-700">
               {{ formatCategory(selectedArticle.category) }}
+            </span>
+            <span class="rounded-full bg-blue-50 px-2.5 py-1 text-xs font-medium text-blue-700">
+              {{ formatSourceLabel(selectedArticle) }}
             </span>
             <span class="rounded-full bg-gray-100 px-2.5 py-1 text-xs text-gray-500">
               {{ selectedArticle.date }}
@@ -345,11 +423,16 @@ onMounted(loadNews)
         @click="openArticle(article)"
       >
         <div class="mb-3 flex items-center justify-between gap-3">
-          <span
-            class="rounded-full bg-amber-50 px-2.5 py-1 text-[11px] font-medium text-amber-700"
-          >
-            {{ formatCategory(article.category) }}
-          </span>
+          <div class="flex min-w-0 flex-wrap items-center gap-2">
+            <span
+              class="rounded-full bg-amber-50 px-2.5 py-1 text-[11px] font-medium text-amber-700"
+            >
+              {{ formatCategory(article.category) }}
+            </span>
+            <span class="truncate rounded-full bg-blue-50 px-2.5 py-1 text-[11px] font-medium text-blue-700">
+              {{ formatSourceLabel(article) }}
+            </span>
+          </div>
           <span class="text-xs text-gray-400">{{ article.date }}</span>
         </div>
         <h4 class="text-sm font-semibold leading-6 text-gray-900">
@@ -370,11 +453,16 @@ onMounted(loadNews)
         class="group rounded-xl border border-gray-100 bg-white p-4 shadow-sm transition-all hover:border-blue-200 hover:shadow-md"
       >
         <div class="mb-3 flex items-center justify-between gap-3">
-          <span
-            class="rounded-full bg-amber-50 px-2.5 py-1 text-[11px] font-medium text-amber-700"
-          >
-            {{ formatCategory(item.category) }}
-          </span>
+          <div class="flex min-w-0 flex-wrap items-center gap-2">
+            <span
+              class="rounded-full bg-amber-50 px-2.5 py-1 text-[11px] font-medium text-amber-700"
+            >
+              {{ formatCategory(item.category) }}
+            </span>
+            <span class="truncate rounded-full bg-blue-50 px-2.5 py-1 text-[11px] font-medium text-blue-700">
+              {{ formatSourceLabel(item) }}
+            </span>
+          </div>
           <Sparkles class="h-4 w-4 text-gray-300 transition-colors group-hover:text-amber-400" />
         </div>
         <h4 class="text-sm font-semibold leading-6 text-gray-900">
@@ -405,7 +493,7 @@ onMounted(loadNews)
               {{ source.title || 'Campus news source' }}
             </span>
             <span v-if="source.source" class="mt-0.5 block truncate text-xs text-gray-400">
-              {{ source.source }}
+              {{ formatSourceLabel(source) }}
             </span>
           </span>
         </a>

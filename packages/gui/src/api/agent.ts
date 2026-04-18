@@ -253,6 +253,16 @@ export async function checkHealth(): Promise<boolean> {
 // ---------- Campus News ----------
 
 /** Compact campus news article from the backend mock source. */
+export type CampusNewsSourceType =
+  | 'mock'
+  | 'email'
+  | 'wechat'
+  | 'official_site'
+  | 'rss'
+  | 'api'
+  | 'manual'
+  | 'unknown'
+
 export interface CampusNewsArticle {
   id: string
   title: string
@@ -261,7 +271,7 @@ export interface CampusNewsArticle {
   summary: string
   source: string
   url: string
-  source_type?: 'mock' | 'email' | 'wechat' | 'official_site' | 'rss' | 'api' | 'manual' | 'unknown'
+  source_type?: CampusNewsSourceType
   source_name?: string
   source_id?: string
   external_id?: string
@@ -288,11 +298,13 @@ export interface CampusNewsListResponse {
 export async function fetchCampusNews(options: {
   targetDate?: string
   query?: string
+  source?: CampusNewsSourceType | 'all'
   limit?: number
 } = {}): Promise<CampusNewsListResponse> {
   const params = new URLSearchParams()
   if (options.targetDate) params.set('target_date', options.targetDate)
   if (options.query) params.set('query', options.query)
+  if (options.source && options.source !== 'all') params.set('source', options.source)
   if (options.limit) params.set('limit', String(options.limit))
 
   const qs = params.toString()

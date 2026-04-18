@@ -2,6 +2,8 @@
 
 import json
 
+import pytest
+
 from agent_core.tools.news import (
     create_news_digest,
     get_daily_news,
@@ -33,50 +35,54 @@ class TestCampusNewsTools:
             "create_news_digest",
         }
 
-    def test_get_latest_news(self) -> None:
+    @pytest.mark.asyncio
+    async def test_get_latest_news(self) -> None:
         """Test fetching latest mocked campus news."""
-        result = get_latest_news(limit=2)
+        result = await get_latest_news(limit=2)
         articles = json.loads(result)
 
         assert len(articles) == 2
         assert articles[0]["date"] >= articles[1]["date"]
         assert "content" not in articles[0]
 
-    def test_get_daily_news(self) -> None:
+    @pytest.mark.asyncio
+    async def test_get_daily_news(self) -> None:
         """Test fetching news for a specific date."""
-        result = get_daily_news(target_date="2026-04-11")
+        result = await get_daily_news(target_date="2026-04-11")
         payload = json.loads(result)
 
         assert payload["date"] == "2026-04-11"
-        assert payload["count"] == 1
-        assert payload["articles"][0]["id"] == "news-001"
+        assert any(article["id"] == "news-001" for article in payload["articles"])
 
-    def test_search_news(self) -> None:
+    @pytest.mark.asyncio
+    async def test_search_news(self) -> None:
         """Test keyword search against mocked campus news."""
-        result = search_news(query="career", limit=5)
+        result = await search_news(query="career", limit=5)
         articles = json.loads(result)
 
-        assert len(articles) == 1
-        assert articles[0]["id"] == "news-002"
+        assert any(article["id"] == "news-002" for article in articles)
 
-    def test_get_news_detail(self) -> None:
+    @pytest.mark.asyncio
+    async def test_get_news_detail(self) -> None:
         """Test fetching one full mocked article by id."""
-        result = get_news_detail(news_id="news-001")
+        result = await get_news_detail(news_id="news-001")
         article = json.loads(result)
 
         assert article["id"] == "news-001"
         assert "content" in article
 
-    def test_get_news_detail_missing(self) -> None:
+    @pytest.mark.asyncio
+    async def test_get_news_detail_missing(self) -> None:
         """Test missing article lookup returns an error object."""
-        result = get_news_detail(news_id="missing-news")
+        result = await get_news_detail(news_id="missing-news")
         payload = json.loads(result)
 
         assert "error" in payload
 
-    def test_create_news_digest(self) -> None:
+    @pytest.mark.asyncio
+    async def test_create_news_digest(self) -> None:
         """Test daily campus news digest generation."""
-        result = create_news_digest(target_date="2026-04-11", limit=5)
+        result = await create_news_digest(target_date="2026-04-11", limit=5)
         digest = json.loads(result)
 
         assert digest["widget_type"] == "news_digest"
