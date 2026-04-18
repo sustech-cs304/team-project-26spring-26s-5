@@ -172,6 +172,21 @@ function getPlaceholder(type: string): string {
   return t('quiz.placeholderShortAnswer')
 }
 
+/** Translate analysis key (from backend) to localized string. */
+function getAnalysisText(analysis: string): string {
+  const i18nKeyMap: Record<string, string> = {
+    autoScored: t('quiz.autoScored'),
+    choiceNoManual: t('quiz.choiceNoManual'),
+    noAnswerProvided: t('quiz.noAnswerProvided'),
+    noAnalysisAvailable: t('quiz.noAnalysisAvailable'),
+    serviceUnavailableAuto: t('quiz.serviceUnavailableAuto'),
+    serviceUnavailableManual: t('quiz.serviceUnavailableManual'),
+  }
+  // If analysis is an i18n key (from backend fallback), translate it;
+  // otherwise it's raw LLM text — display as-is.
+  return i18nKeyMap[analysis] ?? analysis
+}
+
 async function submitQuiz(): Promise<void> {
   if (isEvaluating.value) return
   isEvaluating.value = true
@@ -556,7 +571,7 @@ function defaultScore(q: QuizQuestion): number {
                     {{ t('quiz.analysisLabel') }}
                   </div>
                   <div class="text-sm text-gray-700 whitespace-pre-wrap">
-                    {{ question.evaluation!.analysis }}
+                    {{ getAnalysisText(question.evaluation!.analysis) }}
                   </div>
                 </div>
               </template>
