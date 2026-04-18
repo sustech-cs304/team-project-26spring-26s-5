@@ -227,13 +227,19 @@ class AlarmService:
             upcoming_ddls, overdue=False
         )
 
-        # Dispatch per channel
+        # Dispatch per channel; track whether at least one channel succeeded
+        any_dispatched = False
         for channel in settings.channels:
-            await self._dispatch(channel, message, details)
+            if await self._dispatch(channel, message, details):
+                any_dispatched = True
 
-        # Mark all pairs as sent (even if dispatch partially failed)
-        for ddl, lead_time in pending:
-            await self._alarms.mark_alarm_sent(ddl.id, lead_time.value)
+        # Only mark pairs as sent when at least one channel delivered.
+        # If every channel failed or was skipped (e.g. EMAIL-only with no
+        # send_email_fn configured), leave the pairs unmarked so the next
+        # scheduler tick can retry after the issue is resolved.
+        if any_dispatched:
+            for ddl, lead_time in pending:
+                await self._alarms.mark_alarm_sent(ddl.id, lead_time.value)
 
         logger.info(
             "Dispatched alarm for %d deadline(s) via %s",
@@ -247,21 +253,32 @@ class AlarmService:
 
     async def _dispatch(
         self, channel: AlarmChannel, message: str, details: list[str]
-    ) -> None:
+    ) -> bool:
+        """Dispatch *message* via *channel*.
+
+        Returns:
+            ``True`` if the notification was delivered, ``False`` if it was
+            skipped or failed (so the caller can decide whether to mark the
+            alarm pair as sent).
+        """
         if channel == AlarmChannel.IN_APP:
             await self._alarms.add_pending_notification(message, details)
-        elif channel == AlarmChannel.EMAIL:
+            return True
+        if channel == AlarmChannel.EMAIL:
             if self._send_email is not None:
                 body = message + "\n\n" + "\n".join(details)
                 try:
                     await self._send_email(_ALARM_EMAIL_SUBJECT, body)
+                    return True
                 except Exception as exc:
                     logger.warning("Failed to send alarm email: %s", exc)
-            else:
-                logger.warning(
-                    "EMAIL channel is configured but no send_email_fn was provided;"
-                    " skipping email dispatch."
-                )
+                    return False
+            logger.warning(
+                "EMAIL channel is configured but no send_email_fn was provided;"
+                " skipping email dispatch."
+            )
+            return False
+        return False
 
 
 # ---------------------------------------------------------------------------

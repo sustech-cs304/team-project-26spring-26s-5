@@ -540,6 +540,62 @@ class TestEmailDispatch:
         await svc.check_and_dispatch(NOW)
         assert len(await alarm_store.get_pending_notifications()) == 1
 
+    @pytest.mark.asyncio
+    async def test_email_only_failure_does_not_mark_sent(
+        self,
+        deadline_store: DeadlineStore,
+        alarm_store: AlarmStore,
+        default_settings: AlarmSettings,
+    ) -> None:
+        """S25a: EMAIL-only channel fails → pairs NOT marked sent; next poll retries.
+
+        Regression for the bug where mark_alarm_sent was called unconditionally
+        even when every channel failed, permanently silencing EMAIL-only users.
+        """
+        settings = default_settings.model_copy(
+            update={"channels": [AlarmChannel.EMAIL]}
+        )
+        await alarm_store.save_settings(settings)
+        # send_email_fn raises — simulates transient SMTP failure
+        send_mock = AsyncMock(side_effect=RuntimeError("SMTP down"))
+        svc = AlarmService(deadline_store, alarm_store, send_email_fn=send_mock)
+        ddl = _make_deadline(due_offset_hours=0.5)
+        await deadline_store.add(ddl)
+
+        await svc.check_and_dispatch(NOW)
+
+        # Alarm must NOT be marked sent — a second dispatch call must retry
+        already_sent = await alarm_store.is_alarm_sent(ddl.id, AlarmLeadTime.HOUR_1)
+        assert not already_sent, (
+            "Pairs must not be marked sent after a failed-only dispatch"
+        )
+
+    @pytest.mark.asyncio
+    async def test_email_only_no_fn_does_not_mark_sent(
+        self,
+        deadline_store: DeadlineStore,
+        alarm_store: AlarmStore,
+        default_settings: AlarmSettings,
+    ) -> None:
+        """S25b: EMAIL-only channel with no send_email_fn → pairs NOT marked sent.
+
+        Companion to S25a: covers the 'misconfigured but not crashed' path where
+        send_email_fn is None rather than raising an exception.
+        """
+        settings = default_settings.model_copy(
+            update={"channels": [AlarmChannel.EMAIL]}
+        )
+        await alarm_store.save_settings(settings)
+        # No send_email_fn provided
+        svc = AlarmService(deadline_store, alarm_store)
+        ddl = _make_deadline(due_offset_hours=0.5)
+        await deadline_store.add(ddl)
+
+        await svc.check_and_dispatch(NOW)
+
+        already_sent = await alarm_store.is_alarm_sent(ddl.id, AlarmLeadTime.HOUR_1)
+        assert not already_sent, "Pairs must not be marked sent when email fn is None"
+
 
 # ---------------------------------------------------------------------------
 # S25-S27: overdue message composition
