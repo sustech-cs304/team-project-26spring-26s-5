@@ -30,7 +30,9 @@ async def get_pending_notifications(
     Returns:
         List of :class:`~agent_core.models.alarm.PendingNotification`.
     """
-    return await service.get_pending_notifications()
+    notifications = await service.get_pending_notifications()
+    logger.info("Fetched %d pending notification(s)", len(notifications))
+    return notifications
 
 
 @router.post("/{notification_id}/ack")
@@ -56,4 +58,5 @@ async def ack_notification(
             status_code=404,
             detail=f"Notification '{notification_id}' not found.",
         )
+    logger.info("Acknowledged notification %s", notification_id)
     return {"status": "ok"}

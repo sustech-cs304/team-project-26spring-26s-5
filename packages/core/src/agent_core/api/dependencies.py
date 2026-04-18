@@ -13,6 +13,7 @@ from agent_core.config import AgentConfig
 from agent_core.engine.agent import ReactAgent
 from agent_core.logging_utils import get_logger
 from agent_core.persistence.alarm_store import AlarmStore
+from agent_core.persistence.deadline_store import DeadlineStore
 from agent_core.persistence.email_store import EmailStore
 from agent_core.persistence.profile_store import ProfileStore
 from agent_core.persistence.session_store import SessionStore
@@ -170,7 +171,7 @@ async def init_dependencies(config: AgentConfig | None = None) -> None:
         logger.info("Alarm email sent to %s", profile.email_account)
 
     _alarm_service = AlarmService(
-        deadline_store=await _get_deadline_store_for_alarm(),
+        deadline_store=await _init_deadline_store_for_alarm(_config.db_path),
         alarm_store=_alarm_store,
         send_email_fn=_alarm_send_email,
     )
@@ -354,8 +355,23 @@ def get_alarm_service() -> AlarmService:
     return _alarm_service
 
 
-async def _get_deadline_store_for_alarm():
-    """Obtain the DeadlineStore for wiring into AlarmService at startup."""
-    from agent_core.persistence.deadline_provider import get_deadline_store
+async def _init_deadline_store_for_alarm(db_path: str) -> DeadlineStore:
+    """Create, initialize, and register the DeadlineStore singleton.
 
-    return await get_deadline_store()
+    Uses *db_path* (from the app config) so that tests using
+    ``db_path=':memory:'`` share the same in-memory store across all
+    routes and services — avoiding a mismatch between the deadline tool
+    layer and the alarm service.
+    """
+    from pathlib import Path
+
+    from agent_core.persistence.deadline_provider import set_deadline_store
+
+    if db_path == ":memory:":
+        deadline_db = ":memory:"
+    else:
+        deadline_db = str(Path(db_path).with_name("deadlines.db"))
+    store = DeadlineStore(deadline_db)
+    await store.initialize()
+    await set_deadline_store(store)
+    return store

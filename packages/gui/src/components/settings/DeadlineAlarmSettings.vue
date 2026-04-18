@@ -18,7 +18,6 @@ import {
   ALARM_LEAD_TIMES,
   ALARM_CHANNELS,
   DEADLINE_PRIORITIES,
-  HOUR_BASED_LEAD_TIMES,
   type AlarmLeadTime,
   type AlarmChannel,
   type DeadlinePriority,

@@ -33,6 +33,7 @@ from agent_core.models.alarm import (
     AlarmChannel,
     AlarmLeadTime,
     AlarmSettings,
+    PendingNotification,
 )
 from agent_core.models.deadline import DateType, DeadlineRecord
 from agent_core.persistence.alarm_store import AlarmStore
@@ -120,7 +121,7 @@ class AlarmService:
         await self._alarms.save_settings(settings)
         return settings
 
-    async def get_pending_notifications(self) -> list:
+    async def get_pending_notifications(self) -> list[PendingNotification]:
         """Return all unacknowledged in-app notifications."""
         return await self._alarms.get_pending_notifications()
 

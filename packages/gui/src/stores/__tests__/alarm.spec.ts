@@ -24,13 +24,6 @@ const mockUpdateAlarmSettings = vi.mocked(updateAlarmSettings)
 const mockGetPendingNotifications = vi.mocked(getPendingNotifications)
 const mockAckNotification = vi.mocked(ackNotification)
 
-const DEFAULT_SETTINGS = {
-  enabled: true,
-  lead_times: ['day_1'],
-  channels: ['in_app'],
-  enabled_priorities: ['high', 'medium'],
-}
-
 const PENDING_NOTIFICATION = {
   id: 'uuid-1',
   message: 'You have 1 upcoming deadline(s)',
