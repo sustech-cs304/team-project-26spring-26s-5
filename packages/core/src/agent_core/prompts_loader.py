@@ -8,6 +8,7 @@ in the API call.
 """
 
 import json
+from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
@@ -40,6 +41,7 @@ def _get_index() -> dict[str, Any]:
     return _index_cache
 
 
+@lru_cache(maxsize=32)
 def _read_prompt_file(rel_path: str) -> str:
     """Read a prompt .md file by its relative path from the index."""
     prompts_dir = _get_prompts_dir()
