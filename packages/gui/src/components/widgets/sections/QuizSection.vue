@@ -174,17 +174,18 @@ function getPlaceholder(type: string): string {
 
 /** Translate analysis key (from backend) to localized string. */
 function getAnalysisText(analysis: string): string {
-  const i18nKeyMap = new Map<string, string>([
-    ['autoScored', t('quiz.autoScored')],
-    ['choiceNoManual', t('quiz.choiceNoManual')],
-    ['noAnswerProvided', t('quiz.noAnswerProvided')],
-    ['noAnalysisAvailable', t('quiz.noAnalysisAvailable')],
-    ['serviceUnavailableAuto', t('quiz.serviceUnavailableAuto')],
-    ['serviceUnavailableManual', t('quiz.serviceUnavailableManual')],
-  ])
+  const i18nKeyMap: Record<string, string> = {
+    autoScored: 'quiz.autoScored',
+    choiceNoManual: 'quiz.choiceNoManual',
+    noAnswerProvided: 'quiz.noAnswerProvided',
+    noAnalysisAvailable: 'quiz.noAnalysisAvailable',
+    serviceUnavailableAuto: 'quiz.serviceUnavailableAuto',
+    serviceUnavailableManual: 'quiz.serviceUnavailableManual',
+  }
   // If analysis is an i18n key (from backend fallback), translate it;
   // otherwise it's raw LLM text — display as-is.
-  return i18nKeyMap.get(analysis) ?? analysis
+  const i18nKey = i18nKeyMap[analysis]
+  return i18nKey ? t(i18nKey) : analysis
 }
 
 async function submitQuiz(): Promise<void> {
