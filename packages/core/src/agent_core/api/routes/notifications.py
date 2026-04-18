@@ -31,7 +31,7 @@ async def get_pending_notifications(
         List of :class:`~agent_core.models.alarm.PendingNotification`.
     """
     notifications = await service.get_pending_notifications()
-    logger.info("Fetched %d pending notification(s)", len(notifications))
+    logger.debug("Fetched %d pending notification(s)", len(notifications))
     return notifications
 
 
