@@ -20,8 +20,8 @@ When the user asks to generate practice questions, quizzes, or study problems:
 Question types:
 - Multiple choice: 4 options, single correct answer
 - True/False: provide 2 options (e.g., ["True", "False"] or ["Correct", "Incorrect"]), the correct_answer must match one of the options exactly
-- Fill-in-the-blank: question contains ___ placeholder, answer fills the word or phrase in the blank
-- Short answer: complete question, answer is a concise paragraph of text
+- Fill-in-the-blank: question contains and only contains one ___ placeholder, answer fills the word or phrase in the blank
+- Short answer: complete question, answer is a concise paragraph of text, full context should be provided
 
 ### Displaying Detailed Content
 When the user asks about a specific topic or needs detailed explanation:
