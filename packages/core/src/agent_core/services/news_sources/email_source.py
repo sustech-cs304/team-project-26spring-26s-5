@@ -9,15 +9,28 @@ news-like content.
 from __future__ import annotations
 
 from datetime import datetime
+from html import unescape
+import re
 
 from agent_core.models.email import EmailDetail, EmailSummary
 from agent_core.models.news import NewsArticle, NewsArticleDetail, NewsSourceType
 from agent_core.services.email_service import EmailService
 
-_EMAIL_NEWS_KEYWORDS: tuple[str, ...] = (
+_STRONG_NEWS_KEYWORDS: tuple[str, ...] = (
     "announcement",
     "notice",
-    "campus",
+    "newsletter",
+    "bulletin",
+    "digest",
+    "campus news",
+    "通知",
+    "公告",
+    "新闻",
+    "简报",
+    "资讯",
+)
+
+_TOPIC_NEWS_KEYWORDS: tuple[str, ...] = (
     "event",
     "seminar",
     "career",
@@ -28,14 +41,67 @@ _EMAIL_NEWS_KEYWORDS: tuple[str, ...] = (
     "lecture",
     "forum",
     "招聘",
-    "通知",
-    "公告",
     "活动",
     "讲座",
     "论坛",
     "报名",
     "志愿",
     "图书馆",
+)
+
+_OFFICIAL_SENDER_HINTS: tuple[str, ...] = (
+    "office",
+    "center",
+    "centre",
+    "department",
+    "school",
+    "college",
+    "library",
+    "registrar",
+    "career",
+    "student affairs",
+    "graduate",
+    "undergraduate",
+    "campus",
+    "newsletter",
+    "announcement",
+    "admin",
+    "教务",
+    "学院",
+    "中心",
+    "办公室",
+    "图书馆",
+    "学生事务",
+    "招生",
+    "就业",
+)
+
+_NON_NEWS_KEYWORDS: tuple[str, ...] = (
+    "verification code",
+    "verify your",
+    "password reset",
+    "security alert",
+    "login alert",
+    "invoice",
+    "receipt",
+    "payment",
+    "delivery",
+    "unsubscribe",
+    "验证码",
+    "密码",
+    "付款",
+    "支付",
+    "发票",
+    "收据",
+    "快递",
+)
+
+_PERSONAL_SUBJECT_PREFIXES: tuple[str, ...] = (
+    "re:",
+    "fw:",
+    "fwd:",
+    "回复:",
+    "转发:",
 )
 
 _CATEGORY_KEYWORDS: tuple[tuple[str, tuple[str, ...]], ...] = (
@@ -63,15 +129,34 @@ def _date_only(value: str) -> str:
 
 def _matches_news_keywords(email: EmailSummary) -> bool:
     """Heuristically decide whether an email looks like campus news."""
-    text = " ".join(
-        [
-            email.subject,
-            email.sender,
-            email.sender_name,
-            email.preview,
-        ]
-    ).lower()
-    return any(keyword.lower() in text for keyword in _EMAIL_NEWS_KEYWORDS)
+    subject = email.subject.lower()
+    preview = email.preview.lower()
+    sender_text = " ".join([email.sender, email.sender_name]).lower()
+    content_text = " ".join([subject, preview])
+    full_text = " ".join([content_text, sender_text])
+
+    if any(keyword in full_text for keyword in _NON_NEWS_KEYWORDS):
+        return False
+
+    # Replies/forwards are usually conversations rather than publishable news.
+    if subject.strip().startswith(_PERSONAL_SUBJECT_PREFIXES):
+        has_explicit_news_signal = any(
+            keyword in content_text for keyword in _STRONG_NEWS_KEYWORDS
+        )
+        if not has_explicit_news_signal:
+            return False
+
+    strong_hits = sum(1 for keyword in _STRONG_NEWS_KEYWORDS if keyword in content_text)
+    topic_hits = sum(1 for keyword in _TOPIC_NEWS_KEYWORDS if keyword in content_text)
+    official_sender_hits = sum(
+        1 for keyword in _OFFICIAL_SENDER_HINTS if keyword in sender_text
+    )
+
+    # Be conservative: a generic official sender alone is not enough, and a
+    # single weak topic word from a personal sender is not enough either.
+    if strong_hits > 0:
+        return True
+    return topic_hits >= 2 or (topic_hits >= 1 and official_sender_hits >= 1)
 
 
 def _infer_category(email: EmailSummary | EmailDetail) -> str:
@@ -91,9 +176,18 @@ def _infer_category(email: EmailSummary | EmailDetail) -> str:
     return "announcement"
 
 
+def _clean_email_text(text: str) -> str:
+    """Decode common HTML entities and normalize email whitespace."""
+    decoded = unescape(text).replace("\xa0", " ")
+    decoded = re.sub(r"[ \t\f\v]+", " ", decoded)
+    decoded = re.sub(r" *\n *", "\n", decoded)
+    decoded = re.sub(r"\n{3,}", "\n\n", decoded)
+    return decoded.strip()
+
+
 def _summary_from_text(text: str, max_length: int = 220) -> str:
     """Create a compact single-line summary from email text."""
-    compact = " ".join(text.split())
+    compact = " ".join(_clean_email_text(text).split())
     if len(compact) <= max_length:
         return compact
     return compact[: max_length - 3].rstrip() + "..."
@@ -130,12 +224,13 @@ def email_detail_to_news_article(email: EmailDetail) -> NewsArticleDetail:
     """Convert a full email detail into a news article detail."""
     source = email.sender_name or email.sender or "Email"
     category = _infer_category(email)
+    content = _clean_email_text(email.body_text)
     return NewsArticleDetail(
         id=f"email-{email.uid}",
         title=email.subject or "(No subject)",
         date=_date_only(email.date),
         category=category,
-        summary=_summary_from_text(email.body_text or email.subject),
+        summary=_summary_from_text(content or email.subject),
         source=source,
         url="",
         source_type=NewsSourceType.EMAIL,
@@ -154,7 +249,7 @@ def email_detail_to_news_article(email: EmailDetail) -> NewsArticleDetail:
             "has_attachments": email.has_attachments,
             "html_local_path": email.html_local_path,
         },
-        content=email.body_text,
+        content=content,
     )
 
 
@@ -197,7 +292,10 @@ class EmailNewsAdapter:
         except ValueError:
             return None
 
-        detail = await self._email_service.get_email_detail(uid, folder=folder)
+        detail = await self._email_service.ensure_email_content_fetched(
+            uid,
+            folder=folder,
+        )
         if detail is None:
             return None
         return email_detail_to_news_article(detail)

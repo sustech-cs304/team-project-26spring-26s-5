@@ -7,7 +7,11 @@ sources only convert their own raw data into the canonical news models.
 
 from __future__ import annotations
 
+import json
 from datetime import date
+from typing import Any
+
+from langchain_core.messages import HumanMessage, SystemMessage
 
 from agent_core.logging_utils import get_logger
 from agent_core.models.news import (
@@ -16,6 +20,8 @@ from agent_core.models.news import (
     NewsDigestWidgetData,
     NewsHighlight,
     NewsListResponse,
+    NewsReportArticleRef,
+    NewsReportResponse,
     NewsSourceRef,
 )
 from agent_core.services.news_sources.base import NewsSourceAdapter
@@ -61,6 +67,70 @@ def _dedupe_articles(articles: list[NewsArticle]) -> list[NewsArticle]:
         seen.add(key)
         deduped.append(article)
     return deduped
+
+
+def _source_label(article: NewsArticle) -> str:
+    """Return a compact human-readable source label."""
+    source_type = str(article.source_type)
+    source_name = article.source_name or article.source
+    return f"{source_type}: {source_name}" if source_name else source_type
+
+
+def _fallback_report(
+    *,
+    title: str,
+    generated_at: str,
+    filter_text: str,
+    details: list[NewsArticleDetail],
+) -> NewsReportResponse:
+    """Create a deterministic report when the LLM is unavailable."""
+    summary = (
+        "No campus news matched the current filters."
+        if not details
+        else f"Found {len(details)} campus news item(s) for {filter_text}."
+    )
+    key_points = [
+        f"{item.title}: {item.summary or item.content[:160]}"
+        for item in details[:5]
+    ]
+    action_items = [
+        item.summary
+        for item in details
+        if any(
+            keyword in f"{item.title} {item.summary} {item.content}".lower()
+            for keyword in ("register", "submit", "deadline", "报名", "提交", "截止")
+        )
+    ][:5]
+    return NewsReportResponse(
+        title=title,
+        generated_at=generated_at,
+        filter_text=filter_text,
+        article_count=len(details),
+        summary=summary,
+        key_points=key_points,
+        action_items=action_items,
+        articles=[
+            NewsReportArticleRef(
+                id=item.id,
+                title=item.title,
+                date=item.date,
+                category=item.category,
+                source=_source_label(item),
+                source_type=item.source_type,
+                summary=item.summary,
+            )
+            for item in details
+        ],
+    )
+
+
+def _parse_report_json(content: str) -> dict[str, Any]:
+    """Extract a JSON object from an LLM response."""
+    start = content.find("{")
+    end = content.rfind("}") + 1
+    if start >= 0 and end > start:
+        return json.loads(content[start:end])
+    return json.loads(content)
 
 
 class NewsService:
@@ -193,6 +263,125 @@ class NewsService:
                 for article in articles
             ],
         )
+
+    async def create_ai_report(
+        self,
+        *,
+        llm: Any,
+        target_date: str | None = None,
+        query: str | None = None,
+        source: str = "all",
+        limit: int = 20,
+    ) -> NewsReportResponse:
+        """Generate an AI-written report for the current news filters."""
+        selected_date = target_date.strip() if target_date else ""
+        selected_query = query.strip() if query else ""
+        safe_limit = limit if limit > 0 else _DEFAULT_LIMIT
+
+        listed = await self.list_articles(
+            target_date=selected_date or None,
+            query=selected_query or None,
+            source=source,
+            limit=safe_limit,
+        )
+        details: list[NewsArticleDetail] = []
+        for article in listed.articles:
+            detail = await self.get_article_detail(article.id)
+            if detail is None:
+                detail = NewsArticleDetail(
+                    **article.model_dump(),
+                    content=article.summary,
+                )
+            details.append(detail)
+
+        generated_at = date.today().isoformat()
+        title = (
+            f"{selected_date} Campus News Daily"
+            if selected_date
+            else "Campus News Daily Report"
+        )
+        filter_parts = [selected_date or "All dates", source or "all"]
+        if selected_query:
+            filter_parts.append(f"Keyword: {selected_query}")
+        filter_text = " · ".join(filter_parts)
+
+        if not details:
+            return _fallback_report(
+                title=title,
+                generated_at=generated_at,
+                filter_text=filter_text,
+                details=details,
+            )
+
+        source_payload = [
+            {
+                "title": item.title,
+                "date": item.date,
+                "category": item.category,
+                "source": _source_label(item),
+                "summary": item.summary,
+                "content": item.content[:1800],
+            }
+            for item in details
+        ]
+        system = SystemMessage(
+            content=(
+                "You are a campus news editor. Produce concise, factual "
+                "Chinese daily reports from provided campus news only. Do not "
+                "invent facts. Return valid JSON only."
+            )
+        )
+        human = HumanMessage(
+            content=(
+                "请根据下面的校园新闻生成一份日报，返回 JSON，字段必须是："
+                "summary: string, key_points: string[], action_items: string[]. "
+                "summary 是一段总览；key_points 是按重要性整理的新闻要点；"
+                "action_items 是学生需要注意或采取行动的事项，没有则为空数组。\n\n"
+                f"筛选条件：{filter_text}\n\n"
+                f"新闻数据：{json.dumps(source_payload, ensure_ascii=False)}"
+            )
+        )
+
+        try:
+            response = await llm.ainvoke([system, human])
+            parsed = _parse_report_json(str(response.content))
+            return NewsReportResponse(
+                title=title,
+                generated_at=generated_at,
+                filter_text=filter_text,
+                article_count=len(details),
+                summary=str(parsed.get("summary", "")).strip(),
+                key_points=[
+                    str(item).strip()
+                    for item in parsed.get("key_points", [])
+                    if str(item).strip()
+                ],
+                action_items=[
+                    str(item).strip()
+                    for item in parsed.get("action_items", [])
+                    if str(item).strip()
+                ],
+                articles=[
+                    NewsReportArticleRef(
+                        id=item.id,
+                        title=item.title,
+                        date=item.date,
+                        category=item.category,
+                        source=_source_label(item),
+                        source_type=item.source_type,
+                        summary=item.summary,
+                    )
+                    for item in details
+                ],
+            )
+        except Exception as exc:
+            logger.warning("Falling back after news report generation failed: %s", exc)
+            return _fallback_report(
+                title=title,
+                generated_at=generated_at,
+                filter_text=filter_text,
+                details=details,
+            )
 
 
 async def create_default_news_service(include_email: bool = True) -> NewsService:

@@ -5,6 +5,7 @@ import {
   ArrowLeft,
   CalendarDays,
   ExternalLink,
+  FileText,
   Loader2,
   Newspaper,
   RefreshCw,
@@ -14,8 +15,10 @@ import {
 import {
   fetchCampusNews,
   fetchCampusNewsDetail,
+  generateCampusNewsReport,
   type CampusNewsArticle,
   type CampusNewsArticleDetail,
+  type CampusNewsReport,
   type CampusNewsSourceType,
 } from '@/api/agent'
 
@@ -53,6 +56,10 @@ const errorMsg = ref('')
 const selectedArticle = ref<CampusNewsArticleDetail | null>(null)
 const detailLoading = ref(false)
 const detailError = ref('')
+const dailyReport = ref<CampusNewsReport | null>(null)
+const selectedReport = ref<CampusNewsReport | null>(null)
+const reportLoading = ref(false)
+const reportError = ref('')
 
 const digestHighlights = computed<NewsHighlight[]>(() =>
   Array.isArray(props.data?.highlights) ? (props.data.highlights as NewsHighlight[]) : [],
@@ -151,6 +158,7 @@ async function loadNews(): Promise<void> {
   loading.value = true
   errorMsg.value = ''
   selectedArticle.value = null
+  selectedReport.value = null
   detailError.value = ''
   const query = keyword.value.trim()
   try {
@@ -177,6 +185,7 @@ async function searchByKeyword(): Promise<void> {
 
 function handleRefresh(): void {
   selectedArticle.value = null
+  selectedReport.value = null
   detailError.value = ''
   void loadNews()
 }
@@ -189,6 +198,7 @@ function clearDateFilter(): void {
 async function openArticle(article: CampusNewsArticle): Promise<void> {
   detailLoading.value = true
   detailError.value = ''
+  selectedReport.value = null
   try {
     selectedArticle.value = await fetchCampusNewsDetail(article.id)
   } catch (e) {
@@ -198,8 +208,43 @@ async function openArticle(article: CampusNewsArticle): Promise<void> {
   }
 }
 
+async function openArticleById(newsId: string): Promise<void> {
+  detailLoading.value = true
+  detailError.value = ''
+  selectedReport.value = null
+  try {
+    selectedArticle.value = await fetchCampusNewsDetail(newsId)
+  } catch (e) {
+    detailError.value = e instanceof Error ? e.message : 'Failed to load news detail'
+  } finally {
+    detailLoading.value = false
+  }
+}
+
+async function generateDailyReport(): Promise<void> {
+  reportLoading.value = true
+  reportError.value = ''
+  selectedArticle.value = null
+  selectedReport.value = null
+  try {
+    const report = await generateCampusNewsReport({
+      targetDate: selectedDate.value || undefined,
+      query: keyword.value.trim() || undefined,
+      source: selectedSource.value,
+      limit: 20,
+    })
+    dailyReport.value = report
+    selectedReport.value = report
+  } catch (e) {
+    reportError.value = e instanceof Error ? e.message : 'Failed to generate daily report'
+  } finally {
+    reportLoading.value = false
+  }
+}
+
 function closeDetail(): void {
   selectedArticle.value = null
+  selectedReport.value = null
   detailError.value = ''
 }
 
@@ -300,7 +345,17 @@ onMounted(loadNews)
             {{ displayItems.length }} headlines
           </span>
           <button
-            class="ml-auto rounded-md p-1.5 text-gray-400 transition-colors hover:bg-gray-100 hover:text-gray-600 disabled:opacity-50"
+            class="ml-auto flex items-center gap-1.5 rounded-md bg-blue-600 px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
+            title="Generate daily report"
+            :disabled="loading || reportLoading"
+            @click="generateDailyReport"
+          >
+            <Loader2 v-if="reportLoading" class="h-3.5 w-3.5 animate-spin" />
+            <FileText v-else class="h-3.5 w-3.5" />
+            Generate Daily
+          </button>
+          <button
+            class="rounded-md p-1.5 text-gray-400 transition-colors hover:bg-gray-100 hover:text-gray-600 disabled:opacity-50"
             title="Refresh news"
             :disabled="loading"
             @click="handleRefresh"
@@ -312,6 +367,13 @@ onMounted(loadNews)
       </div>
     </div>
 
+    <div v-if="reportError" class="m-4 rounded-lg border border-red-200 bg-red-50 p-3">
+      <div class="flex items-start gap-2 text-sm text-red-600">
+        <AlertCircle class="mt-0.5 h-4 w-4 flex-shrink-0" />
+        <span>{{ reportError }}</span>
+      </div>
+    </div>
+
     <div v-if="errorMsg" class="m-4 rounded-lg border border-red-200 bg-red-50 p-3">
       <div class="flex items-start gap-2 text-sm text-red-600">
         <AlertCircle class="mt-0.5 h-4 w-4 flex-shrink-0" />
@@ -320,7 +382,7 @@ onMounted(loadNews)
     </div>
 
     <div
-      v-if="selectedArticle || detailLoading || detailError"
+      v-if="selectedArticle || selectedReport || detailLoading || detailError"
       class="flex-1 overflow-y-auto bg-gray-50"
     >
       <div class="border-b border-gray-200 bg-white px-4 py-3">
@@ -346,6 +408,96 @@ onMounted(loadNews)
           <span>{{ detailError }}</span>
         </div>
       </div>
+
+      <article v-else-if="selectedReport" class="space-y-4 p-4">
+        <div class="rounded-xl border border-blue-100 bg-white p-5 shadow-sm">
+          <div class="mb-4 flex flex-wrap items-center gap-2">
+            <span class="rounded-full bg-blue-50 px-2.5 py-1 text-xs font-medium text-blue-700">
+              Daily Report
+            </span>
+            <span class="rounded-full bg-gray-100 px-2.5 py-1 text-xs text-gray-500">
+              {{ selectedReport.filter_text }}
+            </span>
+          </div>
+
+          <h4 class="text-lg font-semibold leading-7 text-gray-900">
+            {{ selectedReport.title }}
+          </h4>
+          <p class="mt-2 text-xs text-gray-400">
+            Generated at {{ selectedReport.generated_at }}
+          </p>
+          <p class="mt-4 text-sm leading-6 text-gray-600">
+            {{ selectedReport.summary }}
+          </p>
+        </div>
+
+        <section class="rounded-xl border border-gray-100 bg-white p-5 shadow-sm">
+          <h5 class="text-sm font-semibold uppercase tracking-[0.12em] text-gray-400">
+            Key Points
+          </h5>
+          <ul class="mt-3 space-y-3">
+            <li
+              v-for="(point, index) in selectedReport.key_points"
+              :key="`point-${index}`"
+              class="rounded-lg bg-gray-50 px-3 py-3 text-sm leading-6 text-gray-700"
+            >
+              {{ point }}
+            </li>
+          </ul>
+          <p v-if="selectedReport.key_points.length === 0" class="mt-3 text-sm text-gray-400">
+            No key points generated.
+          </p>
+        </section>
+
+        <section class="rounded-xl border border-gray-100 bg-white p-5 shadow-sm">
+          <h5 class="text-sm font-semibold uppercase tracking-[0.12em] text-gray-400">
+            Action Items
+          </h5>
+          <ul class="mt-3 space-y-3">
+            <li
+              v-for="(item, index) in selectedReport.action_items"
+              :key="`action-${index}`"
+              class="rounded-lg bg-amber-50 px-3 py-3 text-sm leading-6 text-amber-800"
+            >
+              {{ item }}
+            </li>
+          </ul>
+          <p v-if="selectedReport.action_items.length === 0" class="mt-3 text-sm text-gray-400">
+            No action items found.
+          </p>
+        </section>
+
+        <section class="rounded-xl border border-gray-100 bg-white p-5 shadow-sm">
+          <h5 class="text-sm font-semibold uppercase tracking-[0.12em] text-gray-400">
+            Referenced News
+          </h5>
+          <div class="mt-3 space-y-2">
+            <button
+              v-for="article in selectedReport.articles"
+              :key="article.id"
+              type="button"
+              class="block w-full rounded-lg bg-gray-50 px-3 py-3 text-left transition-colors hover:bg-blue-50"
+              @click="openArticleById(article.id)"
+            >
+              <div class="flex flex-wrap items-center gap-2">
+                <span class="rounded-full bg-amber-50 px-2.5 py-1 text-[11px] font-medium text-amber-700">
+                  {{ formatCategory(article.category) }}
+                </span>
+                <span class="rounded-full bg-blue-50 px-2.5 py-1 text-[11px] font-medium text-blue-700">
+                  {{ article.source }}
+                </span>
+                <span class="text-xs text-gray-400">{{ article.date }}</span>
+              </div>
+              <div class="mt-2 text-sm font-medium leading-6 text-gray-800">
+                {{ article.title }}
+              </div>
+              <p v-if="article.summary" class="mt-1 text-xs leading-5 text-gray-500">
+                {{ article.summary }}
+              </p>
+            </button>
+          </div>
+        </section>
+      </article>
 
       <article v-else-if="selectedArticle" class="p-4">
         <div class="rounded-xl border border-gray-100 bg-white p-5 shadow-sm">
@@ -415,6 +567,30 @@ onMounted(loadNews)
     </div>
 
     <div v-else class="space-y-3 p-4">
+      <button
+        v-if="dailyReport"
+        type="button"
+        class="group block w-full rounded-xl border border-blue-100 bg-blue-50/70 p-4 text-left shadow-sm transition-all hover:border-blue-200 hover:bg-blue-50 hover:shadow-md"
+        @click="selectedReport = dailyReport"
+      >
+        <div class="mb-3 flex items-center justify-between gap-3">
+          <span class="rounded-full bg-blue-100 px-2.5 py-1 text-[11px] font-medium text-blue-700">
+            Daily Report
+          </span>
+          <span class="text-xs text-blue-400">{{ dailyReport.generated_at }}</span>
+        </div>
+        <h4 class="text-sm font-semibold leading-6 text-gray-900">
+          {{ dailyReport.title }}
+        </h4>
+        <p class="mt-2 text-sm leading-6 text-gray-600">
+          {{ dailyReport.summary }}
+        </p>
+        <div class="mt-3 flex items-center gap-1 text-xs font-medium text-blue-600">
+          Open report
+          <ExternalLink class="h-3.5 w-3.5" />
+        </div>
+      </button>
+
       <button
         v-for="article in articles"
         :key="article.id"

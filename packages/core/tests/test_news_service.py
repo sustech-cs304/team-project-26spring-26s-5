@@ -7,6 +7,27 @@ from agent_core.services.news_service import NewsService
 from agent_core.services.news_sources.mock_source import MockNewsSource
 
 
+class FakeLLMResponse:
+    """Small response object shaped like a LangChain AIMessage for tests."""
+
+    content = (
+        '{"summary":"今日主要关注校园讲座。",'
+        '"key_points":["学院发布讲座通知"],'
+        '"action_items":["有兴趣的同学关注报名信息"]}'
+    )
+
+
+class FakeLLM:
+    """Small async LLM fake used to verify report generation."""
+
+    def __init__(self) -> None:
+        self.calls = 0
+
+    async def ainvoke(self, _: object) -> FakeLLMResponse:
+        self.calls += 1
+        return FakeLLMResponse()
+
+
 class FakeEmailSource:
     """Small source adapter used to verify multi-source aggregation."""
 
@@ -88,3 +109,22 @@ async def test_news_service_creates_latest_available_digest() -> None:
 
     assert digest.mode == "latest_available"
     assert digest.headline_count == 2
+
+
+@pytest.mark.asyncio
+async def test_news_service_creates_ai_report() -> None:
+    service = NewsService([FakeEmailSource()])
+    llm = FakeLLM()
+
+    report = await service.create_ai_report(
+        llm=llm,
+        target_date="2026-04-10",
+        query="seminar",
+    )
+
+    assert llm.calls == 1
+    assert report.article_count == 1
+    assert report.summary == "今日主要关注校园讲座。"
+    assert report.key_points == ["学院发布讲座通知"]
+    assert report.action_items == ["有兴趣的同学关注报名信息"]
+    assert report.articles[0].id == "email-10"

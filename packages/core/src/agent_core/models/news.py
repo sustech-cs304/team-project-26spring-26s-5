@@ -94,3 +94,37 @@ class NewsDigestWidgetData(WidgetData):
     headline_count: int
     highlights: list[NewsHighlight] = Field(default_factory=list)
     sources: list[NewsSourceRef] = Field(default_factory=list)
+
+
+class NewsReportRequest(BaseModel):
+    """Request body for generating an AI campus news report."""
+
+    target_date: str | None = None
+    query: str | None = None
+    source: str = "all"
+    limit: int = 20
+
+
+class NewsReportArticleRef(BaseModel):
+    """Compact article reference included in an AI-generated report."""
+
+    id: str
+    title: str
+    date: str
+    category: str = "announcement"
+    source: str = ""
+    source_type: NewsSourceType = NewsSourceType.UNKNOWN
+    summary: str = ""
+
+
+class NewsReportResponse(BaseModel):
+    """AI-generated daily campus news report for the current filters."""
+
+    title: str
+    generated_at: str
+    filter_text: str
+    article_count: int
+    summary: str
+    key_points: list[str] = Field(default_factory=list)
+    action_items: list[str] = Field(default_factory=list)
+    articles: list[NewsReportArticleRef] = Field(default_factory=list)

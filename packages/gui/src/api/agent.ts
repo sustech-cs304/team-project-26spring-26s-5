@@ -285,6 +285,27 @@ export interface CampusNewsArticleDetail extends CampusNewsArticle {
   content: string
 }
 
+export interface CampusNewsReportArticleRef {
+  id: string
+  title: string
+  date: string
+  category: string
+  source: string
+  source_type?: CampusNewsSourceType
+  summary: string
+}
+
+export interface CampusNewsReport {
+  title: string
+  generated_at: string
+  filter_text: string
+  article_count: number
+  summary: string
+  key_points: string[]
+  action_items: string[]
+  articles: CampusNewsReportArticleRef[]
+}
+
 /** Response for date and keyword campus news queries. */
 export interface CampusNewsListResponse {
   date: string | null
@@ -327,6 +348,29 @@ export async function fetchLatestCampusNews(limit: number = 10): Promise<CampusN
 /** Fetch full detail for one campus news article. */
 export async function fetchCampusNewsDetail(newsId: string): Promise<CampusNewsArticleDetail> {
   const response = await fetch(`${API_BASE}/news/${encodeURIComponent(newsId)}`)
+  if (!response.ok) {
+    throw new Error(`API error: ${response.status}`)
+  }
+  return response.json()
+}
+
+/** Generate an AI campus news report for the current filters. */
+export async function generateCampusNewsReport(options: {
+  targetDate?: string
+  query?: string
+  source?: CampusNewsSourceType | 'all'
+  limit?: number
+} = {}): Promise<CampusNewsReport> {
+  const response = await fetch(`${API_BASE}/news/report`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      target_date: options.targetDate || null,
+      query: options.query || null,
+      source: options.source || 'all',
+      limit: options.limit || 20,
+    }),
+  })
   if (!response.ok) {
     throw new Error(`API error: ${response.status}`)
   }
