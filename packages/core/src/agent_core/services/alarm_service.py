@@ -23,7 +23,7 @@ Architecture::
 from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
-from datetime import UTC, datetime
+from datetime import datetime
 
 from agent_core.logging_utils import get_logger
 from agent_core.models.alarm import (
@@ -269,9 +269,23 @@ class AlarmService:
 
 
 def _ensure_aware(dt: datetime) -> datetime:
-    """Return a UTC-aware copy of *dt*.  Naive datetimes are assumed UTC."""
+    """Return a timezone-aware copy of *dt*.
+
+    Naive datetimes are interpreted as **local system time** (not UTC), which
+    matches how deadline ``due_date`` values are stored: the frontend sends
+    plain ``"YYYY-MM-DDTHH:MM:SS"`` strings without a timezone offset, and
+    the DB stores them as-is.  Using ``astimezone()`` on the naive value has
+    Python attach the host machine's current UTC offset, so comparisons with
+    UTC-aware ``now`` values are correct.
+
+    Args:
+        dt: Any datetime, aware or naive.
+
+    Returns:
+        A timezone-aware datetime.
+    """
     if dt.tzinfo is None:
-        return dt.replace(tzinfo=UTC)
+        return dt.astimezone()
     return dt
 
 

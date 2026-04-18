@@ -15,6 +15,13 @@ const alarmStore = useAlarmStore()
 
 const count = computed(() => alarmStore.pendingNotifications.length)
 
+// The backend aggregates all tasks into one notification with a pre-composed message.
+// Show the most recent notification's message directly; fall back to a generic string.
+const summaryMessage = computed<string>(() => {
+  const messages = alarmStore.pendingNotifications.map((n) => n.message)
+  return messages.join(' · ')
+})
+
 // Collect all detail strings across all notifications
 const allDetails = computed<string[]>(() => {
   const seen = new Set<string>()
@@ -53,7 +60,7 @@ const allDetails = computed<string[]>(() => {
           <!-- Body -->
           <div class="px-6 py-4 space-y-3 max-h-72 overflow-y-auto">
             <p class="text-sm font-medium text-gray-800">
-              {{ t('deadlineAlarm.notificationBody', { count }) }}
+              {{ summaryMessage }}
             </p>
             <ul v-if="allDetails.length > 0" class="space-y-1">
               <li

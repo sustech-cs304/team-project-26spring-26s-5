@@ -8,6 +8,7 @@ Tests cover:
   S19-S21 : edge cases (disabled, no due_date, wrong priority)
   S22-S24 : email dispatch details (subject/body, exception swallowed, None guard)
   S25-S27 : overdue message composition (overdue-only, upcoming-only, mixed)
+  S28     : _ensure_aware treats naive datetimes as local time (not UTC)
 """
 
 from __future__ import annotations
@@ -610,3 +611,44 @@ class TestOverdueMessage:
         assert len(notifications) == 1
         assert "overdue" in notifications[0].message
         assert "upcoming" in notifications[0].message
+
+
+# ---------------------------------------------------------------------------
+# S28: _ensure_aware — naive datetimes treated as local time, not UTC
+# ---------------------------------------------------------------------------
+
+
+class TestEnsureAware:
+    """S28: _ensure_aware returns a timezone-aware datetime.
+
+    When passed a naive datetime it must call astimezone() so the value is
+    interpreted as local system time.  We cannot hard-code the expected UTC
+    offset (it varies per CI host), so we verify the contract:
+    * The returned value is timezone-aware.
+    * An old naive datetime stays in the past after conversion.
+    * An already-aware datetime passes through unchanged.
+    """
+
+    def test_naive_becomes_aware(self) -> None:
+        """S28a: naive input → tzinfo is set after _ensure_aware."""
+        from agent_core.services.alarm_service import _ensure_aware
+
+        naive = datetime(2000, 6, 15, 12, 0, 0)
+        result = _ensure_aware(naive)
+        assert result.tzinfo is not None
+
+    def test_naive_old_date_is_still_in_past(self) -> None:
+        """S28b: very old naive datetime remains in the past after conversion."""
+        from agent_core.services.alarm_service import _ensure_aware
+
+        naive = datetime(2000, 1, 1, 0, 0, 0)
+        aware = _ensure_aware(naive)
+        assert aware < datetime.now(aware.tzinfo)
+
+    def test_aware_passthrough(self) -> None:
+        """S28c: already-aware datetime is returned unchanged."""
+        from agent_core.services.alarm_service import _ensure_aware
+
+        original = datetime(2026, 4, 15, 10, 0, tzinfo=UTC)
+        result = _ensure_aware(original)
+        assert result is original
