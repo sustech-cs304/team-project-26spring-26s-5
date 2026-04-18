@@ -11,6 +11,7 @@ from langchain_openai import ChatOpenAI
 from agent_core.api.approval import make_api_approval_handler
 from agent_core.config import AgentConfig
 from agent_core.engine.agent import ReactAgent
+from agent_core.logging_utils import get_logger
 from agent_core.persistence.alarm_store import AlarmStore
 from agent_core.persistence.email_store import EmailStore
 from agent_core.persistence.profile_store import ProfileStore
@@ -24,6 +25,8 @@ from agent_core.services.profile_service import ProfileService
 from agent_core.skills import get_system_prompt_for_skill
 from agent_core.tools import auto_discover_and_register
 from agent_core.tools.registry import ToolRegistry
+
+logger = get_logger("api.dependencies")
 
 # Module-level singletons (initialized during app lifespan)
 _agent: ReactAgent | None = None
@@ -143,9 +146,27 @@ async def init_dependencies(config: AgentConfig | None = None) -> None:
     # Alarm subsystem
     _alarm_store = AlarmStore(_config.db_path)
     await _alarm_store.initialize()
+
+    # Adapter: bridge AlarmService's (subject, body) → EmailService.send_email()
+    async def _alarm_send_email(subject: str, body: str) -> None:
+        from agent_core.models.email import SendEmailRequest
+
+        profile = await _profile_store.get_profile()
+        if not profile.email_account:
+            logger.warning(
+                "Cannot send alarm email: no email account configured in profile"
+            )
+            return
+        logger.info("Sending alarm email to %s", profile.email_account)
+        await _email_service.send_email(
+            SendEmailRequest(to=profile.email_account, subject=subject, plain_body=body)
+        )
+        logger.info("Alarm email sent to %s", profile.email_account)
+
     _alarm_service = AlarmService(
         deadline_store=await _get_deadline_store_for_alarm(),
         alarm_store=_alarm_store,
+        send_email_fn=_alarm_send_email,
     )
     _alarm_scheduler = AlarmScheduler(_alarm_service)
     await _alarm_scheduler.start()

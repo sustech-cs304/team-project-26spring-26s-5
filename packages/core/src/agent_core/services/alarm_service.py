@@ -46,6 +46,10 @@ logger = get_logger("services.alarm")
 
 _ALARM_EMAIL_SUBJECT = "DDL Reminder"
 _MISSING_DATE_LABEL = "N/A"
+_OVERDUE_MARKER = "(OVERDUE)"
+_MSG_OVERDUE = "You have {n} overdue deadline(s)"
+_MSG_UPCOMING = "You have {n} upcoming deadline(s)"
+_MSG_MIXED = "You have {o} overdue and {u} upcoming deadline(s)"
 
 
 # ---------------------------------------------------------------------------
@@ -200,9 +204,27 @@ class AlarmService:
 
         # Deduplicate by deadline id for message composition
         unique_ddls: dict[str, DeadlineRecord] = {ddl.id: ddl for ddl, _ in pending}
-        n = len(unique_ddls)
-        message = f"You have {n} upcoming deadline(s)"
-        details = _format_details(list(unique_ddls.values()))
+        now_aware = _ensure_aware(now)
+        overdue_ddls = [
+            ddl
+            for ddl in unique_ddls.values()
+            if ddl.due_date and _ensure_aware(ddl.due_date) < now_aware
+        ]
+        upcoming_ddls = [
+            ddl
+            for ddl in unique_ddls.values()
+            if ddl.due_date and _ensure_aware(ddl.due_date) >= now_aware
+        ]
+        o, u = len(overdue_ddls), len(upcoming_ddls)
+        if o > 0 and u == 0:
+            message = _MSG_OVERDUE.format(n=o)
+        elif u > 0 and o == 0:
+            message = _MSG_UPCOMING.format(n=u)
+        else:
+            message = _MSG_MIXED.format(o=o, u=u)
+        details = _format_details(overdue_ddls, overdue=True) + _format_details(
+            upcoming_ddls, overdue=False
+        )
 
         # Dispatch per channel
         for channel in settings.channels:
@@ -214,7 +236,7 @@ class AlarmService:
 
         logger.info(
             "Dispatched alarm for %d deadline(s) via %s",
-            n,
+            len(unique_ddls),
             [c.value for c in settings.channels],
         )
 
@@ -253,7 +275,9 @@ def _ensure_aware(dt: datetime) -> datetime:
     return dt
 
 
-def _format_details(deadlines: list[DeadlineRecord]) -> list[str]:
+def _format_details(
+    deadlines: list[DeadlineRecord], *, overdue: bool = False
+) -> list[str]:
     """Build human-readable detail strings for each deadline."""
     lines: list[str] = []
     for ddl in deadlines:
@@ -263,5 +287,6 @@ def _format_details(deadlines: list[DeadlineRecord]) -> list[str]:
             else _MISSING_DATE_LABEL
         )
         course = f"[{ddl.course}] " if ddl.course else ""
-        lines.append(f"{course}{ddl.title} — {due_str}")
+        marker = f" {_OVERDUE_MARKER}" if overdue else ""
+        lines.append(f"{course}{ddl.title} — {due_str}{marker}")
     return lines

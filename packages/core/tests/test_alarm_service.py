@@ -6,6 +6,8 @@ Tests cover:
   S13-S16 : dedup (alarm_log) guards
   S17-S18 : aggregation (multiple tasks → one notification)
   S19-S21 : edge cases (disabled, no due_date, wrong priority)
+  S22-S24 : email dispatch details (subject/body, exception swallowed, None guard)
+  S25-S27 : overdue message composition (overdue-only, upcoming-only, mixed)
 """
 
 from __future__ import annotations
@@ -464,3 +466,147 @@ class TestEdgeCases:
         await deadline_store.add(ddl)
         await svc2.check_and_dispatch(NOW)
         assert await alarm_store.get_pending_notifications() == []
+
+
+# ---------------------------------------------------------------------------
+# S22-S24: email dispatch details
+# ---------------------------------------------------------------------------
+
+
+class TestEmailDispatch:
+    """S22-S24: email subject/body content, exception handling, None guard."""
+
+    @pytest.mark.asyncio
+    async def test_email_subject_and_body(
+        self,
+        deadline_store: DeadlineStore,
+        alarm_store: AlarmStore,
+        default_settings: AlarmSettings,
+    ) -> None:
+        """S22: send_email_fn receives correct subject and body."""
+        settings = default_settings.model_copy(
+            update={"channels": [AlarmChannel.EMAIL]}
+        )
+        await alarm_store.save_settings(settings)
+        send_mock = AsyncMock()
+        svc = AlarmService(deadline_store, alarm_store, send_email_fn=send_mock)
+        ddl = _make_deadline(title="Report Due", due_offset_hours=0.5)
+        await deadline_store.add(ddl)
+        await svc.check_and_dispatch(NOW)
+        assert send_mock.call_count == 1
+        subject, body = send_mock.call_args.args
+        assert subject == "DDL Reminder"
+        assert "Report Due" in body
+        assert "You have 1 upcoming deadline(s)" in body
+
+    @pytest.mark.asyncio
+    async def test_email_exception_swallowed(
+        self,
+        deadline_store: DeadlineStore,
+        alarm_store: AlarmStore,
+        default_settings: AlarmSettings,
+    ) -> None:
+        """S23: Exception raised in send_email_fn is caught; dispatch does not crash."""
+        settings = default_settings.model_copy(
+            update={"channels": [AlarmChannel.EMAIL, AlarmChannel.IN_APP]}
+        )
+        await alarm_store.save_settings(settings)
+        send_mock = AsyncMock(side_effect=RuntimeError("SMTP down"))
+        svc = AlarmService(deadline_store, alarm_store, send_email_fn=send_mock)
+        ddl = _make_deadline(due_offset_hours=0.5)
+        await deadline_store.add(ddl)
+        # Must not raise; in-app notification still created
+        await svc.check_and_dispatch(NOW)
+        assert len(await alarm_store.get_pending_notifications()) == 1
+
+    @pytest.mark.asyncio
+    async def test_email_none_fn_no_crash(
+        self,
+        deadline_store: DeadlineStore,
+        alarm_store: AlarmStore,
+        default_settings: AlarmSettings,
+    ) -> None:
+        """S24: send_email_fn=None with EMAIL channel logs warning, no exception."""
+        settings = default_settings.model_copy(
+            update={"channels": [AlarmChannel.EMAIL, AlarmChannel.IN_APP]}
+        )
+        await alarm_store.save_settings(settings)
+        # No send_email_fn provided (default None)
+        svc = AlarmService(deadline_store, alarm_store)
+        ddl = _make_deadline(due_offset_hours=0.5)
+        await deadline_store.add(ddl)
+        # Must not raise; in-app notification still created despite missing email fn
+        await svc.check_and_dispatch(NOW)
+        assert len(await alarm_store.get_pending_notifications()) == 1
+
+
+# ---------------------------------------------------------------------------
+# S25-S27: overdue message composition
+# ---------------------------------------------------------------------------
+
+
+class TestOverdueMessage:
+    """S25-S27: notification message correctly says overdue vs upcoming."""
+
+    @pytest.mark.asyncio
+    async def test_overdue_only_message(
+        self,
+        deadline_store: DeadlineStore,
+        alarm_store: AlarmStore,
+        default_settings: AlarmSettings,
+    ) -> None:
+        """S25: All firing tasks are past due → message contains 'overdue'."""
+        await alarm_store.save_settings(default_settings)
+        svc = AlarmService(deadline_store, alarm_store)
+        # due_offset_hours=-1 → task was due 1 hour ago (overdue)
+        ddl = _make_deadline(due_offset_hours=-1)
+        await deadline_store.add(ddl)
+        await svc.check_and_dispatch(NOW)
+        notifications = await alarm_store.get_pending_notifications()
+        assert len(notifications) == 1
+        assert "overdue" in notifications[0].message
+        assert "upcoming" not in notifications[0].message
+        assert "(OVERDUE)" in notifications[0].details[0]
+
+    @pytest.mark.asyncio
+    async def test_upcoming_only_message(
+        self,
+        deadline_store: DeadlineStore,
+        alarm_store: AlarmStore,
+        default_settings: AlarmSettings,
+    ) -> None:
+        """S26: All firing tasks are still in future → message contains 'upcoming'."""
+        await alarm_store.save_settings(default_settings)
+        svc = AlarmService(deadline_store, alarm_store)
+        ddl = _make_deadline(due_offset_hours=0.5)
+        await deadline_store.add(ddl)
+        await svc.check_and_dispatch(NOW)
+        notifications = await alarm_store.get_pending_notifications()
+        assert len(notifications) == 1
+        assert "upcoming" in notifications[0].message
+        assert "overdue" not in notifications[0].message
+        assert "(OVERDUE)" not in notifications[0].details[0]
+
+    @pytest.mark.asyncio
+    async def test_mixed_overdue_upcoming_message(
+        self,
+        deadline_store: DeadlineStore,
+        alarm_store: AlarmStore,
+        default_settings: AlarmSettings,
+    ) -> None:
+        """S27: Mix of overdue and upcoming → message mentions both counts."""
+        await alarm_store.save_settings(default_settings)
+        svc = AlarmService(deadline_store, alarm_store)
+        ddl_overdue = _make_deadline(
+            ddl_id="over-1", title="Old Task", due_offset_hours=-1
+        )
+        ddl_upcoming = _make_deadline(
+            ddl_id="up-1", title="New Task", due_offset_hours=0.5
+        )
+        await deadline_store.add(ddl_overdue)
+        await deadline_store.add(ddl_upcoming)
+        await svc.check_and_dispatch(NOW)
+        notifications = await alarm_store.get_pending_notifications()
+        assert len(notifications) == 1
+        assert "overdue" in notifications[0].message
+        assert "upcoming" in notifications[0].message
