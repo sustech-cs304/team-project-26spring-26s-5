@@ -73,7 +73,6 @@ const totalScore = computed(() => {
   return props.questions.reduce((sum, q) => {
     const eval_ = evaluationResults.value[String(q.id)]
     if (eval_ && eval_.total_score_included === false) return sum
-    if (q.type === 'short_answer' && eval_) return sum + eval_.score
     if (q.type === 'fill_blank' && eval_) return sum + eval_.score
     const questionScore =
       q.score ??
@@ -246,9 +245,13 @@ async function submitQuiz(): Promise<void> {
       Object.assign(evaluationResults.value, result.evaluations)
     } catch (err) {
       console.error('Evaluation failed:', err)
-      // API failed: short_answer not included in total (show ref answer for self-grading)
+      // API failed: short_answer already answered → not included in total
       for (const q of answeredQuestions) {
-        if (q.type === 'short_answer' && !evaluationResults.value[String(q.id)]) {
+        const existing = evaluationResults.value[String(q.id)]
+        if (
+          q.type === 'short_answer' &&
+          (existing === undefined || existing.total_score_included !== false)
+        ) {
           evaluationResults.value[String(q.id)] = {
             score: 0,
             standard_answer: q.correct_answer,
