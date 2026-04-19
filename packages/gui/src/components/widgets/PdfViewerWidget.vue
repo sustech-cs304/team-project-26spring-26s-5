@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue'
+import { ref, watch, computed } from 'vue'
 import { ChevronLeft, ChevronRight, ZoomIn, ZoomOut, ExternalLink } from 'lucide-vue-next'
 
 interface Props {
@@ -18,11 +18,12 @@ const MIN_SCALE = 0.5
 const MAX_SCALE = 3.0
 const SCALE_STEP = 0.3
 
+/** Clamp page to valid range [1, totalPages]. */
+const validPage = computed(() => Math.max(1, currentPage.value))
+
 function getPdfUrl(): string {
   if (!props.data?.src) return ''
-  // props.data.src is already the proxy URL like /files/pdfs/xxx.pdf
-  const base = props.data.src
-  return `${base}#page=${currentPage.value}`
+  return `${props.data.src}#page=${validPage.value}`
 }
 
 function prevPage() {
@@ -43,12 +44,18 @@ function zoomOut() {
 
 function openInNewTab() {
   if (!props.data?.src) return
-  window.open(props.data.src, '_blank')
+  window.open(props.data.src, '_blank', 'noopener,noreferrer')
+}
+
+/** Clamp currentPage to >= 1 on manual input to prevent invalid URLs. */
+function clampPage() {
+  if (currentPage.value < 1 || !Number.isInteger(currentPage.value)) {
+    currentPage.value = Math.max(1, Math.round(currentPage.value))
+  }
 }
 
 // Watch for page changes to reload iframe
 watch(currentPage, () => {
-  // Force iframe reload by toggling key
   iframeKey.value++
 })
 
@@ -88,6 +95,7 @@ const iframeKey = ref(0)
           min="1"
           class="w-12 text-xs text-center border border-gray-200 rounded px-1 py-0.5"
           title="Page number"
+          @input="clampPage"
         />
         <button @click="nextPage" class="p-1.5 rounded hover:bg-gray-100" title="Next page">
           <ChevronRight class="w-4 h-4 text-gray-600" />

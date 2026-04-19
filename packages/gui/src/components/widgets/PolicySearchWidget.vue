@@ -61,7 +61,11 @@ async function copyCitation(result: PolicySearchResult) {
   const pageLabel = result.page ? `Page ${result.page}` : ''
   const sectionLabel = result.section ? ` | ${result.section}` : ''
   const citation = `[Source] ${result.title}${sectionLabel}${pageLabel ? ' | ' + pageLabel : ''}`
-  await navigator.clipboard.writeText(citation)
+  try {
+    await navigator.clipboard.writeText(citation)
+  } catch {
+    // Clipboard API may fail in non-HTTPS or if permission is denied
+  }
 }
 
 function getCitationText(result: PolicySearchResult): string {
