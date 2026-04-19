@@ -296,6 +296,7 @@ def analyze_document(
             original_length=5000,
         )
     """
+
     # Parse JSON string inputs (LLM tool calls may pass lists as JSON strings)
     def _parse_list(val: list[str] | str | None) -> list[str]:
         if val is None:
