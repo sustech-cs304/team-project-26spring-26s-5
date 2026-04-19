@@ -18,9 +18,7 @@ from agent_core.models.course_material import CourseMaterial
 
 logger = get_logger("persistence.course_material")
 
-_ALLOWED_EXTENSIONS = frozenset(
-    {".pdf", ".docx", ".pptx", ".xlsx", ".txt", ".md"}
-)
+_ALLOWED_EXTENSIONS = frozenset({".pdf", ".docx", ".pptx", ".xlsx", ".txt", ".md"})
 _MAX_FILE_SIZE = 10 * 1024 * 1024  # 10 MB
 
 
@@ -100,7 +98,9 @@ class CourseMaterialStore:
                 os.remove(stored_path)
                 logger.debug("Removed physical file: %s", stored_path)
             except OSError as exc:
-                logger.warning("Failed to remove physical file %s: %s", stored_path, exc)
+                logger.warning(
+                    "Failed to remove physical file %s: %s", stored_path, exc
+                )
         logger.debug("Deleted material %s", material_id)
         return True
 

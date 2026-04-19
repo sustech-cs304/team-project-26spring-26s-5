@@ -429,8 +429,10 @@ def _get_allowed_roots() -> list[str]:
     roots = [
         os.path.realpath(repo_root),
         os.path.realpath(tempfile.gettempdir()),
-        # course_materials storage location (packages/cli/output/ is the actual runtime dir)
-        os.path.realpath(os.path.join(repo_root, "packages", "cli", "output", "course_materials")),
+        # course_materials storage: packages/cli/output/ is the runtime location
+        os.path.realpath(
+            os.path.join(repo_root, "packages", "cli", "output", "course_materials")
+        ),
     ]
     extra = os.environ.get("COURSE_TOOLS_ALLOWED_ROOTS", "")
     if extra:
@@ -503,28 +505,32 @@ def list_courses(semester: str | None = None) -> str:
         # Returns: {"courses": [{"id": "...", "name": "Data Structures", ...}]}
     """
     try:
+
         async def _inner():
-            from agent_core.services.course_service import CourseService
             from agent_core.persistence.course_provider import get_course_store
+            from agent_core.services.course_service import CourseService
+
             store = await get_course_store()
             svc = CourseService(store)
             return await svc.list(semester=semester)
 
         courses = _run_async(_inner())
-        return json.dumps({
-            "courses": [
-                {
-                    "id": c.id,
-                    "name": c.name,
-                    "code": c.code,
-                    "instructor": c.instructor,
-                    "semester": c.semester,
-                    "description": c.description,
-                    "tags": c.tags,
-                }
-                for c in courses
-            ]
-        })
+        return json.dumps(
+            {
+                "courses": [
+                    {
+                        "id": c.id,
+                        "name": c.name,
+                        "code": c.code,
+                        "instructor": c.instructor,
+                        "semester": c.semester,
+                        "description": c.description,
+                        "tags": c.tags,
+                    }
+                    for c in courses
+                ]
+            }
+        )
     except Exception as e:
         return json.dumps({"error": f"Failed to list courses: {e}"})
 
@@ -537,11 +543,17 @@ def _resolve_material_path(stored_path: str) -> str:
     This function tries both locations and returns the one where the file exists.
     """
     repo_root = _get_workspace_root()
-    cli_storage = os.path.join(repo_root, "packages", "cli", "output", "course_materials")
+    cli_storage = os.path.join(
+        repo_root, "packages", "cli", "output", "course_materials"
+    )
 
     # Extract the part after "course_materials/" to preserve course_id subdirectory
     cm_pos = stored_path.find("course_materials/")
-    rel_path = stored_path[cm_pos + len("course_materials/"):] if cm_pos != -1 else os.path.basename(stored_path)
+    rel_path = (
+        stored_path[cm_pos + len("course_materials/") :]
+        if cm_pos != -1
+        else os.path.basename(stored_path)
+    )
 
     # Try packages/cli/output/course_materials/{course_id}/{uuid}_{filename}
     cli_candidate = os.path.join(cli_storage, rel_path)
@@ -553,11 +565,13 @@ def _resolve_material_path(stored_path: str) -> str:
     if os.path.exists(repo_candidate):
         return os.path.realpath(repo_candidate)
 
-    # Return the repo-root-relative path as a last resort (let read_file report the error)
+    # Last resort: repo-root-relative path; let read_file report errors.
     return repo_candidate
 
 
-def list_course_materials(course_id: str | None = None, course_name: str | None = None) -> str:
+def list_course_materials(
+    course_id: str | None = None, course_name: str | None = None
+) -> str:
     """List all materials (files) available for a course.
 
     Use this after ``list_courses`` to find which files exist in a course.
@@ -591,11 +605,16 @@ def list_course_materials(course_id: str | None = None, course_name: str | None 
         result = list_course_materials(course_name="Data Structures")
     """
     try:
+
         async def _inner():
-            from agent_core.services.course_material_service import CourseMaterialService
-            from agent_core.services.course_service import CourseService
-            from agent_core.persistence.course_material_provider import get_course_material_store
+            from agent_core.persistence.course_material_provider import (
+                get_course_material_store,
+            )
             from agent_core.persistence.course_provider import get_course_store
+            from agent_core.services.course_material_service import (
+                CourseMaterialService,
+            )
+            from agent_core.services.course_service import CourseService
 
             course_store = await get_course_store()
             material_store = await get_course_material_store()
@@ -613,22 +632,24 @@ def list_course_materials(course_id: str | None = None, course_name: str | None 
             return await svc.list(course_id=resolved_course_id)
 
         materials = _run_async(_inner())
-        return json.dumps({
-            "materials": [
-                {
-                    "id": m.id,
-                    "course_id": m.course_id,
-                    "filename": m.filename,
-                    "stored_path": _resolve_material_path(m.stored_path),
-                    "file_type": m.file_type,
-                    "file_size": m.file_size,
-                    "description": m.description,
-                    "tags": m.tags,
-                    "created_at": m.created_at.isoformat() if m.created_at else "",
-                }
-                for m in materials
-            ]
-        })
+        return json.dumps(
+            {
+                "materials": [
+                    {
+                        "id": m.id,
+                        "course_id": m.course_id,
+                        "filename": m.filename,
+                        "stored_path": _resolve_material_path(m.stored_path),
+                        "file_type": m.file_type,
+                        "file_size": m.file_size,
+                        "description": m.description,
+                        "tags": m.tags,
+                        "created_at": m.created_at.isoformat() if m.created_at else "",
+                    }
+                    for m in materials
+                ]
+            }
+        )
     except Exception as e:
         return json.dumps({"error": f"Failed to list course materials: {e}"})
 
@@ -709,7 +730,7 @@ def register_course_tools(registry: ToolRegistry) -> None:
             "Args: semester (str, optional) — filter by semester, e.g. '2026Spring'. "
             "Returns JSON with a 'courses' list, each containing id, name, code, "
             "instructor, semester, description, tags. "
-            "If no courses exist, returns {\"courses\": []}."
+            'If no courses exist, returns {"courses": []}.'
         ),
     )
     registry.add_tool(
@@ -722,7 +743,7 @@ def register_course_tools(registry: ToolRegistry) -> None:
             "course_name (str, optional) — alternative to course_id, "
             "case-insensitive partial match on course name. "
             "Returns JSON with a 'materials' list, each containing id, course_id, "
-            "filename, stored_path, file_type, file_size, description, tags, created_at."
+            "filename, stored_path, file_type, file_size, desc, tags, created_at."
         ),
     )
     registry.add_tool(

@@ -73,7 +73,9 @@ export interface MaterialUpdate {
 
 /** Fetch all courses, optionally filtered by semester. */
 export async function listCourses(semester?: string): Promise<Course[]> {
-  const url = semester ? `${COURSES_ENDPOINT}?semester=${encodeURIComponent(semester)}` : COURSES_ENDPOINT
+  const url = semester
+    ? `${COURSES_ENDPOINT}?semester=${encodeURIComponent(semester)}`
+    : COURSES_ENDPOINT
   const response = await fetch(url, {
     method: 'GET',
     headers: { 'Content-Type': 'application/json' },

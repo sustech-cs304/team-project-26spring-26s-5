@@ -135,7 +135,9 @@ async def init_dependencies(config: AgentConfig | None = None) -> None:
     await _course_material_store.initialize()
 
     # Register course store singletons
-    from agent_core.persistence.course_material_provider import set_course_material_store
+    from agent_core.persistence.course_material_provider import (
+        set_course_material_store,
+    )
     from agent_core.persistence.course_provider import set_course_store
 
     await set_course_store(_course_store)
@@ -251,7 +253,9 @@ async def shutdown_dependencies() -> None:
 
     await set_email_store(None)
     await set_email_service(None)
-    from agent_core.persistence.course_material_provider import set_course_material_store
+    from agent_core.persistence.course_material_provider import (
+        set_course_material_store,
+    )
     from agent_core.persistence.course_provider import set_course_store
 
     await set_course_store(None)

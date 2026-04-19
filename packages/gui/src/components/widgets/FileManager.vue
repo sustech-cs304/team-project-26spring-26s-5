@@ -222,10 +222,7 @@ async function saveEdit() {
     </div>
 
     <!-- Loading -->
-    <div
-      v-if="store.isLoadingMaterials"
-      class="flex items-center justify-center flex-1 py-8"
-    >
+    <div v-if="store.isLoadingMaterials" class="flex items-center justify-center flex-1 py-8">
       <span class="text-sm text-gray-400">{{ t('common.loading') }}</span>
     </div>
 
@@ -269,7 +266,10 @@ async function saveEdit() {
           </p>
           <p v-if="material.tags" class="text-xs text-gray-400 mt-0.5">
             <span
-              v-for="tag in material.tags.split(',').map((t) => t.trim()).filter(Boolean)"
+              v-for="tag in material.tags
+                .split(',')
+                .map((t) => t.trim())
+                .filter(Boolean)"
               :key="tag"
               class="inline-block px-1.5 py-0.5 mr-1 rounded bg-gray-100 text-gray-500"
             >
@@ -364,13 +364,9 @@ async function saveEdit() {
         <h3 class="text-base font-semibold text-gray-800 mb-2">{{ t('fileManager.delete') }}</h3>
         <p class="text-sm text-gray-500 mb-5">
           {{
-            t(
-              'fileManager.confirmDeleteFile',
-              {
-                filename:
-                  store.materials.find((m) => m.id === confirmDeleteId)?.filename ?? '',
-              },
-            )
+            t('fileManager.confirmDeleteFile', {
+              filename: store.materials.find((m) => m.id === confirmDeleteId)?.filename ?? '',
+            })
           }}
         </p>
         <div class="flex justify-end gap-2">

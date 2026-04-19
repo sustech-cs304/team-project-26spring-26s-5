@@ -43,7 +43,15 @@ const form = ref<CourseCreate>({
 function openAddModal() {
   modalMode.value = 'add'
   editingCourse.value = null
-  form.value = { name: '', code: '', credits: null, instructor: '', description: '', tags: '', semester: '' }
+  form.value = {
+    name: '',
+    code: '',
+    credits: null,
+    instructor: '',
+    description: '',
+    tags: '',
+    semester: '',
+  }
   showModal.value = true
 }
 
@@ -160,7 +168,9 @@ function formatBytes(bytes: number): string {
             <span v-if="course.code">{{ course.code }}</span>
             <span v-if="course.code && course.instructor"> · </span>
             <span v-if="course.instructor">{{ course.instructor }}</span>
-            <span v-if="course.credits !== null"> · {{ course.credits }}{{ t('courseManager.creditsLabel') }}</span>
+            <span v-if="course.credits !== null">
+              · {{ course.credits }}{{ t('courseManager.creditsLabel') }}</span
+            >
           </p>
         </div>
 
@@ -202,11 +212,7 @@ function formatBytes(bytes: number): string {
       <div class="w-full max-w-md bg-white rounded-xl shadow-xl overflow-hidden">
         <div class="px-5 pt-5 pb-4 border-b border-gray-100">
           <h3 class="text-base font-semibold text-gray-800">
-            {{
-              modalMode === 'add'
-                ? t('courseManager.addCourse')
-                : t('courseManager.editCourse')
-            }}
+            {{ modalMode === 'add' ? t('courseManager.addCourse') : t('courseManager.editCourse') }}
           </h3>
         </div>
 
@@ -337,12 +343,9 @@ function formatBytes(bytes: number): string {
         </h3>
         <p class="text-sm text-gray-500 mb-5">
           {{
-            t(
-              'courseManager.confirmDeleteCourse',
-              {
-                name: store.courses.find((c) => c.id === confirmDeleteId)?.name ?? '',
-              },
-            )
+            t('courseManager.confirmDeleteCourse', {
+              name: store.courses.find((c) => c.id === confirmDeleteId)?.name ?? '',
+            })
           }}
         </p>
         <div class="flex justify-end gap-2">

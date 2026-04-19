@@ -1,6 +1,5 @@
-"""Course material management service — business logic for material CRUD + file operations."""
+"""Course material service — business logic for material CRUD and file ops."""
 
-import os
 import uuid
 from datetime import UTC, datetime
 from pathlib import Path
@@ -12,7 +11,7 @@ from agent_core.persistence.course_material_store import (
     validate_file_extension,
     validate_file_size,
 )
-from agent_core.services.course_service import CourseService, CourseNotFoundError
+from agent_core.services.course_service import CourseService
 
 logger = get_logger("services.course_material")
 
@@ -47,7 +46,9 @@ class CourseMaterialService:
     ) -> None:
         self._store = store
         self._course_service = course_service
-        self._storage_root = Path(storage_root) if storage_root else Path("./output/course_materials")
+        self._storage_root = (
+            Path(storage_root) if storage_root else Path("./output/course_materials")
+        )
         self._storage_root.mkdir(parents=True, exist_ok=True)
 
     def _material_dir(self, course_id: str) -> Path:
@@ -132,7 +133,9 @@ class CourseMaterialService:
         record = await self.get(material_id)
         path = Path(record.stored_path)
         if not path.exists():
-            logger.warning("Physical file missing for material %s: %s", material_id, path)
+            logger.warning(
+                "Physical file missing for material %s: %s", material_id, path
+            )
             return record, b""
         with open(path, "rb") as f:
             return record, f.read()

@@ -1,4 +1,4 @@
-"""Shared course material store provider — single source for the CourseMaterialStore singleton."""
+"""Course material store — singleton provider for CourseMaterialStore."""
 
 from pathlib import Path
 

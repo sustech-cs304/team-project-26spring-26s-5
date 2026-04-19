@@ -6,7 +6,7 @@ service, and API routes all share this single definition.
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import datetime
 
 import sqlalchemy as sa
 from sqlalchemy import String

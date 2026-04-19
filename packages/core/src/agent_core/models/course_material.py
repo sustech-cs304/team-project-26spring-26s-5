@@ -6,7 +6,7 @@ Each record represents a single file attached to a course, stored under
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import datetime
 
 import sqlalchemy as sa
 from sqlalchemy import String
