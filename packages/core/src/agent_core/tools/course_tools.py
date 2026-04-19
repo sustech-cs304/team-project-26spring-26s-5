@@ -427,6 +427,9 @@ def _get_allowed_roots() -> list[str]:
     roots = [
         os.path.realpath(_get_workspace_root()),
         os.path.realpath(tempfile.gettempdir()),
+        os.path.realpath(
+            os.path.join(_get_workspace_root(), "output", "course_materials")
+        ),
     ]
     extra = os.environ.get("COURSE_TOOLS_ALLOWED_ROOTS", "")
     if extra:
