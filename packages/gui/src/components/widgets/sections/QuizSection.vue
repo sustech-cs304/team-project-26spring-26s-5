@@ -58,6 +58,7 @@ const correctCount = computed(() => {
   if (!submitted.value) return 0
   return props.questions.filter((q) => {
     const eval_ = evaluationResults.value[String(q.id)]
+    if (eval_ && eval_.total_score_included === false) return false
     if (q.type === 'short_answer' && eval_) {
       return eval_.score >= (q.score ?? 10) * 0.5
     }
@@ -121,23 +122,25 @@ const scoreLabel = computed(() => {
 
 function isCorrect(question: QuizQuestion): boolean | null {
   if (!submitted.value) return null
+  const eval_ = evaluationResults.value[String(question.id)]
+  if (eval_ && eval_.total_score_included === false) return null
   if (question.type === 'short_answer') {
-    const eval_ = evaluationResults.value[String(question.id)]
     if (eval_) return eval_.score >= (question.score ?? 10) * 0.5
     return null
   }
   if (question.type === 'fill_blank') {
-    const eval_ = evaluationResults.value[String(question.id)]
     if (eval_) return eval_.score >= (question.score ?? 5) * 0.5
     return null
   }
   return userAnswers.value[question.id] === question.correct_answer
 }
 
-function getQuestionState(question: QuizQuestion): 'correct' | 'wrong' | 'unanswered' {
+function getQuestionState(question: QuizQuestion): 'correct' | 'wrong' | 'unanswered' | 'unscored' {
   if (!submitted.value) return 'unanswered'
+  const eval_ = evaluationResults.value[String(question.id)]
+  if (eval_ && eval_.total_score_included === false) return 'unscored'
   const correct = isCorrect(question)
-  return correct === true ? 'correct' : correct === false ? 'wrong' : 'unanswered'
+  return correct === true ? 'correct' : 'wrong'
 }
 
 function selectAnswer(questionId: number, answer: string): void {
@@ -405,7 +408,9 @@ function defaultScore(q: QuizQuestion): number {
           :class="{
             'border-green-300 bg-green-50': getQuestionState(question) === 'correct',
             'border-red-300 bg-red-50': getQuestionState(question) === 'wrong',
-            'border-gray-200': getQuestionState(question) === 'unanswered',
+            'border-gray-200':
+              getQuestionState(question) === 'unanswered' ||
+              getQuestionState(question) === 'unscored',
           }"
         >
           <!-- Question header -->
@@ -416,7 +421,9 @@ function defaultScore(q: QuizQuestion): number {
                 :class="{
                   'bg-green-100 text-green-700': getQuestionState(question) === 'correct',
                   'bg-red-100 text-red-700': getQuestionState(question) === 'wrong',
-                  'bg-purple-100 text-purple-700': getQuestionState(question) === 'unanswered',
+                  'bg-purple-100 text-purple-700':
+                    getQuestionState(question) === 'unanswered' ||
+                    getQuestionState(question) === 'unscored',
                 }"
               >
                 {{ index + 1 }}
