@@ -221,12 +221,12 @@ def generate_quiz(
         metadata["warnings"] = errors
 
     # Infer quiz-level difficulty from question difficulties:
-    # easy=1, medium=2, hard=3; compute avg and round
+    # easy=1, medium=2, hard=3; compute avg and round half up
     difficulty_map = {"easy": 1, "medium": 2, "hard": 3}
     if questions:
         scores = [difficulty_map.get(q.difficulty, 2) for q in questions]
         avg = sum(scores) / len(questions)
-        rounded = round(avg)
+        rounded = int(avg + 0.5)
         quiz_difficulty = {1: "easy", 2: "medium", 3: "hard"}[rounded]
     else:
         quiz_difficulty = "medium"
