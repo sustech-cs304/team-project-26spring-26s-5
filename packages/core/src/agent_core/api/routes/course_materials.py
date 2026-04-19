@@ -3,7 +3,7 @@
 Provides CRUD + file upload / download endpoints for course materials.
 """
 
-from fastapi import APIRouter, HTTPException, UploadFile
+from fastapi import APIRouter, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
@@ -61,7 +61,12 @@ async def list_materials(course_id: str | None = None) -> MaterialListResponse:
 
 
 @router.post("", response_model=CourseMaterial, status_code=201)
-async def upload_material(file: UploadFile, course_id: str, description: str = "", tags: str = "") -> CourseMaterial:
+async def upload_material(
+    file: UploadFile,
+    course_id: str = Form(...),
+    description: str = Form(""),
+    tags: str = Form(""),
+) -> CourseMaterial:
     """Upload a file and attach it to a course.
 
     Validates file type (.pdf, .docx, .pptx, .xlsx, .txt, .md) and size (≤10 MB).
