@@ -425,12 +425,12 @@ def _get_allowed_roots() -> list[str]:
     allowed.  Extra roots can be added via the ``COURSE_TOOLS_ALLOWED_ROOTS``
     environment variable (paths separated by ``os.pathsep``).
     """
+    repo_root = _get_workspace_root()
     roots = [
-        os.path.realpath(_get_workspace_root()),
+        os.path.realpath(repo_root),
         os.path.realpath(tempfile.gettempdir()),
-        os.path.realpath(
-            os.path.join(_get_workspace_root(), "output", "course_materials")
-        ),
+        # course_materials storage location (packages/cli/output/ is the actual runtime dir)
+        os.path.realpath(os.path.join(repo_root, "packages", "cli", "output", "course_materials")),
     ]
     extra = os.environ.get("COURSE_TOOLS_ALLOWED_ROOTS", "")
     if extra:
@@ -529,6 +529,34 @@ def list_courses(semester: str | None = None) -> str:
         return json.dumps({"error": f"Failed to list courses: {e}"})
 
 
+def _resolve_material_path(stored_path: str) -> str:
+    """Resolve a stored_path from the DB to a usable absolute path.
+
+    The DB stores paths like "output/course_materials/{course_id}/{uuid}_{filename}"
+    which may be relative to either the repo root OR the packages/cli/ directory.
+    This function tries both locations and returns the one where the file exists.
+    """
+    repo_root = _get_workspace_root()
+    cli_storage = os.path.join(repo_root, "packages", "cli", "output", "course_materials")
+
+    # Extract the part after "course_materials/" to preserve course_id subdirectory
+    cm_pos = stored_path.find("course_materials/")
+    rel_path = stored_path[cm_pos + len("course_materials/"):] if cm_pos != -1 else os.path.basename(stored_path)
+
+    # Try packages/cli/output/course_materials/{course_id}/{uuid}_{filename}
+    cli_candidate = os.path.join(cli_storage, rel_path)
+    if os.path.exists(cli_candidate):
+        return os.path.realpath(cli_candidate)
+
+    # Fall back: resolve as repo-root-relative path
+    repo_candidate = os.path.normpath(os.path.join(repo_root, stored_path))
+    if os.path.exists(repo_candidate):
+        return os.path.realpath(repo_candidate)
+
+    # Return the repo-root-relative path as a last resort (let read_file report the error)
+    return repo_candidate
+
+
 def list_course_materials(course_id: str | None = None, course_name: str | None = None) -> str:
     """List all materials (files) available for a course.
 
@@ -591,7 +619,7 @@ def list_course_materials(course_id: str | None = None, course_name: str | None 
                     "id": m.id,
                     "course_id": m.course_id,
                     "filename": m.filename,
-                    "stored_path": m.stored_path,
+                    "stored_path": _resolve_material_path(m.stored_path),
                     "file_type": m.file_type,
                     "file_size": m.file_size,
                     "description": m.description,
