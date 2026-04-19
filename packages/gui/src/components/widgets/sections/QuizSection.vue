@@ -205,7 +205,7 @@ async function submitQuiz(): Promise<void> {
       evaluationResults.value[String(q.id)] = {
         score: 0,
         standard_answer: q.correct_answer,
-        analysis: t('quiz.noAnswerProvided'),
+        analysis: 'noAnswerProvided',
         total_score_included: true,
       }
     }
@@ -258,7 +258,7 @@ async function submitQuiz(): Promise<void> {
           evaluationResults.value[String(q.id)] = {
             score: 0,
             standard_answer: q.correct_answer,
-            analysis: t('quiz.serviceUnavailableManual'),
+            analysis: 'serviceUnavailableManual',
             total_score_included: false,
           }
         }
