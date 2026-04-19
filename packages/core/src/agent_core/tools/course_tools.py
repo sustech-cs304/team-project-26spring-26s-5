@@ -252,8 +252,8 @@ def _infer_quiz_type(questions: list[QuizQuestion]) -> str:
 def analyze_document(
     summary: str,
     key_points: list[str],
-    difficult_concepts: list[str] | None = None,
-    suggested_topics: list[str] | None = None,
+    difficult_concepts: list[str] | str | None = None,
+    suggested_topics: list[str] | str | None = None,
     doc_type: str = "text",
     original_length: int = 0,
 ) -> str:
@@ -266,7 +266,9 @@ def analyze_document(
         summary: Overall summary of the document content (2-3 sentences).
         key_points: List of 5-8 key knowledge points, each as a single sentence.
         difficult_concepts: List of 3-5 concepts that students often find confusing.
+            Can also be passed as a JSON string (e.g. when called via LLM tool calls).
         suggested_topics: List of 3-5 suggested study topics for deeper learning.
+            Can also be passed as a JSON string (e.g. when called via LLM tool calls).
         doc_type: Type of document (text, markdown, pdf, slides).
         original_length: Original length of the source content in characters.
 
@@ -294,6 +296,23 @@ def analyze_document(
             original_length=5000,
         )
     """
+    # Parse JSON string inputs (LLM tool calls may pass lists as JSON strings)
+    def _parse_list(val: list[str] | str | None) -> list[str]:
+        if val is None:
+            return []
+        if isinstance(val, str):
+            try:
+                parsed = json.loads(val)
+                if isinstance(parsed, list):
+                    return [str(v) for v in parsed]
+            except (json.JSONDecodeError, TypeError):
+                pass
+            return []
+        return val
+
+    dc = _parse_list(difficult_concepts)
+    st = _parse_list(suggested_topics)
+
     if not summary:
         return DocumentAnalysisWidgetData(
             summary="No summary provided.",
@@ -304,8 +323,8 @@ def analyze_document(
     return DocumentAnalysisWidgetData(
         summary=summary,
         key_points=key_points,
-        difficult_concepts=difficult_concepts or [],
-        suggested_topics=suggested_topics or [],
+        difficult_concepts=dc,
+        suggested_topics=st,
         doc_type=doc_type,
         original_length=original_length,
     ).model_dump_json()
