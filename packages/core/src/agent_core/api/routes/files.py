@@ -18,6 +18,7 @@ def _validate_filename(filename: str) -> Path:
     Raises HTTPException on path traversal or invalid characters.
     """
     from urllib.parse import unquote
+
     # Decode any URL-encoded characters
     filename = unquote(filename)
     # Strip whitespace
@@ -63,7 +64,5 @@ async def serve_pdf(filename: str) -> FileResponse:
     return FileResponse(
         path,
         media_type="application/pdf",
-        headers={
-            "Content-Disposition": f"inline; filename*=UTF-8''{encoded_filename}"
-        },
+        headers={"Content-Disposition": f"inline; filename*=UTF-8''{encoded_filename}"},
     )
