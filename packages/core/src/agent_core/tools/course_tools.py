@@ -4,6 +4,7 @@ These tools support the Course Assistant skill by providing structured
 analysis of course materials and formatting quiz data for the frontend.
 """
 
+import asyncio
 import json
 import os
 import tempfile
@@ -466,6 +467,144 @@ def _validate_path(path: str) -> tuple[bool, str]:
     return True, ""
 
 
+def _run_async(coro):
+    """Run an async coroutine from a sync context."""
+    try:
+        loop = asyncio.get_running_loop()
+    except RuntimeError:
+        return asyncio.run(coro)
+    future = loop.create_task(coro)
+    return future.result()
+
+
+def list_courses(semester: str | None = None) -> str:
+    """List all courses available in the database.
+
+    Use this tool first when the user wants to analyze course materials.
+    It tells you which courses exist and their IDs, which you need
+    to pass to ``list_course_materials``.
+
+    Args:
+        semester: Optional semester filter (e.g. "2026Spring"). If not provided,
+            returns all courses.
+
+    Returns:
+        JSON string with a list of courses. Each course has:
+        - id (str): Unique course ID — pass this to ``list_course_materials``.
+        - name (str): Course name.
+        - code (str): Course code (e.g. "CS101"), may be empty.
+        - instructor (str): Instructor name, may be empty.
+        - semester (str): Academic semester, may be empty.
+        - description (str): Course description, may be empty.
+        - tags (str): Comma-separated tags, may be empty.
+
+    Example:
+        result = list_courses()
+        # Returns: {"courses": [{"id": "...", "name": "Data Structures", ...}]}
+    """
+    try:
+        async def _inner():
+            from agent_core.services.course_service import CourseService
+            from agent_core.persistence.course_provider import get_course_store
+            store = await get_course_store()
+            svc = CourseService(store)
+            return await svc.list(semester=semester)
+
+        courses = _run_async(_inner())
+        return json.dumps({
+            "courses": [
+                {
+                    "id": c.id,
+                    "name": c.name,
+                    "code": c.code,
+                    "instructor": c.instructor,
+                    "semester": c.semester,
+                    "description": c.description,
+                    "tags": c.tags,
+                }
+                for c in courses
+            ]
+        })
+    except Exception as e:
+        return json.dumps({"error": f"Failed to list courses: {e}"})
+
+
+def list_course_materials(course_id: str | None = None, course_name: str | None = None) -> str:
+    """List all materials (files) available for a course.
+
+    Use this after ``list_courses`` to find which files exist in a course.
+    You need the ``stored_path`` from the returned records to pass to ``read_file``.
+
+    Args:
+        course_id: ID of the course to list materials for.
+            Get this from ``list_courses``.
+        course_name: If course_id is unknown, you can pass the course name here
+            instead. The tool will look up the course ID automatically.
+            Note: if both ``course_id`` and ``course_name`` are provided,
+            ``course_id`` takes precedence.
+
+    Returns:
+        JSON string with a list of materials. Each material has:
+        - id (str): Unique material ID.
+        - course_id (str): The owning course ID.
+        - filename (str): Original uploaded filename.
+        - stored_path (str): File path on disk — pass this to ``read_file``.
+        - file_type (str): Extension including dot, e.g. ".pdf".
+        - file_size (int): Size in bytes.
+        - description (str): File description, may be empty.
+        - tags (str): Comma-separated tags, may be empty.
+        - created_at (str): ISO timestamp of upload.
+
+    Example:
+        # If you already know the course_id:
+        result = list_course_materials(course_id="2dfba536-...")
+
+        # If you only know the course name:
+        result = list_course_materials(course_name="Data Structures")
+    """
+    try:
+        async def _inner():
+            from agent_core.services.course_material_service import CourseMaterialService
+            from agent_core.services.course_service import CourseService
+            from agent_core.persistence.course_material_provider import get_course_material_store
+            from agent_core.persistence.course_provider import get_course_store
+
+            course_store = await get_course_store()
+            material_store = await get_course_material_store()
+            course_service = CourseService(course_store)
+            svc = CourseMaterialService(material_store, course_service)
+
+            resolved_course_id = course_id
+            if not resolved_course_id and course_name:
+                all_courses = await course_service.list()
+                for c in all_courses:
+                    if course_name.lower() in c.name.lower():
+                        resolved_course_id = c.id
+                        break
+
+            return await svc.list(course_id=resolved_course_id)
+
+        materials = _run_async(_inner())
+        return json.dumps({
+            "materials": [
+                {
+                    "id": m.id,
+                    "course_id": m.course_id,
+                    "filename": m.filename,
+                    "stored_path": m.stored_path,
+                    "file_type": m.file_type,
+                    "file_size": m.file_size,
+                    "description": m.description,
+                    "tags": m.tags,
+                    "created_at": m.created_at.isoformat() if m.created_at else "",
+                }
+                for m in materials
+            ]
+        })
+    except Exception as e:
+        return json.dumps({"error": f"Failed to list course materials: {e}"})
+
+
 def read_file(path: str, doc_type: str = "auto") -> str:
     """Read a file and return its content as text.
 
@@ -534,6 +673,31 @@ def read_file(path: str, doc_type: str = "auto") -> str:
 def register_course_tools(registry: ToolRegistry) -> None:
     """Register all course assistant tools with the given registry."""
     registry.add_tool(
+        func=list_courses,
+        description=(
+            "List all courses available in the database. "
+            "Use this first when the user wants to analyze course materials — "
+            "each course has an 'id' field needed for list_course_materials. "
+            "Args: semester (str, optional) — filter by semester, e.g. '2026Spring'. "
+            "Returns JSON with a 'courses' list, each containing id, name, code, "
+            "instructor, semester, description, tags. "
+            "If no courses exist, returns {\"courses\": []}."
+        ),
+    )
+    registry.add_tool(
+        func=list_course_materials,
+        description=(
+            "List all files (materials) available for a specific course. "
+            "Use this after list_courses to find which files exist. "
+            "The returned 'stored_path' field is the file path to pass to read_file. "
+            "Args: course_id (str, optional) — get this from list_courses; "
+            "course_name (str, optional) — alternative to course_id, "
+            "case-insensitive partial match on course name. "
+            "Returns JSON with a 'materials' list, each containing id, course_id, "
+            "filename, stored_path, file_type, file_size, description, tags, created_at."
+        ),
+    )
+    registry.add_tool(
         func=read_file,
         description=(
             "Read a file and extract its content as text. "
@@ -542,7 +706,8 @@ def register_course_tools(registry: ToolRegistry) -> None:
             "Args: path (str, required) — file path (absolute or relative); "
             "doc_type (str, optional, default 'auto') — hint for format, "
             "use 'auto' to detect from extension. "
-            "Use this first when user provides a file path."
+            "IMPORTANT: To get the file path, first use list_courses "
+            "to find the course_id, then list_course_materials to get the stored_path."
         ),
     )
     registry.add_tool(
