@@ -7,7 +7,7 @@ Registers ``search_campus_policy`` as a SAFE tool via the standard
 from typing import Any
 
 from agent_core.logging_utils import get_logger
-from agent_core.policy_search.retriever import format_results_for_llm, search
+from agent_core.policy_search.retriever import search
 from agent_core.tools.registry import ToolRegistry, ToolSensitivity
 from agent_core.tools.widgets import PolicySearchWidgetData
 

@@ -52,9 +52,13 @@ watch(currentPage, () => {
   iframeKey.value++
 })
 
-watch(() => props.data, (newData) => {
-  if (newData?.page) currentPage.value = newData.page || 1
-}, { deep: true })
+watch(
+  () => props.data,
+  (newData) => {
+    if (newData?.page) currentPage.value = newData.page || 1
+  },
+  { deep: true },
+)
 
 const iframeKey = ref(0)
 </script>
@@ -85,11 +89,7 @@ const iframeKey = ref(0)
           class="w-12 text-xs text-center border border-gray-200 rounded px-1 py-0.5"
           title="Page number"
         />
-        <button
-          @click="nextPage"
-          class="p-1.5 rounded hover:bg-gray-100"
-          title="Next page"
-        >
+        <button @click="nextPage" class="p-1.5 rounded hover:bg-gray-100" title="Next page">
           <ChevronRight class="w-4 h-4 text-gray-600" />
         </button>
         <div class="w-px h-4 bg-gray-200 mx-1" />

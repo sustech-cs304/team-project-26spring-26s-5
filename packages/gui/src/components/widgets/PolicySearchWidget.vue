@@ -58,12 +58,16 @@ function getPdfViewerData(result: PolicySearchResult) {
 }
 
 async function copyCitation(result: PolicySearchResult) {
-  const citation = `[来源] ${result.title} | 第${result.page}页${result.section ? ' | ' + result.section : ''}`
+  const pageLabel = result.page ? `Page ${result.page}` : ''
+  const sectionLabel = result.section ? ` | ${result.section}` : ''
+  const citation = `[Source] ${result.title}${sectionLabel}${pageLabel ? ' | ' + pageLabel : ''}`
   await navigator.clipboard.writeText(citation)
 }
 
 function getCitationText(result: PolicySearchResult): string {
-  return `[来源] ${result.title} | 第${result.page}页${result.section ? ' | ' + result.section : ''}`
+  const pageLabel = result.page ? `Page ${result.page}` : ''
+  const sectionLabel = result.section ? ` | ${result.section}` : ''
+  return `[Source] ${result.title}${sectionLabel}${pageLabel ? ' | ' + pageLabel : ''}`
 }
 </script>
 
@@ -109,7 +113,10 @@ function getCitationText(result: PolicySearchResult): string {
 
       <!-- Results list -->
       <div class="flex-1 overflow-y-auto">
-        <div v-if="widgetData.results.length === 0" class="flex flex-col items-center justify-center py-12 text-gray-400">
+        <div
+          v-if="widgetData.results.length === 0"
+          class="flex flex-col items-center justify-center py-12 text-gray-400"
+        >
           <FileText class="w-10 h-10 mb-2 opacity-50" />
           <p class="text-sm">No results found</p>
         </div>
