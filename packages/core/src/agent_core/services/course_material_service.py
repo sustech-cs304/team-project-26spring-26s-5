@@ -55,7 +55,17 @@ class CourseMaterialService:
         return self._storage_root / course_id
 
     def _stored_path(self, course_id: str, material_id: str, filename: str) -> Path:
-        return self._material_dir(course_id) / f"{material_id}_{filename}"
+        # Prevent path traversal: strip separators and ".." components
+        clean = filename.replace("/", "_").replace("\\", "_").replace("..", "_")
+        # Keep only safe chars; replace rest with underscore
+        clean = "".join(c if c.isalnum() or c in "_.-" else "_" for c in clean)
+        clean = clean.rstrip(". ")
+        # Guard against empty or hidden filenames (e.g. ".htaccess")
+        if not clean or clean.startswith("."):
+            clean = "file"
+        if len(clean) > 200:
+            clean = clean[:200]
+        return self._material_dir(course_id) / f"{material_id}_{clean}"
 
     async def create_from_upload(
         self,
