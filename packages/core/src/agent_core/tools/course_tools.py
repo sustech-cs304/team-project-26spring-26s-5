@@ -422,7 +422,11 @@ def _resolve_path(path: str) -> str:
     if not os.path.isabs(path):
         path = os.path.normpath(os.path.abspath(path))
     else:
-        path = os.path.normpath(path)
+        # Use realpath so the result is consistent with _validate_path's
+        # os.path.realpath call and _get_allowed_roots' realpath entries —
+        # this avoids NFD/NFC Unicode normalization mismatches and symlink
+        # resolution discrepancies on macOS.
+        path = os.path.realpath(path)
     return path
 
 
