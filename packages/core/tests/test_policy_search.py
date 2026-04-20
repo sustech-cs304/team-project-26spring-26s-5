@@ -61,7 +61,6 @@ class TestModels:
         assert result.title == "Doc"
 
 
-
 # ---------------------------------------------------------------------------
 # Ingest tests
 # ---------------------------------------------------------------------------
@@ -190,7 +189,6 @@ class TestIndex:
 
 class TestRetriever:
     """Tests for the retriever search and formatting."""
-
 
     @patch("agent_core.policy_search.retriever.load_index")
     @patch("agent_core.policy_search.retriever.get_query_embedding")

@@ -103,5 +103,3 @@ def search(
         top_k,
     )
     return results
-
-
