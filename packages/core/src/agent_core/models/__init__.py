@@ -11,13 +11,6 @@ from agent_core.models.events import (
     WidgetData,
     WidgetType,
 )
-from agent_core.models.session import (
-    MessageRecord,
-    MessageRole,
-    SessionDetail,
-    SessionRecord,
-    SessionSummary,
-)
 from agent_core.models.news import (
     NewsArticle,
     NewsArticleDetail,
@@ -26,6 +19,13 @@ from agent_core.models.news import (
     NewsListResponse,
     NewsSourceRef,
     NewsSourceType,
+)
+from agent_core.models.session import (
+    MessageRecord,
+    MessageRole,
+    SessionDetail,
+    SessionRecord,
+    SessionSummary,
 )
 
 __all__ = [

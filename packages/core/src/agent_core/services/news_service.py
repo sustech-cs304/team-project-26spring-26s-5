@@ -90,8 +90,7 @@ def _fallback_report(
         else f"Found {len(details)} campus news item(s) for {filter_text}."
     )
     key_points = [
-        f"{item.title}: {item.summary or item.content[:160]}"
-        for item in details[:5]
+        f"{item.title}: {item.summary or item.content[:160]}" for item in details[:5]
     ]
     action_items = [
         item.summary

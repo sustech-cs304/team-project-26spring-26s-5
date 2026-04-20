@@ -261,7 +261,9 @@ onMounted(loadNews)
           </div>
           <div>
             <h3 class="text-base font-semibold leading-tight text-gray-900">Daily Campus Digest</h3>
-            <p class="text-xs text-gray-500">Mock campus announcements, events, and opportunities</p>
+            <p class="text-xs text-gray-500">
+              Mock campus announcements, events, and opportunities
+            </p>
           </div>
         </div>
 
@@ -314,11 +316,7 @@ onMounted(loadNews)
               class="min-w-0 flex-1 bg-transparent text-sm text-gray-700 outline-none"
               @change="loadNews"
             >
-              <option
-                v-for="option in sourceOptions"
-                :key="option.value"
-                :value="option.value"
-              >
+              <option v-for="option in sourceOptions" :key="option.value" :value="option.value">
                 {{ option.label }}
               </option>
             </select>
@@ -332,14 +330,13 @@ onMounted(loadNews)
           <span class="rounded-full bg-gray-100 px-3 py-1 text-xs text-gray-600">
             {{ formatSourceFilter(selectedSource) }}
           </span>
-          <span
-            v-if="activeQuery"
-            class="rounded-full bg-gray-100 px-3 py-1 text-xs text-gray-600"
-          >
+          <span v-if="activeQuery" class="rounded-full bg-gray-100 px-3 py-1 text-xs text-gray-600">
             Keyword: {{ activeQuery }}
           </span>
           <span class="rounded-full bg-amber-100 px-3 py-1 text-xs text-amber-700">
-            {{ mode === 'search' ? 'Search results' : mode === 'latest' ? 'All news' : 'Daily news' }}
+            {{
+              mode === 'search' ? 'Search results' : mode === 'latest' ? 'All news' : 'Daily news'
+            }}
           </span>
           <span class="rounded-full bg-blue-100 px-3 py-1 text-xs text-blue-700">
             {{ displayItems.length }} headlines
@@ -423,9 +420,7 @@ onMounted(loadNews)
           <h4 class="text-lg font-semibold leading-7 text-gray-900">
             {{ selectedReport.title }}
           </h4>
-          <p class="mt-2 text-xs text-gray-400">
-            Generated at {{ selectedReport.generated_at }}
-          </p>
+          <p class="mt-2 text-xs text-gray-400">Generated at {{ selectedReport.generated_at }}</p>
           <p class="mt-4 text-sm leading-6 text-gray-600">
             {{ selectedReport.summary }}
           </p>
@@ -480,10 +475,14 @@ onMounted(loadNews)
               @click="openArticleById(article.id)"
             >
               <div class="flex flex-wrap items-center gap-2">
-                <span class="rounded-full bg-amber-50 px-2.5 py-1 text-[11px] font-medium text-amber-700">
+                <span
+                  class="rounded-full bg-amber-50 px-2.5 py-1 text-[11px] font-medium text-amber-700"
+                >
                   {{ formatCategory(article.category) }}
                 </span>
-                <span class="rounded-full bg-blue-50 px-2.5 py-1 text-[11px] font-medium text-blue-700">
+                <span
+                  class="rounded-full bg-blue-50 px-2.5 py-1 text-[11px] font-medium text-blue-700"
+                >
                   {{ article.source }}
                 </span>
                 <span class="text-xs text-gray-400">{{ article.date }}</span>
@@ -546,7 +545,10 @@ onMounted(loadNews)
       </article>
     </div>
 
-    <div v-else-if="loading && displayItems.length === 0" class="flex flex-1 items-center justify-center p-8">
+    <div
+      v-else-if="loading && displayItems.length === 0"
+      class="flex flex-1 items-center justify-center p-8"
+    >
       <div class="flex items-center gap-2 text-sm text-gray-400">
         <Loader2 class="h-4 w-4 animate-spin" />
         Loading campus news...
@@ -605,7 +607,9 @@ onMounted(loadNews)
             >
               {{ formatCategory(article.category) }}
             </span>
-            <span class="truncate rounded-full bg-blue-50 px-2.5 py-1 text-[11px] font-medium text-blue-700">
+            <span
+              class="truncate rounded-full bg-blue-50 px-2.5 py-1 text-[11px] font-medium text-blue-700"
+            >
               {{ formatSourceLabel(article) }}
             </span>
           </div>
@@ -617,7 +621,9 @@ onMounted(loadNews)
         <p v-if="article.summary" class="mt-2 text-sm leading-6 text-gray-500">
           {{ article.summary }}
         </p>
-        <div class="mt-3 flex items-center gap-1 text-xs font-medium text-blue-600 opacity-0 transition-opacity group-hover:opacity-100">
+        <div
+          class="mt-3 flex items-center gap-1 text-xs font-medium text-blue-600 opacity-0 transition-opacity group-hover:opacity-100"
+        >
           Read details
           <ExternalLink class="h-3.5 w-3.5" />
         </div>
@@ -635,7 +641,9 @@ onMounted(loadNews)
             >
               {{ formatCategory(item.category) }}
             </span>
-            <span class="truncate rounded-full bg-blue-50 px-2.5 py-1 text-[11px] font-medium text-blue-700">
+            <span
+              class="truncate rounded-full bg-blue-50 px-2.5 py-1 text-[11px] font-medium text-blue-700"
+            >
               {{ formatSourceLabel(item) }}
             </span>
           </div>

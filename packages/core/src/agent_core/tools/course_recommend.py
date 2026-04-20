@@ -268,9 +268,10 @@ def get_course_catalog(
     normalized_level = _normalize(level)
     courses = []
     for course in _MOCK_COURSES:
-        if normalized_department and normalized_department not in course[
-            "department"
-        ].lower():
+        if (
+            normalized_department
+            and normalized_department not in course["department"].lower()
+        ):
             continue
         if normalized_level and normalized_level != course["level"].lower():
             continue

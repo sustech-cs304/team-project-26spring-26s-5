@@ -8,9 +8,9 @@ news-like content.
 
 from __future__ import annotations
 
+import re
 from datetime import datetime
 from html import unescape
-import re
 
 from agent_core.models.email import EmailDetail, EmailSummary
 from agent_core.models.news import NewsArticle, NewsArticleDetail, NewsSourceType

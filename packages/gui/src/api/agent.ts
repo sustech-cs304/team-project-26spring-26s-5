@@ -316,12 +316,14 @@ export interface CampusNewsListResponse {
 }
 
 /** Fetch campus news by date or keyword. Keyword takes precedence over date. */
-export async function fetchCampusNews(options: {
-  targetDate?: string
-  query?: string
-  source?: CampusNewsSourceType | 'all'
-  limit?: number
-} = {}): Promise<CampusNewsListResponse> {
+export async function fetchCampusNews(
+  options: {
+    targetDate?: string
+    query?: string
+    source?: CampusNewsSourceType | 'all'
+    limit?: number
+  } = {},
+): Promise<CampusNewsListResponse> {
   const params = new URLSearchParams()
   if (options.targetDate) params.set('target_date', options.targetDate)
   if (options.query) params.set('query', options.query)
@@ -355,12 +357,14 @@ export async function fetchCampusNewsDetail(newsId: string): Promise<CampusNewsA
 }
 
 /** Generate an AI campus news report for the current filters. */
-export async function generateCampusNewsReport(options: {
-  targetDate?: string
-  query?: string
-  source?: CampusNewsSourceType | 'all'
-  limit?: number
-} = {}): Promise<CampusNewsReport> {
+export async function generateCampusNewsReport(
+  options: {
+    targetDate?: string
+    query?: string
+    source?: CampusNewsSourceType | 'all'
+    limit?: number
+  } = {},
+): Promise<CampusNewsReport> {
   const response = await fetch(`${API_BASE}/news/report`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
