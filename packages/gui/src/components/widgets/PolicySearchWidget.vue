@@ -1,7 +1,10 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { FileText, ExternalLink, Copy, FileSearch } from 'lucide-vue-next'
 import PdfViewerWidget from './PdfViewerWidget.vue'
+
+const { t } = useI18n()
 
 interface PolicySearchResult {
   title: string
@@ -85,7 +88,7 @@ function getCitationText(result: PolicySearchResult): string {
           class="flex items-center gap-1 text-sm text-gray-500 hover:text-gray-700 transition-colors"
         >
           <ExternalLink class="w-4 h-4 rotate-180" />
-          Back
+          {{ t('policySearch.back') }}
         </button>
         <span class="text-xs text-gray-400">|</span>
         <FileText class="w-4 h-4 text-gray-400" />
@@ -102,12 +105,12 @@ function getCitationText(result: PolicySearchResult): string {
       <div class="px-4 py-3 border-b border-gray-100">
         <div class="flex items-center gap-2 mb-1">
           <FileSearch class="w-5 h-5 text-teal-600" />
-          <h3 class="font-semibold text-gray-800">Policy Search</h3>
+          <h3 class="font-semibold text-gray-800">{{ t('widgets.policySearch') }}</h3>
           <span
             v-if="widgetData.totalCount > 0"
             class="ml-auto text-xs bg-teal-100 text-teal-600 px-2 py-0.5 rounded-full"
           >
-            {{ widgetData.totalCount }} found
+            {{ widgetData.totalCount }} {{ t('policySearch.found') }}
           </span>
         </div>
         <p v-if="widgetData.query" class="text-sm text-gray-500 truncate">
@@ -122,7 +125,7 @@ function getCitationText(result: PolicySearchResult): string {
           class="flex flex-col items-center justify-center py-12 text-gray-400"
         >
           <FileText class="w-10 h-10 mb-2 opacity-50" />
-          <p class="text-sm">No results found</p>
+          <p class="text-sm">{{ t('policySearch.empty') }}</p>
         </div>
 
         <div v-else class="p-3 space-y-2">
@@ -163,7 +166,7 @@ function getCitationText(result: PolicySearchResult): string {
                 :title="getCitationText(result)"
               >
                 <Copy class="w-3.5 h-3.5" />
-                Copy citation
+                {{ t('policySearch.copy') }}
               </button>
               <button
                 v-if="result.source_path"
@@ -171,7 +174,7 @@ function getCitationText(result: PolicySearchResult): string {
                 class="inline-flex items-center gap-1 text-xs text-gray-500 hover:text-teal-600 transition-colors"
               >
                 <ExternalLink class="w-3.5 h-3.5" />
-                Open PDF
+                {{ t('policySearch.open') }}
               </button>
             </div>
           </div>
