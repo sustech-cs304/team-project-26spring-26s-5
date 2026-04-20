@@ -145,9 +145,9 @@ async def update_material(
         fields["description"] = description
     if tags is not None:
         fields["tags"] = tags
-    if not fields:
-        return await svc.get(material_id)
     try:
+        if not fields:
+            return await svc.get(material_id)
         return await svc.update(material_id, fields)
     except MaterialNotFoundError:
         raise HTTPException(status_code=404, detail="Material not found") from None
