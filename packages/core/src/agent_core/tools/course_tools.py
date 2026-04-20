@@ -491,13 +491,12 @@ def _validate_path(path: str) -> tuple[bool, str]:
 
 
 def _run_async[T](coro: Coroutine[Any, Any, T]) -> T:
-    """Run an async coroutine from a sync context."""
-    try:
-        loop = asyncio.get_running_loop()
-    except RuntimeError:
-        return asyncio.run(coro)
-    future = loop.create_task(coro)
-    return future.result()
+    """Run an async coroutine from a sync context.
+
+    Always uses asyncio.run() to create a fresh event loop, avoiding
+    InvalidStateError when already inside a running event loop.
+    """
+    return asyncio.run(coro)
 
 
 def list_courses(semester: str | None = None) -> str:
