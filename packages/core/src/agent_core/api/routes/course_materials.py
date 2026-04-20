@@ -115,7 +115,7 @@ async def download_material(material_id: str) -> FileResponse:
     """Download the physical file for a material."""
     svc = await _get_service()
     try:
-        record, file_bytes = await svc.get_file_bytes(material_id)
+        record, _ = await svc.get_file_bytes(material_id)
     except MaterialNotFoundError:
         raise HTTPException(status_code=404, detail="Material not found") from None
 
