@@ -8,6 +8,7 @@ import asyncio
 import json
 import os
 import tempfile
+from collections.abc import Coroutine
 from typing import Any, Literal
 
 from pydantic import Field
@@ -489,7 +490,7 @@ def _validate_path(path: str) -> tuple[bool, str]:
     return True, ""
 
 
-def _run_async(coro):
+def _run_async[T](coro: Coroutine[Any, Any, T]) -> T:
     """Run an async coroutine from a sync context."""
     try:
         loop = asyncio.get_running_loop()
