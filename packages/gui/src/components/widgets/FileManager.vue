@@ -10,7 +10,7 @@
  *   back — emitted when the user clicks the back button.
  */
 
-import { ref, onMounted, computed } from 'vue'
+import { ref, onMounted } from 'vue'
 import {
   ArrowLeft,
   Upload,
