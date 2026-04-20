@@ -38,9 +38,7 @@ def _lexicon_list(lexicon: dict[str, object], key: str) -> tuple[str, ...]:
     if not isinstance(value, list):
         return ()
     return tuple(
-        item.strip().lower()
-        for item in value
-        if isinstance(item, str) and item.strip()
+        item.strip().lower() for item in value if isinstance(item, str) and item.strip()
     )
 
 
@@ -56,9 +54,7 @@ def _category_lexicon_list(
     if not isinstance(value, list):
         return ()
     return tuple(
-        item.strip().lower()
-        for item in value
-        if isinstance(item, str) and item.strip()
+        item.strip().lower() for item in value if isinstance(item, str) and item.strip()
     )
 
 
