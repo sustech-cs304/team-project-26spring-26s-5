@@ -113,7 +113,7 @@ async def init_dependencies(config: AgentConfig | None = None) -> None:
     global _llm
     global _agent, _store, _profile_store, _profile_service
     global _email_store, _email_service, _alarm_store, _alarm_service
-    global _alarm_scheduler, _config
+    global _alarm_scheduler, _config, _course_store, _course_material_store
     _config = config or AgentConfig.from_env()
 
     # Configure encryption key if provided
