@@ -134,7 +134,9 @@ async def download_material(material_id: str) -> FileResponse:
 
 @router.patch("/{material_id}", response_model=CourseMaterial)
 async def update_material(
-    material_id: str, description: str | None = None, tags: str | None = None
+    material_id: str,
+    description: str | None = Form(None),
+    tags: str | None = Form(None),
 ) -> CourseMaterial:
     """Update description and/or tags of a material."""
     svc = await _get_service()
