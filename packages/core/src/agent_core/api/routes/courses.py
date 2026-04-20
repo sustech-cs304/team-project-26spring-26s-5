@@ -7,6 +7,9 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
 from agent_core.models.course import Course, CourseCreate, CourseUpdate
+from agent_core.persistence.course_material_provider import (
+    get_course_material_store,
+)
 from agent_core.persistence.course_provider import get_course_store
 from agent_core.services.course_service import CourseNotFoundError, CourseService
 
@@ -68,10 +71,17 @@ async def update_course(course_id: str, body: CourseUpdate) -> Course:
 
 @router.delete("/{course_id}", response_model=CourseDeleteResponse)
 async def delete_course(course_id: str) -> CourseDeleteResponse:
-    """Delete a course by ID."""
+    """Delete a course and all its associated materials (records + physical files)."""
     svc = await _get_service()
     try:
-        await svc.delete(course_id)
+        await svc.get(course_id)
     except CourseNotFoundError:
         raise HTTPException(status_code=404, detail="Course not found") from None
+
+    mat_store = await get_course_material_store()
+    materials = await mat_store.list_all(course_id=course_id)
+    for mat in materials:
+        await mat_store.delete(mat.id)
+
+    await svc.delete(course_id)
     return CourseDeleteResponse(status="deleted", id=course_id)
