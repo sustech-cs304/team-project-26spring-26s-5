@@ -58,9 +58,9 @@ async def update_course(course_id: str, body: CourseUpdate) -> Course:
     """Update one or more fields of a course."""
     svc = await _get_service()
     fields = body.model_dump(exclude_unset=True)
-    if not fields:
-        return await svc.get(course_id)
     try:
+        if not fields:
+            return await svc.get(course_id)
         return await svc.update(course_id, fields)
     except CourseNotFoundError:
         raise HTTPException(status_code=404, detail="Course not found") from None
