@@ -41,8 +41,9 @@ class TestToolsEndpoint:
         tools = response.json()
         assert isinstance(tools, list)
         # 4 calculator + 1 weather + 4 widget + 9 deadline
-        #   + 7 email + 3 course + 1 policy_search
-        assert len(tools) == 29
+        #   + 7 email + 3 course assistant + 1 policy_search
+        #   + 4 course recommendation + 5 campus news
+        assert len(tools) == 38
         names = {t["name"] for t in tools}
         assert "add" in names
         assert "subtract" in names
@@ -52,6 +53,15 @@ class TestToolsEndpoint:
         assert "show_document" in names
         assert "analyze_document" in names
         assert "read_file" in names
+        assert "get_course_catalog" in names
+        assert "recommend_courses" in names
+        assert "get_course_detail" in names
+        assert "compare_courses" in names
+        assert "get_latest_news" in names
+        assert "get_daily_news" in names
+        assert "search_news" in names
+        assert "get_news_detail" in names
+        assert "create_news_digest" in names
 
 
 class TestChatEndpointErrors:

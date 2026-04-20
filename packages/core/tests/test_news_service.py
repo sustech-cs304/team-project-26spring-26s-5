@@ -11,9 +11,9 @@ class FakeLLMResponse:
     """Small response object shaped like a LangChain AIMessage for tests."""
 
     content = (
-        '{"summary":"今日主要关注校园讲座。",'
-        '"key_points":["学院发布讲座通知"],'
-        '"action_items":["有兴趣的同学关注报名信息"]}'
+        '{"summary":"Today focuses on a campus seminar.",'
+        '"key_points":["The college published a seminar notice."],'
+        '"action_items":["Interested students should review registration details."]}'
     )
 
 
@@ -124,7 +124,9 @@ async def test_news_service_creates_ai_report() -> None:
 
     assert llm.calls == 1
     assert report.article_count == 1
-    assert report.summary == "今日主要关注校园讲座。"
-    assert report.key_points == ["学院发布讲座通知"]
-    assert report.action_items == ["有兴趣的同学关注报名信息"]
+    assert report.summary == "Today focuses on a campus seminar."
+    assert report.key_points == ["The college published a seminar notice."]
+    assert report.action_items == [
+        "Interested students should review registration details."
+    ]
     assert report.articles[0].id == "email-10"

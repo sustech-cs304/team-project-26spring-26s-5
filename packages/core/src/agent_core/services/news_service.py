@@ -97,7 +97,7 @@ def _fallback_report(
         for item in details
         if any(
             keyword in f"{item.title} {item.summary} {item.content}".lower()
-            for keyword in ("register", "submit", "deadline", "报名", "提交", "截止")
+            for keyword in ("register", "submit", "deadline")
         )
     ][:5]
     return NewsReportResponse(
@@ -302,7 +302,7 @@ class NewsService:
         filter_parts = [selected_date or "All dates", source or "all"]
         if selected_query:
             filter_parts.append(f"Keyword: {selected_query}")
-        filter_text = " · ".join(filter_parts)
+        filter_text = " | ".join(filter_parts)
 
         if not details:
             return _fallback_report(
@@ -326,18 +326,23 @@ class NewsService:
         system = SystemMessage(
             content=(
                 "You are a campus news editor. Produce concise, factual "
-                "Chinese daily reports from provided campus news only. Do not "
-                "invent facts. Return valid JSON only."
+                "daily reports from provided campus news only. Write the "
+                "report in Simplified Chinese when the user-facing product "
+                "locale requires it. Do not invent facts. Return valid JSON "
+                "only."
             )
         )
         human = HumanMessage(
             content=(
-                "请根据下面的校园新闻生成一份日报，返回 JSON，字段必须是："
-                "summary: string, key_points: string[], action_items: string[]. "
-                "summary 是一段总览；key_points 是按重要性整理的新闻要点；"
-                "action_items 是学生需要注意或采取行动的事项，没有则为空数组。\n\n"
-                f"筛选条件：{filter_text}\n\n"
-                f"新闻数据：{json.dumps(source_payload, ensure_ascii=False)}"
+                "Generate a campus news daily report from the articles below. "
+                "Return JSON with exactly these fields: summary: string, "
+                "key_points: string[], action_items: string[]. The summary "
+                "should be a brief overview. The key_points array should list "
+                "important news points in priority order. The action_items "
+                "array should list items students need to notice or act on; "
+                "return an empty array when there are none.\n\n"
+                f"Filters: {filter_text}\n\n"
+                f"Articles: {json.dumps(source_payload, ensure_ascii=False)}"
             )
         )
 

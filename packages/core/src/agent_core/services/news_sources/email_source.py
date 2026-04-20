@@ -8,13 +8,61 @@ news-like content.
 
 from __future__ import annotations
 
+import json
 import re
 from datetime import datetime
 from html import unescape
+from importlib.resources import files
+from typing import cast
 
 from agent_core.models.email import EmailDetail, EmailSummary
 from agent_core.models.news import NewsArticle, NewsArticleDetail, NewsSourceType
 from agent_core.services.email_service import EmailService
+
+
+def _load_news_lexicon() -> dict[str, object]:
+    """Load optional locale-specific news keyword resources."""
+    try:
+        resource = files("agent_core.resources").joinpath("news_lexicon.zh-CN.json")
+        payload = json.loads(resource.read_text(encoding="utf-8"))
+    except (FileNotFoundError, ModuleNotFoundError, json.JSONDecodeError):
+        return {}
+    if isinstance(payload, dict):
+        return cast("dict[str, object]", payload)
+    return {}
+
+
+def _lexicon_list(lexicon: dict[str, object], key: str) -> tuple[str, ...]:
+    """Return a normalized string tuple from a lexicon list entry."""
+    value = lexicon.get(key)
+    if not isinstance(value, list):
+        return ()
+    return tuple(
+        item.strip().lower()
+        for item in value
+        if isinstance(item, str) and item.strip()
+    )
+
+
+def _category_lexicon_list(
+    lexicon: dict[str, object],
+    category: str,
+) -> tuple[str, ...]:
+    """Return normalized keywords for one category from the lexicon."""
+    categories = lexicon.get("category_keywords")
+    if not isinstance(categories, dict):
+        return ()
+    value = cast("dict[str, object]", categories).get(category)
+    if not isinstance(value, list):
+        return ()
+    return tuple(
+        item.strip().lower()
+        for item in value
+        if isinstance(item, str) and item.strip()
+    )
+
+
+_NEWS_LEXICON = _load_news_lexicon()
 
 _STRONG_NEWS_KEYWORDS: tuple[str, ...] = (
     "announcement",
@@ -23,12 +71,7 @@ _STRONG_NEWS_KEYWORDS: tuple[str, ...] = (
     "bulletin",
     "digest",
     "campus news",
-    "通知",
-    "公告",
-    "新闻",
-    "简报",
-    "资讯",
-)
+) + _lexicon_list(_NEWS_LEXICON, "strong_news_keywords")
 
 _TOPIC_NEWS_KEYWORDS: tuple[str, ...] = (
     "event",
@@ -40,14 +83,7 @@ _TOPIC_NEWS_KEYWORDS: tuple[str, ...] = (
     "registration",
     "lecture",
     "forum",
-    "招聘",
-    "活动",
-    "讲座",
-    "论坛",
-    "报名",
-    "志愿",
-    "图书馆",
-)
+) + _lexicon_list(_NEWS_LEXICON, "topic_news_keywords")
 
 _OFFICIAL_SENDER_HINTS: tuple[str, ...] = (
     "office",
@@ -66,15 +102,7 @@ _OFFICIAL_SENDER_HINTS: tuple[str, ...] = (
     "newsletter",
     "announcement",
     "admin",
-    "教务",
-    "学院",
-    "中心",
-    "办公室",
-    "图书馆",
-    "学生事务",
-    "招生",
-    "就业",
-)
+) + _lexicon_list(_NEWS_LEXICON, "official_sender_hints")
 
 _NON_NEWS_KEYWORDS: tuple[str, ...] = (
     "verification code",
@@ -87,32 +115,29 @@ _NON_NEWS_KEYWORDS: tuple[str, ...] = (
     "payment",
     "delivery",
     "unsubscribe",
-    "验证码",
-    "密码",
-    "付款",
-    "支付",
-    "发票",
-    "收据",
-    "快递",
-)
+) + _lexicon_list(_NEWS_LEXICON, "non_news_keywords")
 
 _PERSONAL_SUBJECT_PREFIXES: tuple[str, ...] = (
     "re:",
     "fw:",
     "fwd:",
-    "回复:",
-    "转发:",
-)
+) + _lexicon_list(_NEWS_LEXICON, "personal_subject_prefixes")
 
 _CATEGORY_KEYWORDS: tuple[tuple[str, tuple[str, ...]], ...] = (
-    ("opportunity", ("career", "job", "internship", "招聘", "实习", "就业")),
+    (
+        "opportunity",
+        ("career", "job", "internship")
+        + _category_lexicon_list(_NEWS_LEXICON, "opportunity"),
+    ),
     (
         "event",
-        ("event", "seminar", "workshop", "lecture", "forum", "活动", "讲座", "论坛"),
+        ("event", "seminar", "workshop", "lecture", "forum")
+        + _category_lexicon_list(_NEWS_LEXICON, "event"),
     ),
     (
         "announcement",
-        ("announcement", "notice", "registration", "通知", "公告", "报名"),
+        ("announcement", "notice", "registration")
+        + _category_lexicon_list(_NEWS_LEXICON, "announcement"),
     ),
 )
 
