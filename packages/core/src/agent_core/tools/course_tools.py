@@ -575,9 +575,9 @@ def register_course_tools(registry: ToolRegistry) -> None:
             "Each question object: {question (str), type (str), correct_answer (str), "
             "options (list[str], optional), explanation (str, optional), "
             'difficulty (str, required) — must be "easy", "medium", or "hard", '
-            'score (float, optional) — custom point value for this question, '
-            'defaults to type-based values: multiple_choice=3, true_false=1, '
-            'fill_blank=5, short_answer=10.}. Normally it should be an integer.'
+            "score (float, optional) — custom point value for this question, "
+            "defaults to type-based values: multiple_choice=3, true_false=1, "
+            "fill_blank=5, short_answer=10.}. Normally it should be an integer."
             "Type mapping: 'multiple_choice' = single choice with 4 options; "
             "'true_false' = provide 2 options, e.g. ['True', 'False']; "
             "'fill_blank' = fill-in-the-blank, question contains ___ as placeholder, "
@@ -588,7 +588,9 @@ def register_course_tools(registry: ToolRegistry) -> None:
             "e.g. 'Python is a ___ language'; "
             "correct_answer is the word(s) to fill the blank, e.g. 'interpreted'.\n"
             "For 'short_answer': question is a complete question; "
-            "correct_answer is a concise answer, e.g. 'Because it is concise'.\n"
+            "correct_answer should include scoring points with their scores, e.g. "
+            "'Define X (3pts), explain Y (4pts), example Z (3pts)'. "
+            "Sum of all point scores must equal the question's total score.\n"
             "For 'multiple_choice': correct_answer must be the FULL TEXT of "
             "the correct option, e.g. if options are ['Static typing', "
             "'Dynamic typing', 'Strong typing', 'Weak typing'], "
