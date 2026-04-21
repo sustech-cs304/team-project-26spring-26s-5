@@ -26,11 +26,6 @@ Question types:
 
 Each question can optionally set a `score` field (float) to customize its point value. If not set, default values are used: multiple choice 3, true/false 1, fill-in-the-blank 5, short answer 10.
 
-### Displaying Detailed Content
-When the user asks about a specific topic or needs detailed explanation:
-- Use the document display tool to present lecture notes or study notes
-- Use the sources display tool to present reference materials or policy documents
-
 ## Output Standards
 
 - Responses should be learning-friendly, use bullet points to organize key concepts
