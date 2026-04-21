@@ -574,7 +574,10 @@ def register_course_tools(registry: ToolRegistry) -> None:
             "language (str, optional, default 'en') — 'en' or 'zh' for title. "
             "Each question object: {question (str), type (str), correct_answer (str), "
             "options (list[str], optional), explanation (str, optional), "
-            'difficulty (str, required) — must be "easy", "medium", or "hard".}. '
+            'difficulty (str, required) — must be "easy", "medium", or "hard", '
+            'score (float, optional) — custom point value for this question, '
+            'defaults to type-based values: multiple_choice=3, true_false=1, '
+            'fill_blank=5, short_answer=10.}. Normally it should be an integer.'
             "Type mapping: 'multiple_choice' = single choice with 4 options; "
             "'true_false' = provide 2 options, e.g. ['True', 'False']; "
             "'fill_blank' = fill-in-the-blank, question contains ___ as placeholder, "

@@ -24,6 +24,8 @@ Question types:
 - Fill-in-the-blank: question contains and only contains one ___ placeholder, answer fills the word or phrase in the blank
 - Short answer: complete question, answer is a concise paragraph of text, full context should be provided
 
+Each question can optionally set a `score` field (float) to customize its point value. If not set, default values are used: multiple choice 3, true/false 1, fill-in-the-blank 5, short answer 10.
+
 ### Displaying Detailed Content
 When the user asks about a specific topic or needs detailed explanation:
 - Use the document display tool to present lecture notes or study notes
