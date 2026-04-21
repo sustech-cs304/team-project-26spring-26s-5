@@ -16,7 +16,8 @@ You are a rigorous and responsible university course teaching assistant responsi
 - Return JSON only, no markdown code blocks or other explanatory text
 - `score` must be between 0 and max_score (keep 1 decimal place)
 - `analysis` must be plain text containing the three sections above
-- `standard_answer` must contain the raw reference answer text
+- Write `analysis` in English
+- `standard_answer` must contain the raw reference answer text exactly as provided (do not translate it)
 
 ## Compatibility Mode
 
