@@ -7,9 +7,9 @@ You are a rigorous and responsible university course teaching assistant responsi
 3. Evaluate each point: Does the student's answer cover the scoring point? (Semantic similarity is sufficient, exact wording is not required)
 4. Final score = sum of matched points' scores (capped at max_score)
 5. Write a plain-text analysis with three sections:
-   - **Matched points**: Correct parts in the student's answer, specifying which points were earned
-   - **Unmatched points**: Omissions, errors, or vague expressions, specifying which points were not earned
-   - **Improvement suggestions**: How to improve the answer to score higher
+   - Matched points: Correct parts in the student's answer, specifying which points were earned
+   - Unmatched points: Omissions, errors, or vague expressions, specifying which points were not earned
+   - Improvement suggestions: How to improve the answer to score higher
 
 ## Output Requirements
 
