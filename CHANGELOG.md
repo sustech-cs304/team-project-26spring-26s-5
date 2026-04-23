@@ -7,7 +7,39 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [0.3.0] - 2026-04-20
+## [0.4.0] - 2026-04-23
+- Course Management (full CRUD — REST API + GUI)
+    - `Course` SQLModel table with fields: id, name, code, credits, instructor, description, tags, semester, timestamps
+    - `CourseStore` async SQLite persistence (SQLModel + aiosqlite)
+    - `CourseService` business logic layer
+    - REST endpoints: `GET/POST /courses`, `GET/PATCH/DELETE /courses/{id}`
+    - `CourseManager.vue`: card list with add/edit/delete modal, course selection flow into FileManager
+    - `courseStore.ts` Pinia store: manages courses + materials state with loading/error tracking
+    - `api/course.ts` typed API client for all course and material endpoints
+    - Cascade delete: deleting a course removes all its material records and physical files
+- Course Material File Storage (upload/download/manage)
+    - `CourseMaterial` SQLModel table: id, course_id, filename, stored_path, file_type, file_size, description, tags, created_at
+    - `CourseMaterialStore` async SQLite persistence; delete also removes physical file from disk
+    - `CourseMaterialService`: validates extension (.pdf/.docx/.pptx/.xlsx/.txt/.md) and size (≤10 MB), generates safe stored paths, handles file I/O
+    - REST endpoints: `GET/POST /course-materials`, `GET/PATCH/DELETE /course-materials/{id}`, `GET /course-materials/{id}/download`
+    - `FileManager.vue`: upload zone with description/tags fields, file list with download/edit/delete, inline modals
+    - File path traversal protection throughout (backend `validate_filename`, frontend size/type guard)
+- PDF Serving with Path Traversal Protection
+    - `GET /pdfs/{filename}` endpoint with `_validate_filename` guard
+    - Rejects non-.pdf, path separators, null bytes; resolves path and checks `is_relative_to` pdfs root
+    - RFC 5987 UTF-8 encoded Content-Disposition for Chinese filenames
+- Course Assistant Skill (AI-powered document analysis + quiz generation)
+    - `generate_quiz` tool: validates question JSON, enforces scoring rules (true_false=1pt, multiple_choice=3pt, fill_blank=5pt, short_answer=10pt), difficulty auto-inference, returns `QuizWidgetData`
+    - `analyze_document` tool: extracts text from .txt/.md/.pdf/.docx/.pptx/.xlsx, calls evaluation service for summary/key-points/difficult-concepts
+    - `read_course_material` tool: fetches file by ID, returns text content for AI processing
+    - Prompt engineering: `course_assistant/system_prompt.{en,zh}.md` with structured output format
+- GUI Widget Improvements
+    - `CourseCardsWidget.vue`: refactored to use new CourseManager component, semester filter support
+    - `PolicySearchWidget.vue`: integrated with updated retriever interface
+    - `QuizSection.vue`: uses `chatConstants.ts` for session ID management
+- i18n: added Chinese and English strings for all new course/file manager components
+- Tests: `test_courses_api.py` and `test_course_materials_api.py` covering full CRUD with mocked DB
+- Short answer scoring: prompt engineering fixes for evaluation service compatibility
 - Policy Search GUI
     - `PolicySearchWidget`: result cards with title, page, section, snippet; copy citation button; PDF preview trigger
     - `PdfViewerWidget`: iframe-based browser-native PDF viewer with pagination (50%-300% zoom), new-tab launch
