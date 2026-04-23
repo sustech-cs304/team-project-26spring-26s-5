@@ -19,9 +19,17 @@ async def get_course_material_store() -> CourseMaterialStore:
 
             cfg = AgentConfig.from_env()
             db_path = str(Path(cfg.db_path).with_name("course_materials.db"))
+            max_size_bytes = cfg.course_material_max_size_mb * 1024 * 1024
+            allowed_extensions = frozenset(
+                ext.strip().lower()
+                for ext in cfg.course_material_allowed_extensions.split(",")
+                if ext.strip()
+            )
         except Exception:
             db_path = ":memory:"
-        _store = CourseMaterialStore(db_path)
+            max_size_bytes = None
+            allowed_extensions = None
+        _store = CourseMaterialStore(db_path, max_size_bytes, allowed_extensions)
         await _store.initialize()
     return _store
 

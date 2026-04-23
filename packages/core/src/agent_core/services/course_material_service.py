@@ -15,9 +15,6 @@ from agent_core.services.course_service import CourseService
 
 logger = get_logger("services.course_material")
 
-_ALLOWED_EXTENSIONS = frozenset({".pdf", ".docx", ".pptx", ".xlsx", ".txt", ".md"})
-_MAX_FILE_SIZE = 10 * 1024 * 1024  # 10 MB
-
 
 class MaterialValidationError(Exception):
     """Raised when file validation fails."""
@@ -95,18 +92,19 @@ class CourseMaterialService:
         await self._course_service.get(course_id)
 
         # Validate extension
-        ext = validate_file_extension(filename)
+        ext = validate_file_extension(filename, self._store.allowed_extensions)
         if ext is None:
             raise MaterialValidationError(
                 f"Unsupported file type '{Path(filename).suffix}'. "
-                f"Allowed: {', '.join(sorted(_ALLOWED_EXTENSIONS))}."
+                f"Allowed: {', '.join(sorted(self._store.allowed_extensions))}."
             )
 
         # Validate size
-        if not validate_file_size(len(file_bytes)):
+        if not validate_file_size(len(file_bytes), self._store.max_size_bytes):
+            size_mb = self._store.max_size_bytes // (1024 * 1024)
             raise MaterialValidationError(
                 f"File size {len(file_bytes):,} bytes exceeds the "
-                f"{_MAX_FILE_SIZE:,} byte (10 MB) limit."
+                f"{self._store.max_size_bytes:,} byte ({size_mb} MB) limit."
             )
 
         material_id = str(uuid.uuid4())

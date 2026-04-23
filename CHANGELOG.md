@@ -6,8 +6,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
-
-## [0.4.0] - 2026-04-23
 - Course Management (full CRUD — REST API + GUI)
     - `Course` SQLModel table with fields: id, name, code, credits, instructor, description, tags, semester, timestamps
     - `CourseStore` async SQLite persistence (SQLModel + aiosqlite)
@@ -24,6 +22,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     - REST endpoints: `GET/POST /course-materials`, `GET/PATCH/DELETE /course-materials/{id}`, `GET /course-materials/{id}/download`
     - `FileManager.vue`: upload zone with description/tags fields, file list with download/edit/delete, inline modals
     - File path traversal protection throughout (backend `validate_filename`, frontend size/type guard)
+    - File size limit and allowed extensions now configurable via `COURSE_MATERIAL_MAX_SIZE_MB` and `COURSE_MATERIAL_ALLOWED_EXTENSIONS` in `.env` (defaults: 10 MB, `.pdf,.docx,.pptx,.xlsx,.txt,.md`)
 - PDF Serving with Path Traversal Protection
     - `GET /pdfs/{filename}` endpoint with `_validate_filename` guard
     - Rejects non-.pdf, path separators, null bytes; resolves path and checks `is_relative_to` pdfs root

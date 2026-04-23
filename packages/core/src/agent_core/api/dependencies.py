@@ -131,7 +131,15 @@ async def init_dependencies(config: AgentConfig | None = None) -> None:
     await _course_store.initialize()
 
     material_db = str(Path(_config.db_path).with_name("course_materials.db"))
-    _course_material_store = CourseMaterialStore(material_db)
+    _course_material_store = CourseMaterialStore(
+        material_db,
+        max_size_bytes=_config.course_material_max_size_mb * 1024 * 1024,
+        allowed_extensions=frozenset(
+            ext.strip().lower()
+            for ext in _config.course_material_allowed_extensions.split(",")
+            if ext.strip()
+        ),
+    )
     await _course_material_store.initialize()
 
     # Register course store singletons

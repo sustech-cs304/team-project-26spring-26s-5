@@ -18,15 +18,30 @@ from agent_core.models.course_material import CourseMaterial
 
 logger = get_logger("persistence.course_material")
 
-_ALLOWED_EXTENSIONS = frozenset({".pdf", ".docx", ".pptx", ".xlsx", ".txt", ".md"})
-_MAX_FILE_SIZE = 10 * 1024 * 1024  # 10 MB
-
 
 class CourseMaterialStore:
     """Async SQLite store for course material files (SQLModel ORM)."""
 
-    def __init__(self, db_path: str = "course_materials.db") -> None:
+    DEFAULT_ALLOWED_EXTENSIONS = frozenset(
+        {".pdf", ".docx", ".pptx", ".xlsx", ".txt", ".md"}
+    )
+    DEFAULT_MAX_FILE_SIZE = 10 * 1024 * 1024  # 10 MB
+
+    def __init__(
+        self,
+        db_path: str = "course_materials.db",
+        max_size_bytes: int | None = None,
+        allowed_extensions: frozenset[str] | None = None,
+    ) -> None:
         self.db_path = db_path
+        self.max_size_bytes = (
+            max_size_bytes if max_size_bytes is not None else self.DEFAULT_MAX_FILE_SIZE
+        )
+        self.allowed_extensions = (
+            allowed_extensions
+            if allowed_extensions is not None
+            else self.DEFAULT_ALLOWED_EXTENSIONS
+        )
         self._engine = None  # type: ignore[assignment]
 
     @property
@@ -122,21 +137,33 @@ class CourseMaterialStore:
         return record
 
 
-def validate_file_extension(filename: str) -> str | None:
+def validate_file_extension(
+    filename: str,
+    allowed: frozenset[str] | None = None,
+) -> str | None:
     """Return the lower-cased extension if allowed, else None."""
     ext = Path(filename).suffix.lower()
-    return ext if ext in _ALLOWED_EXTENSIONS else None
+    allowed_set = (
+        allowed
+        if allowed is not None
+        else CourseMaterialStore.DEFAULT_ALLOWED_EXTENSIONS
+    )
+    return ext if ext in allowed_set else None
 
 
-def validate_file_size(size_bytes: int) -> bool:
-    """Return True if file size is within the 10 MB limit."""
-    return 0 < size_bytes <= _MAX_FILE_SIZE
+def validate_file_size(
+    size_bytes: int,
+    max_size: int | None = None,
+) -> bool:
+    """Return True if file size is within the configured limit."""
+    limit = (
+        max_size if max_size is not None else CourseMaterialStore.DEFAULT_MAX_FILE_SIZE
+    )
+    return 0 < size_bytes <= limit
 
 
 __all__ = [
     "CourseMaterialStore",
     "validate_file_extension",
     "validate_file_size",
-    "_ALLOWED_EXTENSIONS",
-    "_MAX_FILE_SIZE",
 ]
