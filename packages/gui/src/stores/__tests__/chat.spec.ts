@@ -16,32 +16,48 @@ vi.mock('@/api/agent', () => ({
   checkHealth: vi.fn(),
   streamMessage: vi.fn(),
   approveToolCall: vi.fn(),
+  interruptSession: vi.fn(),
+  persistPartialResponse: vi.fn(),
   listSessions: vi.fn(),
   createSession: vi.fn(),
   getSession: vi.fn(),
   deleteSession: vi.fn(),
   fetchSkills: vi.fn(),
+  updateSession: vi.fn(),
+  updateSessionPreferences: vi.fn(),
+  FALLBACK_MODES: {
+    MANUAL: 'manual',
+    AUTO: 'auto',
+  },
 }))
 
 import {
   checkHealth,
   streamMessage,
   approveToolCall,
+  interruptSession,
+  persistPartialResponse,
   listSessions,
   createSession,
   getSession,
   deleteSession,
   fetchSkills,
+  updateSession,
+  updateSessionPreferences,
 } from '@/api/agent'
 
 const mockCheckHealth = vi.mocked(checkHealth)
 const mockStreamMessage = vi.mocked(streamMessage)
 const mockApproveToolCall = vi.mocked(approveToolCall)
+const mockInterruptSession = vi.mocked(interruptSession)
+const mockPersistPartialResponse = vi.mocked(persistPartialResponse)
 const mockListSessions = vi.mocked(listSessions)
 const mockCreateSession = vi.mocked(createSession)
 const mockGetSession = vi.mocked(getSession)
 const mockDeleteSession = vi.mocked(deleteSession)
 const mockFetchSkills = vi.mocked(fetchSkills)
+const mockUpdateSession = vi.mocked(updateSession)
+const mockUpdateSessionPreferences = vi.mocked(updateSessionPreferences)
 
 describe('useChatStore', () => {
   beforeEach(() => {
@@ -57,6 +73,9 @@ describe('useChatStore', () => {
     expect(store.error).toBeNull()
     expect(store.sessions).toHaveLength(0)
     expect(store.activeSessionId).toBeNull()
+    expect(store.selectedProviderId).toBeNull()
+    expect(store.fallbackMode).toBe('manual')
+    expect(store.isInterrupting).toBe(false)
     expect(store.activeWidget.type).toBe(WIDGET_TYPES.EMPTY)
     expect(store.skills).toHaveLength(0)
   })
@@ -152,6 +171,23 @@ describe('useChatStore', () => {
       expect(store.activeSessionId).toBe('sess-1')
     })
 
+    it('reuses an existing blank session instead of creating another', async () => {
+      mockCreateSession.mockResolvedValue({
+        id: 'sess-1',
+        title: '',
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      })
+
+      const store = useChatStore()
+      const firstId = await store.newSession()
+      const secondId = await store.newSession()
+
+      expect(firstId).toBe(secondId)
+      expect(mockCreateSession).toHaveBeenCalledTimes(1)
+      expect(store.sessions).toHaveLength(1)
+    })
+
     it('falls back to local session when API fails', async () => {
       mockCreateSession.mockRejectedValue(new Error('fail'))
       const store = useChatStore()
@@ -171,7 +207,14 @@ describe('useChatStore', () => {
         updated_at: new Date().toISOString(),
       })
       mockGetSession.mockResolvedValue({
-        session: { id: 'sess-1', title: 'Chat', created_at: '', updated_at: '' },
+        session: {
+          id: 'sess-1',
+          title: 'Chat',
+          created_at: '',
+          updated_at: '',
+          selected_provider_id: 'primary',
+          fallback_mode: 'auto',
+        },
         messages: [
           {
             id: 1,
@@ -200,6 +243,8 @@ describe('useChatStore', () => {
       await store.switchSession('sess-1')
 
       expect(store.activeSessionId).toBe('sess-1')
+      expect(store.selectedProviderId).toBe('primary')
+      expect(store.fallbackMode).toBe('auto')
       expect(store.sessions[0]!.messages).toHaveLength(2)
     })
 
@@ -221,6 +266,12 @@ describe('useChatStore', () => {
 
       const store = useChatStore()
       await store.newSession()
+      store.sessions[0]!.messages.push({
+        id: 'msg-1',
+        role: MESSAGE_ROLES.USER,
+        content: 'hi',
+        timestamp: new Date(),
+      })
       await store.newSession()
 
       expect(store.sessions).toHaveLength(2)
@@ -237,6 +288,8 @@ describe('useChatStore', () => {
           title: 'Chat 1',
           created_at: new Date().toISOString(),
           updated_at: new Date().toISOString(),
+          selected_provider_id: 'backup',
+          fallback_mode: 'auto',
         },
       ])
       const store = useChatStore()
@@ -245,6 +298,62 @@ describe('useChatStore', () => {
 
       expect(store.sessions).toHaveLength(1)
       expect(store.sessions[0]!.id).toBe('remote-1')
+      expect(store.sessions[0]!.selectedProviderId).toBe('backup')
+      expect(store.sessions[0]!.fallbackMode).toBe('auto')
+    })
+
+    it('updates active session preferences via API', async () => {
+      mockCreateSession.mockResolvedValue({
+        id: 'sess-1',
+        title: '',
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      })
+      mockUpdateSessionPreferences.mockResolvedValue({
+        id: 'sess-1',
+        title: '',
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+        selected_provider_id: 'primary',
+        fallback_mode: 'auto',
+      })
+
+      const store = useChatStore()
+      await store.newSession()
+      await store.updateActiveSessionPreferences({
+        selected_provider_id: 'primary',
+        fallback_mode: 'auto',
+      })
+
+      expect(mockUpdateSessionPreferences).toHaveBeenCalledWith('sess-1', {
+        selected_provider_id: 'primary',
+        fallback_mode: 'auto',
+      })
+      expect(store.selectedProviderId).toBe('primary')
+      expect(store.fallbackMode).toBe('auto')
+      expect(store.activeSession?.selectedProviderId).toBe('primary')
+    })
+
+    it('renames a session via API', async () => {
+      mockCreateSession.mockResolvedValue({
+        id: 'sess-1',
+        title: '',
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      })
+      mockUpdateSession.mockResolvedValue({
+        id: 'sess-1',
+        title: 'Renamed',
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      })
+
+      const store = useChatStore()
+      await store.newSession()
+      await store.renameSession('sess-1', 'Renamed')
+
+      expect(mockUpdateSession).toHaveBeenCalledWith('sess-1', { title: 'Renamed' })
+      expect(store.activeSession?.title).toBe('Renamed')
     })
   })
 
@@ -276,6 +385,7 @@ describe('useChatStore', () => {
       mockStreamMessage.mockReturnValue(fakeStream())
 
       const store = useChatStore()
+      store.setSelectedProvider('primary')
       await store.sendMessage('Hi')
 
       expect(store.messages).toHaveLength(2)
@@ -283,6 +393,14 @@ describe('useChatStore', () => {
       expect(store.messages[0]!.content).toBe('Hi')
       expect(store.messages[1]!.role).toBe(MESSAGE_ROLES.ASSISTANT)
       expect(store.messages[1]!.content).toBe('Hello!')
+      expect(mockStreamMessage).toHaveBeenCalledWith(
+        'Hi',
+        'sess-auto',
+        undefined,
+        'en',
+        'primary',
+        expect.any(AbortSignal),
+      )
     })
 
     it('handles token events by appending content', async () => {
@@ -503,6 +621,10 @@ describe('useChatStore', () => {
         created_at: new Date().toISOString(),
         updated_at: new Date().toISOString(),
       })
+      mockPersistPartialResponse.mockResolvedValue({
+        session: { id: 'sess-err', title: '', created_at: '', updated_at: '' },
+        messages: [],
+      })
 
       async function* fakeStream(): AsyncGenerator<never> {
         throw new Error('Connection failed')
@@ -513,6 +635,11 @@ describe('useChatStore', () => {
       await store.sendMessage('test')
 
       expect(store.error).toBe('Connection failed')
+      expect(mockPersistPartialResponse).toHaveBeenCalledWith('sess-err', {
+        user_message: 'test',
+        assistant_content: 'Failed to get response.',
+        assistant_status: 'failed',
+      })
       expect(store.isLoading).toBe(false)
     })
 
@@ -548,6 +675,53 @@ describe('useChatStore', () => {
       await promise
 
       expect(store.isLoading).toBe(false)
+    })
+
+    it('interrupts streaming and persists partial output', async () => {
+      mockCreateSession.mockResolvedValue({
+        id: 'sess-stop',
+        title: '',
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      })
+      mockInterruptSession.mockResolvedValue({
+        session: { id: 'sess-stop', title: '', created_at: '', updated_at: '' },
+        messages: [],
+      })
+
+      let resolveBarrier: (() => void) | undefined
+      const barrier = new Promise<void>((resolve) => {
+        resolveBarrier = resolve
+      })
+
+      mockStreamMessage.mockImplementation(
+        async function* (_message, _sessionId, _skill, _language, _providerId, signal) {
+          await barrier
+          if (signal?.aborted) {
+            const error = new Error('aborted')
+            error.name = 'AbortError'
+            throw error
+          }
+          yield { type: 'token' as const, content: 'done' }
+        },
+      )
+
+      const store = useChatStore()
+      const promise = store.sendMessage('hello')
+      await new Promise((r) => setTimeout(r, 0))
+
+      store.messages[1]!.content = 'partial answer'
+      await store.stopStreaming()
+      resolveBarrier?.()
+      await promise
+
+      expect(mockInterruptSession).toHaveBeenCalledWith('sess-stop', {
+        user_message: 'hello',
+        assistant_content: 'partial answer',
+      })
+      expect(store.messages[1]!.status).toBe('interrupted')
+      expect(store.isLoading).toBe(false)
+      expect(store.error).toBeNull()
     })
 
     it('handles approval_request events', async () => {
@@ -588,6 +762,37 @@ describe('useChatStore', () => {
       )
       expect(approvalSteps).toHaveLength(1)
       expect(approvalSteps[0]!.name).toBe('get_weather')
+    })
+
+    it('records provider_switch events in the trace', async () => {
+      mockCreateSession.mockResolvedValue({
+        id: 'sess-switch',
+        title: '',
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      })
+
+      async function* fakeStream() {
+        yield {
+          type: 'provider_switch' as const,
+          from_provider_id: 'primary',
+          to_provider_id: 'secondary',
+          reason: 'primary down',
+        }
+        yield { type: 'token' as const, content: 'Recovered' }
+      }
+      mockStreamMessage.mockReturnValue(fakeStream())
+
+      const store = useChatStore()
+      await store.sendMessage('weather')
+
+      const assistantMsg = store.messages[1]!
+      const switchSteps = assistantMsg.traceSteps!.filter(
+        (s) => s.type === TRACE_STEP_TYPES.PROVIDER_SWITCH,
+      )
+      expect(switchSteps).toHaveLength(1)
+      expect(switchSteps[0]!.fromProviderId).toBe('primary')
+      expect(switchSteps[0]!.toProviderId).toBe('secondary')
     })
   })
 

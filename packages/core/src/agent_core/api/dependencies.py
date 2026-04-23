@@ -4,14 +4,16 @@ Provides the shared ReactAgent instance and SessionStore via
 FastAPI's Depends system, analogous to Spring Boot's @Autowired.
 """
 
+from dataclasses import replace
 from typing import Any
 
 from langchain_openai import ChatOpenAI
 
 from agent_core.api.approval import make_api_approval_handler
-from agent_core.config import AgentConfig
+from agent_core.config import AgentConfig, load_llm_settings
 from agent_core.engine.agent import ReactAgent
 from agent_core.logging_utils import get_logger
+from agent_core.models.llm_settings import DEFAULT_MODEL_NAME
 from agent_core.persistence.alarm_store import AlarmStore
 from agent_core.persistence.deadline_store import DeadlineStore
 from agent_core.persistence.email_store import EmailStore
@@ -43,6 +45,43 @@ _config: AgentConfig | None = None
 _llm: ChatOpenAI | None = None
 
 
+def _resolve_runtime_config(
+    config: AgentConfig,
+    provider_id: str | None = None,
+) -> AgentConfig:
+    """Resolve the concrete LLM runtime config for the requested provider."""
+    llm_settings = load_llm_settings(config.llm_settings_path)
+    provider = None
+
+    if provider_id:
+        selected_provider = llm_settings.provider_by_id(provider_id)
+        if selected_provider is None:
+            raise ValueError(f"Unknown provider_id: {provider_id}")
+        if not selected_provider.enabled:
+            raise ValueError(f"Provider is disabled: {provider_id}")
+        provider = selected_provider
+    elif llm_settings.providers:
+        provider = llm_settings.default_provider()
+
+    if provider is not None:
+        if not provider.api_key.strip():
+            raise ValueError(f"Provider '{provider.id}' is enabled but has no API key")
+        return replace(
+            config,
+            openai_api_key=provider.api_key,
+            openai_base_url=provider.base_url,
+            model_name=provider.model or DEFAULT_MODEL_NAME,
+            temperature=llm_settings.temperature,
+            max_iterations=llm_settings.max_iterations,
+            system_prompt=llm_settings.system_prompt,
+        )
+
+    if config.openai_api_key:
+        return config
+
+    raise ValueError("No enabled LLM provider configured")
+
+
 def _create_tool_registry() -> ToolRegistry:
     """Create a ToolRegistry with all available tools registered.
 
@@ -62,6 +101,7 @@ def create_agent(
     config: AgentConfig | None = None,
     skill_id: str | None = None,
     language: str = "en",
+    provider_id: str | None = None,
 ) -> ReactAgent:
     """Create and configure a ReactAgent instance.
 
@@ -75,22 +115,23 @@ def create_agent(
     """
     if config is None:
         config = AgentConfig.from_env()
+    resolved_config = _resolve_runtime_config(config, provider_id)
 
     llm_kwargs: dict[str, Any] = {
-        "model": config.model_name,
-        "temperature": config.temperature,
+        "model": resolved_config.model_name,
+        "temperature": resolved_config.temperature,
     }
-    if config.openai_api_key:
-        llm_kwargs["api_key"] = config.openai_api_key
-    if config.openai_base_url:
-        llm_kwargs["base_url"] = config.openai_base_url
+    if resolved_config.openai_api_key:
+        llm_kwargs["api_key"] = resolved_config.openai_api_key
+    if resolved_config.openai_base_url:
+        llm_kwargs["base_url"] = resolved_config.openai_base_url
 
     llm = ChatOpenAI(**llm_kwargs)
     registry = _create_tool_registry()
 
     # Use skill-specific system prompt if provided (with language support)
     system_prompt = (
-        get_system_prompt_for_skill(skill_id, language) or config.system_prompt
+        get_system_prompt_for_skill(skill_id, language) or resolved_config.system_prompt
     )
 
     return ReactAgent(
@@ -245,7 +286,11 @@ def get_agent() -> ReactAgent:
     return _agent
 
 
-def get_agent_for_skill(skill_id: str | None, language: str = "en") -> ReactAgent:
+def get_agent_for_skill(
+    skill_id: str | None,
+    language: str = "en",
+    provider_id: str | None = None,
+) -> ReactAgent:
     """Get an agent configured for a specific skill.
 
     If no skill_id is given (or it matches the default), returns the
@@ -260,10 +305,15 @@ def get_agent_for_skill(skill_id: str | None, language: str = "en") -> ReactAgen
         A ReactAgent with the appropriate system prompt.
     """
     base = get_agent()
-    if not skill_id:
+    if not skill_id and not provider_id:
         return base
 
-    agent = create_agent(_config, skill_id=skill_id, language=language)
+    agent = create_agent(
+        _config,
+        skill_id=skill_id,
+        language=language,
+        provider_id=provider_id,
+    )
     agent.session_store = base.session_store
     agent.approval_handler = base.approval_handler
     return agent
@@ -297,6 +347,13 @@ def get_llm() -> ChatOpenAI:
     if _llm is None:
         raise RuntimeError("LLM not initialized")
     return _llm
+
+
+def get_config() -> AgentConfig:
+    """FastAPI dependency that provides the current AgentConfig."""
+    if _config is None:
+        raise RuntimeError("Config not initialized")
+    return _config
 
 
 def get_profile_store() -> ProfileStore:

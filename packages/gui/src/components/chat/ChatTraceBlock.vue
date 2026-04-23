@@ -28,6 +28,8 @@ function traceIcon(step: TraceStep): string {
       return '⚠️'
     case TRACE_STEP_TYPES.WIDGET_DISPLAY:
       return '📊'
+    case TRACE_STEP_TYPES.PROVIDER_SWITCH:
+      return '⇄'
     default:
       return '•'
   }
@@ -93,6 +95,14 @@ function traceIcon(step: TraceStep): string {
           <template v-else-if="step.type === TRACE_STEP_TYPES.WIDGET_DISPLAY">
             <span class="text-purple-600 font-bold">{{
               t('chat.trace.widgetTriggered', { type: step.widgetType })
+            }}</span>
+          </template>
+          <template v-else-if="step.type === TRACE_STEP_TYPES.PROVIDER_SWITCH">
+            <span class="text-amber-600 font-bold">{{
+              t('chat.trace.providerSwitched', {
+                from: step.fromProviderId || t('chat.providerDefault'),
+                to: step.toProviderId,
+              })
             }}</span>
           </template>
         </div>

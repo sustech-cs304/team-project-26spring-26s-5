@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import { useI18n } from 'vue-i18n'
 import MarkdownIt from 'markdown-it'
 import DOMPurify from 'dompurify'
 import { useChatStore } from '@/stores/chat'
+import { MESSAGE_STATUSES } from '@/stores/chatConstants'
 import type { ChatMessage } from '@/stores/chatTypes'
 import ChatToolBadges from './ChatToolBadges.vue'
 import ChatTraceBlock from './ChatTraceBlock.vue'
@@ -12,6 +14,7 @@ const props = defineProps<{
   isLast: boolean
 }>()
 
+const { t } = useI18n()
 const chatStore = useChatStore()
 
 const md = new MarkdownIt({ html: true, breaks: true, linkify: true })
@@ -83,6 +86,18 @@ const showCursor = computed(() => !!props.msg.content && chatStore.isLoading && 
         />
       </template>
     </div>
+    <p
+      v-if="msg.role === 'assistant' && msg.status === MESSAGE_STATUSES.INTERRUPTED"
+      class="mt-2 px-2 text-sm text-gray-500"
+    >
+      {{ t('chat.interruptedHint') }}
+    </p>
+    <p
+      v-else-if="msg.role === 'assistant' && msg.status === MESSAGE_STATUSES.FAILED"
+      class="mt-2 px-2 text-sm text-red-600"
+    >
+      {{ t('chat.failedHint') }}
+    </p>
   </div>
 </template>
 

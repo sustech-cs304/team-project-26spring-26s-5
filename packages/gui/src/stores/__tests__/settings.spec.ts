@@ -22,15 +22,34 @@ vi.mock('@/i18n', () => {
 
 // Mock the API module
 vi.mock('@/api/settings', () => ({
+  createDefaultLlmSettings: vi.fn(() => ({
+    temperature: 0,
+    max_iterations: 10,
+    system_prompt: 'Default prompt',
+    providers: [],
+  })),
+  getLlmSettings: vi.fn(),
   getSettings: vi.fn(),
+  resetLlmSettings: vi.fn(),
   updateSettings: vi.fn(),
+  updateLlmSettings: vi.fn(),
   resetSettings: vi.fn(),
 }))
 
-import { getSettings, updateSettings, resetSettings } from '@/api/settings'
+import {
+  getLlmSettings,
+  getSettings,
+  resetLlmSettings,
+  resetSettings,
+  updateLlmSettings,
+  updateSettings,
+} from '@/api/settings'
 
+const mockGetLlmSettings = vi.mocked(getLlmSettings)
 const mockGetSettings = vi.mocked(getSettings)
+const mockResetLlmSettings = vi.mocked(resetLlmSettings)
 const mockUpdateSettings = vi.mocked(updateSettings)
+const mockUpdateLlmSettings = vi.mocked(updateLlmSettings)
 const mockResetSettings = vi.mocked(resetSettings)
 
 const MOCK_PROFILE = {
@@ -45,6 +64,13 @@ const EMPTY_PROFILE = {
   cas_password_is_set: false,
   email_account: '',
   email_password_is_set: false,
+}
+
+const MOCK_LLM_SETTINGS = {
+  temperature: 0.3,
+  max_iterations: 6,
+  system_prompt: 'Configured prompt',
+  providers: [],
 }
 
 describe('useSettingsStore', () => {
@@ -69,6 +95,12 @@ describe('useSettingsStore', () => {
     expect(store.isOpen).toBe(false)
     expect(store.activeSection).toBe(SETTINGS_SECTIONS.CAS_SERVICE)
     expect(store.profile).toBeNull()
+    expect(store.llmSettings).toEqual({
+      temperature: 0,
+      max_iterations: 10,
+      system_prompt: 'Default prompt',
+      providers: [],
+    })
     expect(store.isLoading).toBe(false)
     expect(store.isSaving).toBe(false)
     expect(store.error).toBeNull()
@@ -78,6 +110,7 @@ describe('useSettingsStore', () => {
   describe('openSettings', () => {
     it('sets isOpen to true', async () => {
       mockGetSettings.mockResolvedValue(EMPTY_PROFILE)
+      mockGetLlmSettings.mockResolvedValue(MOCK_LLM_SETTINGS)
       const store = useSettingsStore()
       await store.openSettings()
       expect(store.isOpen).toBe(true)
@@ -85,6 +118,7 @@ describe('useSettingsStore', () => {
 
     it('resets activeSection to CAS_SERVICE', async () => {
       mockGetSettings.mockResolvedValue(EMPTY_PROFILE)
+      mockGetLlmSettings.mockResolvedValue(MOCK_LLM_SETTINGS)
       const store = useSettingsStore()
       store.setActiveSection(SETTINGS_SECTIONS.EMAIL_SERVICE)
       await store.openSettings()
@@ -93,10 +127,13 @@ describe('useSettingsStore', () => {
 
     it('loads the profile', async () => {
       mockGetSettings.mockResolvedValue(MOCK_PROFILE)
+      mockGetLlmSettings.mockResolvedValue(MOCK_LLM_SETTINGS)
       const store = useSettingsStore()
       await store.openSettings()
       expect(store.profile).toEqual(MOCK_PROFILE)
+      expect(store.llmSettings).toEqual(MOCK_LLM_SETTINGS)
       expect(mockGetSettings).toHaveBeenCalledTimes(1)
+      expect(mockGetLlmSettings).toHaveBeenCalledTimes(1)
     })
   })
 
@@ -218,6 +255,33 @@ describe('useSettingsStore', () => {
       mockUpdateSettings.mockResolvedValue(EMPTY_PROFILE)
       await store.saveProfile({})
       expect(store.error).toBeNull()
+    })
+  })
+
+  describe('saveLlmSettings', () => {
+    it('updates llmSettings on success', async () => {
+      mockUpdateLlmSettings.mockResolvedValue(MOCK_LLM_SETTINGS)
+      const store = useSettingsStore()
+      await store.saveLlmSettings(MOCK_LLM_SETTINGS)
+      expect(store.llmSettings).toEqual(MOCK_LLM_SETTINGS)
+      expect(store.successMessage).toBe('settings.settingsSaved')
+    })
+
+    it('sets error on failure', async () => {
+      mockUpdateLlmSettings.mockRejectedValue(new Error('save failed'))
+      const store = useSettingsStore()
+      await store.saveLlmSettings(MOCK_LLM_SETTINGS)
+      expect(store.error).toBe('errors.saveSettings')
+    })
+  })
+
+  describe('resetLlmSettingsToDefault', () => {
+    it('resets llm settings on success', async () => {
+      mockResetLlmSettings.mockResolvedValue(MOCK_LLM_SETTINGS)
+      const store = useSettingsStore()
+      await store.resetLlmSettingsToDefault()
+      expect(store.llmSettings).toEqual(MOCK_LLM_SETTINGS)
+      expect(store.successMessage).toBe('settings.settingsReset')
     })
   })
 

@@ -21,6 +21,21 @@ class MessageRole(StrEnum):
     SYSTEM = "system"
 
 
+class MessageStatus(StrEnum):
+    """Persistence status for a message."""
+
+    COMPLETED = "completed"
+    INTERRUPTED = "interrupted"
+    FAILED = "failed"
+
+
+class FallbackMode(StrEnum):
+    """Fallback mode for selecting the next provider."""
+
+    MANUAL = "manual"
+    AUTO = "auto"
+
+
 class MessageRecord(BaseModel):
     """A persisted message within a session.
 
@@ -31,6 +46,7 @@ class MessageRecord(BaseModel):
         content: Message text content.
         tool_call_id: Tool call ID (for tool messages only).
         tool_calls: Serialized tool call metadata (for AI messages).
+        status: Persistence status (completed/interrupted/failed).
         created_at: Timestamp of message creation.
         ordinal: Position in conversation (0-based).
     """
@@ -41,6 +57,7 @@ class MessageRecord(BaseModel):
     content: str
     tool_call_id: str | None = None
     tool_calls: list[dict[str, Any]] | None = None
+    status: MessageStatus = MessageStatus.COMPLETED
     created_at: datetime = Field(default_factory=_utcnow)
     ordinal: int = 0
 
@@ -55,6 +72,8 @@ class SessionRecord(BaseModel):
         updated_at: Last activity timestamp.
         is_active: Soft-delete flag.
         pending_state: Serialized in-flight tool call state.
+        selected_provider_id: Session-level provider preference.
+        fallback_mode: Session-level fallback mode.
     """
 
     id: str
@@ -63,6 +82,8 @@ class SessionRecord(BaseModel):
     updated_at: datetime = Field(default_factory=_utcnow)
     is_active: bool = True
     pending_state: dict[str, Any] | None = None
+    selected_provider_id: str | None = None
+    fallback_mode: FallbackMode = FallbackMode.MANUAL
 
 
 class SessionSummary(BaseModel):
@@ -75,6 +96,8 @@ class SessionSummary(BaseModel):
         updated_at: Last activity timestamp.
         message_count: Total messages in session.
         can_resume: True if an interrupted ReAct loop can be resumed.
+        selected_provider_id: Session-level provider preference.
+        fallback_mode: Session-level fallback mode.
     """
 
     id: str
@@ -83,6 +106,8 @@ class SessionSummary(BaseModel):
     updated_at: datetime
     message_count: int = 0
     can_resume: bool = False
+    selected_provider_id: str | None = None
+    fallback_mode: FallbackMode = FallbackMode.MANUAL
 
 
 class SessionDetail(BaseModel):

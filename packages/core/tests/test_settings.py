@@ -4,12 +4,14 @@ Covers: encryption, ProfileStore, ProfileService, and settings API endpoints.
 """
 
 import os
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
 
 from agent_core.api.server import create_app
 from agent_core.config import AgentConfig
+from agent_core.models.llm_settings import LlmSettingsFile
 from agent_core.models.settings import (
     SettingsCategory,
     UpdateProfileRequest,
@@ -52,7 +54,7 @@ async def profile_store():
 
 
 @pytest.fixture
-def client(fresh_encryption_key) -> TestClient:
+def client(fresh_encryption_key, tmp_path: Path) -> TestClient:
     """TestClient with a fresh in-memory app (shared encryption key)."""
     os.environ["SETTINGS_ENCRYPTION_KEY"] = fresh_encryption_key
     config = AgentConfig(
@@ -60,6 +62,7 @@ def client(fresh_encryption_key) -> TestClient:
         model_name="gpt-4o-mini",
         db_path=":memory:",
         encryption_key=fresh_encryption_key,
+        llm_settings_path=str(tmp_path / "llm_settings.yaml"),
     )
     app = create_app(config)
     with TestClient(app) as c:
@@ -269,6 +272,12 @@ class TestPydanticModels:
         assert r.email_account is None
         assert r.email_password is None
 
+    def test_llm_settings_file_defaults(self) -> None:
+        settings = LlmSettingsFile()
+        assert settings.temperature == 0.0
+        assert settings.max_iterations == 10
+        assert settings.providers == []
+
 
 # ===========================================================================
 # Settings API endpoint tests
@@ -387,6 +396,82 @@ class TestSettingsEndpoints:
         data = response.json()
         assert data["cas_account"] == ""
         assert data["cas_password_is_set"] is False
+
+    def test_get_llm_settings_returns_defaults(self, client: TestClient) -> None:
+        response = client.get("/settings/llm")
+        assert response.status_code == 200
+        data = response.json()
+        assert data["temperature"] == 0.0
+        assert data["max_iterations"] == 10
+        assert data["providers"] == []
+
+    def test_put_llm_settings_persists_yaml_backed_config(
+        self, client: TestClient
+    ) -> None:
+        response = client.put(
+            "/settings/llm",
+            json={
+                "temperature": 0.4,
+                "max_iterations": 6,
+                "system_prompt": "Configured prompt",
+                "providers": [
+                    {
+                        "id": "backup",
+                        "name": "Backup",
+                        "priority": 1,
+                        "base_url": "https://backup.example/v1",
+                        "api_key": "backup-key",
+                        "model": "backup-model",
+                        "enabled": True,
+                    },
+                    {
+                        "id": "primary",
+                        "name": "Primary",
+                        "priority": 0,
+                        "base_url": "https://primary.example/v1",
+                        "api_key": "primary-key",
+                        "model": "primary-model",
+                        "enabled": True,
+                    },
+                ],
+            },
+        )
+        assert response.status_code == 200
+        data = response.json()
+        assert data["providers"][0]["id"] == "primary"
+        assert data["providers"][1]["id"] == "backup"
+
+        get_response = client.get("/settings/llm")
+        get_data = get_response.json()
+        assert get_data["system_prompt"] == "Configured prompt"
+        assert get_data["providers"][0]["api_key"] == "primary-key"
+
+    def test_delete_llm_settings_resets_defaults(self, client: TestClient) -> None:
+        client.put(
+            "/settings/llm",
+            json={
+                "temperature": 0.4,
+                "max_iterations": 6,
+                "system_prompt": "Configured prompt",
+                "providers": [
+                    {
+                        "id": "primary",
+                        "name": "Primary",
+                        "priority": 0,
+                        "base_url": "",
+                        "api_key": "primary-key",
+                        "model": "primary-model",
+                        "enabled": True,
+                    }
+                ],
+            },
+        )
+        response = client.delete("/settings/llm")
+        assert response.status_code == 200
+        data = response.json()
+        assert data["temperature"] == 0.0
+        assert data["max_iterations"] == 10
+        assert data["providers"] == []
 
 
 # ===========================================================================

@@ -1,8 +1,21 @@
 import { ref } from 'vue'
 import { defineStore } from 'pinia'
 import { useI18n } from 'vue-i18n'
-import { getSettings, updateSettings, resetSettings } from '@/api/settings'
-import type { SettingsResponse, UpdateSettingsRequest } from '@/api/settings'
+import {
+  createDefaultLlmSettings,
+  getLlmSettings,
+  getSettings,
+  resetLlmSettings,
+  resetSettings,
+  updateLlmSettings,
+  updateSettings,
+} from '@/api/settings'
+import type {
+  LlmSettingsResponse,
+  SettingsResponse,
+  UpdateLlmSettingsRequest,
+  UpdateSettingsRequest,
+} from '@/api/settings'
 import {
   SETTINGS_SECTIONS,
   SUCCESS_MESSAGE_TIMEOUT_MS,
@@ -33,6 +46,9 @@ export const useSettingsStore = defineStore('settings', () => {
   /** The loaded settings profile from the backend. */
   const profile = ref<SettingsResponse | null>(null)
 
+  /** The YAML-backed LLM settings used by the extension service section. */
+  const llmSettings = ref<LlmSettingsResponse>(createDefaultLlmSettings())
+
   /** True while fetching settings from the backend. */
   const isLoading = ref(false)
 
@@ -54,7 +70,20 @@ export const useSettingsStore = defineStore('settings', () => {
   async function openSettings(): Promise<void> {
     isOpen.value = true
     activeSection.value = SETTINGS_SECTIONS.CAS_SERVICE
-    await loadProfile()
+    isLoading.value = true
+    error.value = null
+    try {
+      const [loadedProfile, loadedLlmSettings] = await Promise.all([
+        getSettings(),
+        getLlmSettings(),
+      ])
+      profile.value = loadedProfile
+      llmSettings.value = loadedLlmSettings
+    } catch {
+      error.value = t('errors.loadSettings')
+    } finally {
+      isLoading.value = false
+    }
   }
 
   /** Close the settings panel and clear transient state. */
@@ -77,6 +106,19 @@ export const useSettingsStore = defineStore('settings', () => {
     error.value = null
     try {
       profile.value = await getSettings()
+    } catch {
+      error.value = t('errors.loadSettings')
+    } finally {
+      isLoading.value = false
+    }
+  }
+
+  /** Fetch the YAML-backed LLM settings from the backend. */
+  async function loadLlmSettings(): Promise<void> {
+    isLoading.value = true
+    error.value = null
+    try {
+      llmSettings.value = await getLlmSettings()
     } catch {
       error.value = t('errors.loadSettings')
     } finally {
@@ -124,6 +166,42 @@ export const useSettingsStore = defineStore('settings', () => {
     }
   }
 
+  /** Save YAML-backed LLM settings to the backend. */
+  async function saveLlmSettings(request: UpdateLlmSettingsRequest): Promise<void> {
+    isSaving.value = true
+    error.value = null
+    successMessage.value = null
+    try {
+      llmSettings.value = await updateLlmSettings(request)
+      successMessage.value = t('settings.settingsSaved')
+      setTimeout(() => {
+        successMessage.value = null
+      }, SUCCESS_MESSAGE_TIMEOUT_MS)
+    } catch {
+      error.value = t('errors.saveSettings')
+    } finally {
+      isSaving.value = false
+    }
+  }
+
+  /** Reset YAML-backed LLM settings to defaults. */
+  async function resetLlmSettingsToDefault(): Promise<void> {
+    isResetting.value = true
+    error.value = null
+    successMessage.value = null
+    try {
+      llmSettings.value = await resetLlmSettings()
+      successMessage.value = t('settings.settingsReset')
+      setTimeout(() => {
+        successMessage.value = null
+      }, SUCCESS_MESSAGE_TIMEOUT_MS)
+    } catch {
+      error.value = t('errors.resetSettings')
+    } finally {
+      isResetting.value = false
+    }
+  }
+
   /** Switch the application locale and persist the choice. */
   function setLocale(locale: SupportedLocale): void {
     i18n.global.locale.value = locale
@@ -140,6 +218,7 @@ export const useSettingsStore = defineStore('settings', () => {
     isOpen,
     activeSection,
     profile,
+    llmSettings,
     isLoading,
     isSaving,
     isResetting,
@@ -150,8 +229,11 @@ export const useSettingsStore = defineStore('settings', () => {
     closeSettings,
     setActiveSection,
     loadProfile,
+    loadLlmSettings,
     saveProfile,
     resetProfile,
+    saveLlmSettings,
+    resetLlmSettingsToDefault,
     setLocale,
     getLocale,
   }

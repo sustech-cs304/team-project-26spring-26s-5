@@ -4,7 +4,13 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
 from agent_core.api.dependencies import get_store
-from agent_core.models.session import SessionDetail, SessionRecord, SessionSummary
+from agent_core.models.session import (
+    FallbackMode,
+    MessageStatus,
+    SessionDetail,
+    SessionRecord,
+    SessionSummary,
+)
 from agent_core.persistence.session_store import SessionStore
 
 router = APIRouter(prefix="/sessions", tags=["sessions"])
@@ -18,6 +24,34 @@ class CreateSessionRequest(BaseModel):
     """
 
     title: str = ""
+
+
+class UpdateSessionPreferencesRequest(BaseModel):
+    """Request body for updating session-level preferences."""
+
+    selected_provider_id: str | None = None
+    fallback_mode: FallbackMode | None = None
+
+
+class UpdateSessionRequest(BaseModel):
+    """Request body for updating session fields."""
+
+    title: str
+
+
+class InterruptSessionRequest(BaseModel):
+    """Request body for persisting interrupted partial output."""
+
+    user_message: str
+    assistant_content: str = ""
+
+
+class PersistPartialResponseRequest(BaseModel):
+    """Request body for persisting partial assistant output with status."""
+
+    user_message: str
+    assistant_content: str = ""
+    assistant_status: MessageStatus
 
 
 @router.get("", response_model=list[SessionSummary])
@@ -96,3 +130,67 @@ async def delete_session(
     if not deleted:
         raise HTTPException(status_code=404, detail="Session not found")
     return {"ok": True}
+
+
+@router.patch("/{session_id}/preferences", response_model=SessionRecord)
+async def update_session_preferences(
+    session_id: str,
+    request: UpdateSessionPreferencesRequest,
+    store: SessionStore = Depends(get_store),
+) -> SessionRecord:
+    """Update session-level provider selection and fallback mode."""
+    updated = await store.update_session_preferences(
+        session_id,
+        request.model_dump(exclude_unset=True),
+    )
+    if updated is None:
+        raise HTTPException(status_code=404, detail="Session not found")
+    return updated
+
+
+@router.patch("/{session_id}", response_model=SessionRecord)
+async def update_session(
+    session_id: str,
+    request: UpdateSessionRequest,
+    store: SessionStore = Depends(get_store),
+) -> SessionRecord:
+    """Update mutable session fields such as the title."""
+    updated = await store.update_session_title(session_id, request.title)
+    if updated is None:
+        raise HTTPException(status_code=404, detail="Session not found")
+    return updated
+
+
+@router.post("/{session_id}/interrupt", response_model=SessionDetail)
+async def interrupt_session(
+    session_id: str,
+    request: InterruptSessionRequest,
+    store: SessionStore = Depends(get_store),
+) -> SessionDetail:
+    """Persist an interrupted user/assistant exchange."""
+    detail = await store.persist_interrupted_messages(
+        session_id,
+        request.user_message,
+        request.assistant_content,
+    )
+    if detail is None:
+        raise HTTPException(status_code=404, detail="Session not found")
+    return detail
+
+
+@router.post("/{session_id}/partial-response", response_model=SessionDetail)
+async def persist_partial_response(
+    session_id: str,
+    request: PersistPartialResponseRequest,
+    store: SessionStore = Depends(get_store),
+) -> SessionDetail:
+    """Persist partial assistant output with an explicit terminal status."""
+    detail = await store.persist_partial_response(
+        session_id,
+        request.user_message,
+        request.assistant_content,
+        request.assistant_status,
+    )
+    if detail is None:
+        raise HTTPException(status_code=404, detail="Session not found")
+    return detail

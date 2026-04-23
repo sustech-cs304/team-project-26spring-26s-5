@@ -7,6 +7,7 @@ const API_BASE = import.meta.env.VITE_API_BASE_URL || '/api'
 
 /** The settings API endpoint path. */
 const SETTINGS_ENDPOINT = `${API_BASE}/settings`
+const LLM_SETTINGS_ENDPOINT = `${SETTINGS_ENDPOINT}/llm`
 
 /** Sanitised settings response from the backend.
  *
@@ -30,6 +31,35 @@ export interface UpdateSettingsRequest {
   cas_password?: string | null
   email_account?: string | null
   email_password?: string | null
+}
+
+export interface LlmProviderSettings {
+  id: string
+  name: string
+  priority: number
+  base_url: string
+  api_key: string
+  model: string
+  enabled: boolean
+}
+
+export interface LlmSettingsResponse {
+  temperature: number
+  max_iterations: number
+  system_prompt: string
+  providers: LlmProviderSettings[]
+}
+
+export type UpdateLlmSettingsRequest = LlmSettingsResponse
+
+export function createDefaultLlmSettings(): LlmSettingsResponse {
+  return {
+    temperature: 0,
+    max_iterations: 10,
+    system_prompt:
+      'You are a helpful AI assistant. You can use tools to help answer questions. When you need to perform calculations, use the available calculator tools.',
+    providers: [],
+  }
 }
 
 /**
@@ -91,4 +121,46 @@ export async function resetSettings(): Promise<SettingsResponse> {
   }
 
   return (await response.json()) as SettingsResponse
+}
+
+export async function getLlmSettings(): Promise<LlmSettingsResponse> {
+  const response = await fetch(LLM_SETTINGS_ENDPOINT, {
+    method: 'GET',
+    headers: { 'Content-Type': 'application/json' },
+  })
+
+  if (!response.ok) {
+    throw new Error(`Failed to fetch LLM settings: ${response.status}`)
+  }
+
+  return (await response.json()) as LlmSettingsResponse
+}
+
+export async function updateLlmSettings(
+  request: UpdateLlmSettingsRequest,
+): Promise<LlmSettingsResponse> {
+  const response = await fetch(LLM_SETTINGS_ENDPOINT, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(request),
+  })
+
+  if (!response.ok) {
+    throw new Error(`Failed to update LLM settings: ${response.status}`)
+  }
+
+  return (await response.json()) as LlmSettingsResponse
+}
+
+export async function resetLlmSettings(): Promise<LlmSettingsResponse> {
+  const response = await fetch(LLM_SETTINGS_ENDPOINT, {
+    method: 'DELETE',
+    headers: { 'Content-Type': 'application/json' },
+  })
+
+  if (!response.ok) {
+    throw new Error(`Failed to reset LLM settings: ${response.status}`)
+  }
+
+  return (await response.json()) as LlmSettingsResponse
 }

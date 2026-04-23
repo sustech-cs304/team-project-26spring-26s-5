@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref, computed, nextTick } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { Send, Paperclip } from 'lucide-vue-next'
+import { Send, Paperclip, Square } from 'lucide-vue-next'
 import { useChatStore } from '@/stores/chat'
 
 const { t, locale } = useI18n()
@@ -95,6 +95,14 @@ async function handleSend() {
   await chatStore.sendMessage(msg, locale.value)
 }
 
+async function handlePrimaryAction() {
+  if (chatStore.isLoading) {
+    await chatStore.stopStreaming()
+    return
+  }
+  await handleSend()
+}
+
 /**
  * T3.1: Guard against IME composition — do NOT send on Enter during composition.
  */
@@ -150,18 +158,22 @@ function handleKeydown(e: KeyboardEvent) {
           :placeholder="t('chat.inputPlaceholder', { at: '@' })"
           rows="1"
           class="flex-1 py-4 bg-transparent border-none focus:ring-0 resize-none outline-none text-[15px] leading-7 min-h-[52px] max-h-36 text-gray-800 placeholder:text-gray-400"
-          :disabled="chatStore.isLoading"
           @input="handleInput"
           @keydown="handleKeydown"
         />
 
         <!-- Send button -->
         <button
-          class="p-2.5 m-1.5 bg-blue-600 text-white rounded-lg hover:bg-blue-700 disabled:bg-gray-200 disabled:text-gray-400 transition-colors duration-150 shadow-sm flex-shrink-0 cursor-pointer"
-          :disabled="!inputText.trim() || chatStore.isLoading"
-          @click="handleSend"
+          class="p-2.5 m-1.5 text-white rounded-lg disabled:bg-gray-200 disabled:text-gray-400 transition-colors duration-150 shadow-sm flex-shrink-0 cursor-pointer"
+          :class="
+            chatStore.isLoading ? 'bg-rose-600 hover:bg-rose-700' : 'bg-blue-600 hover:bg-blue-700'
+          "
+          :disabled="!chatStore.isLoading && !inputText.trim()"
+          :title="chatStore.isLoading ? t('common.stop') : t('chat.send')"
+          @click="handlePrimaryAction"
         >
-          <Send class="w-[18px] h-[18px]" />
+          <Square v-if="chatStore.isLoading" class="w-[18px] h-[18px]" />
+          <Send v-else class="w-[18px] h-[18px]" />
         </button>
       </div>
     </div>

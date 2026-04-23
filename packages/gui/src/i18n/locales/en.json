@@ -2,13 +2,15 @@
   "common": {
     "save": "Save",
     "saving": "Saving...",
+    "stop": "Stop",
     "reset": "Reset",
     "resetting": "Resetting...",
     "close": "Close",
     "approve": "Approve",
     "reject": "Reject",
     "loading": "Loading...",
-    "retry": "Retry"
+    "retry": "Retry",
+    "remove": "Remove"
   },
   "settings": {
     "title": "Settings",
@@ -70,9 +72,23 @@
     "saveErrorTitle": "Save Failed",
     "extension": {
       "title": "Extension Service",
-      "description": "Third-party service integration settings.",
-      "comingSoon": "Coming Soon",
-      "comingSoonDescription": "More extension service integrations are under development. Stay tuned."
+      "description": "Configure YAML-backed LLM providers and shared runtime parameters.",
+      "temperatureLabel": "Temperature",
+      "maxIterationsLabel": "Max Iterations",
+      "systemPromptLabel": "System Prompt",
+      "systemPromptPlaceholder": "Enter the default system prompt used when no skill-specific prompt overrides it.",
+      "providersTitle": "Providers",
+      "providersDescription": "Providers are tried in ascending priority order. The first enabled provider becomes the default runtime provider.",
+      "addProvider": "Add Provider",
+      "emptyProviders": "No providers configured yet.",
+      "unnamedProvider": "Unnamed Provider",
+      "providerIdLabel": "Provider ID",
+      "providerNameLabel": "Provider Name",
+      "priorityLabel": "Priority",
+      "enabledLabel": "Enabled",
+      "baseUrlLabel": "Base URL",
+      "modelLabel": "Model",
+      "apiKeyLabel": "API Key"
     }
   },
   "sidebar": {
@@ -92,6 +108,15 @@
     "defaultTitle": "Student Management Agent",
     "toggleSidebar": "Toggle Session Sidebar",
     "toggleWorkspace": "Toggle Workspace Panel",
+    "providerLabel": "Provider",
+    "providerDefault": "Default",
+    "fallbackLabel": "Fallback",
+    "fallbackManual": "Manual",
+    "fallbackAuto": "Auto",
+    "editTitle": "Edit title",
+    "send": "Send message",
+    "interruptedHint": "Request was interrupted by the user.",
+    "failedHint": "Request failed.",
     "inputPlaceholder": "Message Agent... (Type '{at}' to invoke a skill)",
     "attachFile": "Attach file",
     "skills": "Skills",
@@ -104,7 +129,8 @@
       "loopStarted": "Loop Started",
       "loopFinished": "Loop Finished",
       "awaitingApproval": "Awaiting Approval for {name}",
-      "widgetTriggered": "Widget Triggered: {type}"
+      "widgetTriggered": "Widget Triggered: {type}",
+      "providerSwitched": "Provider switched: {from} -> {to}"
     }
   },
   "workspace": {

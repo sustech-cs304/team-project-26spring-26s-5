@@ -11,8 +11,15 @@ Architecture: This controller delegates all business logic to
 
 from fastapi import APIRouter, Depends, HTTPException
 
-from agent_core.api.dependencies import get_profile_service
+from agent_core.api.dependencies import get_config, get_profile_service
+from agent_core.config import (
+    AgentConfig,
+    load_llm_settings,
+    reset_llm_settings,
+    save_llm_settings,
+)
 from agent_core.logging_utils import get_logger
+from agent_core.models.llm_settings import LlmSettingsFile
 from agent_core.models.settings import UpdateProfileRequest, UserProfileResponse
 from agent_core.services.profile_service import ProfileService
 
@@ -24,6 +31,8 @@ router = APIRouter(prefix="/settings", tags=["settings"])
 
 _ERR_UPDATE_FAILED = "Failed to update settings"
 _ERR_RESET_FAILED = "Failed to reset settings"
+_ERR_LLM_UPDATE_FAILED = "Failed to update LLM settings"
+_ERR_LLM_RESET_FAILED = "Failed to reset LLM settings"
 
 
 @router.get("", response_model=UserProfileResponse)
@@ -96,3 +105,36 @@ async def reset_settings(
     except Exception as exc:
         logger.exception("Failed to reset settings: %s", exc)
         raise HTTPException(status_code=500, detail=_ERR_RESET_FAILED) from exc
+
+
+@router.get("/llm", response_model=LlmSettingsFile)
+async def get_llm_runtime_settings(
+    config: AgentConfig = Depends(get_config),
+) -> LlmSettingsFile:
+    """Return the YAML-backed LLM runtime settings."""
+    return load_llm_settings(config.llm_settings_path)
+
+
+@router.put("/llm", response_model=LlmSettingsFile)
+async def update_llm_runtime_settings(
+    request: LlmSettingsFile,
+    config: AgentConfig = Depends(get_config),
+) -> LlmSettingsFile:
+    """Persist the YAML-backed LLM runtime settings."""
+    try:
+        return save_llm_settings(request, config.llm_settings_path)
+    except Exception as exc:
+        logger.exception("Failed to update LLM settings: %s", exc)
+        raise HTTPException(status_code=500, detail=_ERR_LLM_UPDATE_FAILED) from exc
+
+
+@router.delete("/llm", response_model=LlmSettingsFile)
+async def reset_llm_runtime_settings(
+    config: AgentConfig = Depends(get_config),
+) -> LlmSettingsFile:
+    """Reset the YAML-backed LLM runtime settings to defaults."""
+    try:
+        return reset_llm_settings(config.llm_settings_path)
+    except Exception as exc:
+        logger.exception("Failed to reset LLM settings: %s", exc)
+        raise HTTPException(status_code=500, detail=_ERR_LLM_RESET_FAILED) from exc

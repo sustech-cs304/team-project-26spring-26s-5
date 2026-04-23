@@ -106,6 +106,99 @@ class TestDeleteSession:
         assert response.status_code == 404
 
 
+class TestSessionPreferences:
+    """Test PATCH /sessions/{session_id}/preferences."""
+
+    def test_update_session_preferences(self, client: TestClient) -> None:
+        create_resp = client.post("/sessions", json={"title": "Prefs"})
+        session_id = create_resp.json()["id"]
+
+        response = client.patch(
+            f"/sessions/{session_id}/preferences",
+            json={"selected_provider_id": "primary", "fallback_mode": "auto"},
+        )
+
+        assert response.status_code == 200
+        data = response.json()
+        assert data["selected_provider_id"] == "primary"
+        assert data["fallback_mode"] == "auto"
+
+    def test_update_session_preferences_allows_clearing_provider(
+        self, client: TestClient
+    ) -> None:
+        create_resp = client.post("/sessions", json={"title": "Prefs"})
+        session_id = create_resp.json()["id"]
+        client.patch(
+            f"/sessions/{session_id}/preferences",
+            json={"selected_provider_id": "primary", "fallback_mode": "auto"},
+        )
+
+        response = client.patch(
+            f"/sessions/{session_id}/preferences",
+            json={"selected_provider_id": None, "fallback_mode": "manual"},
+        )
+
+        assert response.status_code == 200
+        data = response.json()
+        assert data["selected_provider_id"] is None
+        assert data["fallback_mode"] == "manual"
+
+
+class TestUpdateSession:
+    """Test PATCH /sessions/{session_id}."""
+
+    def test_update_session_title(self, client: TestClient) -> None:
+        create_resp = client.post("/sessions", json={"title": "Before"})
+        session_id = create_resp.json()["id"]
+
+        response = client.patch(
+            f"/sessions/{session_id}",
+            json={"title": "After"},
+        )
+
+        assert response.status_code == 200
+        data = response.json()
+        assert data["title"] == "After"
+
+
+class TestInterruptSession:
+    """Test POST /sessions/{session_id}/interrupt."""
+
+    def test_interrupt_session_persists_partial_output(
+        self, client: TestClient
+    ) -> None:
+        create_resp = client.post("/sessions", json={"title": "Interrupt"})
+        session_id = create_resp.json()["id"]
+
+        response = client.post(
+            f"/sessions/{session_id}/interrupt",
+            json={"user_message": "hello", "assistant_content": "partial answer"},
+        )
+
+        assert response.status_code == 200
+        data = response.json()
+        assert len(data["messages"]) == 2
+        assert data["messages"][0]["role"] == "human"
+        assert data["messages"][1]["status"] == "interrupted"
+
+    def test_partial_response_persists_failed_status(self, client: TestClient) -> None:
+        create_resp = client.post("/sessions", json={"title": "Failed"})
+        session_id = create_resp.json()["id"]
+
+        response = client.post(
+            f"/sessions/{session_id}/partial-response",
+            json={
+                "user_message": "hello",
+                "assistant_content": "partial answer",
+                "assistant_status": "failed",
+            },
+        )
+
+        assert response.status_code == 200
+        data = response.json()
+        assert data["messages"][1]["status"] == "failed"
+
+
 class TestChatWithSession:
     """Test that chat endpoint accepts session_id."""
 

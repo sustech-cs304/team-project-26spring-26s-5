@@ -1,19 +1,32 @@
 import { ref, computed } from 'vue'
 import { defineStore } from 'pinia'
 import {
+  FALLBACK_MODES,
   streamMessage,
   checkHealth,
   approveToolCall,
+  interruptSession,
+  persistPartialResponse,
   listSessions,
   createSession,
   getSession,
   deleteSession as apiDeleteSession,
   fetchSkills,
+  updateSession as apiUpdateSession,
+  updateSessionPreferences as apiUpdateSessionPreferences,
 } from '@/api/agent'
-import type { AgentEvent, SessionDetail, SessionInfo, SkillInfo } from '@/api/agent'
+import type {
+  AgentEvent,
+  FallbackMode,
+  SessionDetail,
+  SessionInfo,
+  SkillInfo,
+  UpdateSessionPreferencesRequest,
+} from '@/api/agent'
 import {
   EVENT_TYPES,
   WIDGET_TYPES,
+  MESSAGE_STATUSES,
   TOOL_CALL_STATUS,
   TRACE_STEP_TYPES,
   SESSION_MESSAGE_ROLES,
@@ -34,6 +47,7 @@ import type {
 export {
   EVENT_TYPES,
   WIDGET_TYPES,
+  MESSAGE_STATUSES,
   TOOL_CALL_STATUS,
   TRACE_STEP_TYPES,
   SESSION_MESSAGE_ROLES,
@@ -49,9 +63,12 @@ export const useChatStore = defineStore('chat', () => {
   const sessions = ref<ChatSession[]>([])
   const activeSessionId = ref<string | null>(null)
   const sessionList = ref<SessionInfo[]>([])
+  const selectedProviderId = ref<string | null>(null)
+  const fallbackMode = ref<FallbackMode>(FALLBACK_MODES.MANUAL)
 
   // Chat state
   const isLoading = ref(false)
+  const isInterrupting = ref(false)
   const isConnected = ref(false)
   const error = ref<string | null>(null)
   const pendingApproval = ref<PendingApproval | null>(null)
@@ -71,6 +88,10 @@ export const useChatStore = defineStore('chat', () => {
   const skills = ref<SkillInfo[]>([])
 
   let messageCounter = 0
+  let currentAbortController: AbortController | null = null
+  let currentStreamingUserContent: string | null = null
+  let currentStreamingAssistantId: string | null = null
+  let interruptedByUser = false
 
   function generateId(): string {
     return `msg-${Date.now()}-${messageCounter++}`
@@ -86,6 +107,15 @@ export const useChatStore = defineStore('chat', () => {
   const messages = computed<ChatMessage[]>(() => {
     return activeSession.value?.messages ?? []
   })
+
+  function syncActiveSessionPreferences(session: ChatSession | null): void {
+    selectedProviderId.value = session?.selectedProviderId ?? null
+    fallbackMode.value = session?.fallbackMode ?? FALLBACK_MODES.MANUAL
+  }
+
+  function isBlankSession(session: ChatSession | null | undefined): boolean {
+    return !!session && session.messages.length === 0
+  }
 
   // ---- Skills ----
 
@@ -117,6 +147,8 @@ export const useChatStore = defineStore('chat', () => {
             id: remote.id,
             title: remote.title || 'New Chat',
             messages: [],
+            selectedProviderId: remote.selected_provider_id ?? null,
+            fallbackMode: remote.fallback_mode ?? FALLBACK_MODES.MANUAL,
             createdAt: new Date(remote.created_at),
             updatedAt: new Date(remote.updated_at),
           })
@@ -124,6 +156,7 @@ export const useChatStore = defineStore('chat', () => {
       }
       if (!activeSessionId.value && sessions.value.length > 0) {
         activeSessionId.value = sessions.value[0]!.id
+        syncActiveSessionPreferences(sessions.value[0] ?? null)
       }
     } catch {
       // Fallback: keep local sessions
@@ -141,6 +174,7 @@ export const useChatStore = defineStore('chat', () => {
           id: generateId(),
           role: MESSAGE_ROLES.USER,
           content: msg.content,
+          status: msg.status,
           timestamp: new Date(msg.created_at),
         })
         currentAssistant = null
@@ -152,6 +186,7 @@ export const useChatStore = defineStore('chat', () => {
           id: generateId(),
           role: MESSAGE_ROLES.ASSISTANT,
           content: '',
+          status: msg.status,
           toolCalls: [],
           traceSteps: [],
           loopActive: false,
@@ -164,6 +199,7 @@ export const useChatStore = defineStore('chat', () => {
         if (msg.content) {
           currentAssistant.content += (currentAssistant.content ? '\n\n' : '') + msg.content
         }
+        currentAssistant.status = msg.status
 
         if (msg.tool_calls && Array.isArray(msg.tool_calls)) {
           for (const toolCall of msg.tool_calls) {
@@ -210,11 +246,25 @@ export const useChatStore = defineStore('chat', () => {
     const detail = await getSession(sessionId)
     session.messages = buildMessagesFromSessionDetail(detail)
     session.title = detail.session.title || session.title
+    session.selectedProviderId = detail.session.selected_provider_id ?? null
+    session.fallbackMode = detail.session.fallback_mode ?? FALLBACK_MODES.MANUAL
     session.updatedAt = new Date(detail.session.updated_at)
+    if (activeSessionId.value === sessionId) {
+      syncActiveSessionPreferences(session)
+    }
   }
 
   /** Create a new session and switch to it. */
   async function newSession(skill?: string): Promise<string> {
+    const reusable = sessions.value.find((session) => isBlankSession(session))
+    if (reusable) {
+      reusable.skill = skill
+      activeSessionId.value = reusable.id
+      activeWidget.value = { type: WIDGET_TYPES.EMPTY, data: {} }
+      syncActiveSessionPreferences(reusable)
+      return reusable.id
+    }
+
     try {
       const remote = await createSession('')
       const session: ChatSession = {
@@ -222,12 +272,21 @@ export const useChatStore = defineStore('chat', () => {
         title: 'New Chat',
         messages: [],
         skill,
+        selectedProviderId: selectedProviderId.value,
+        fallbackMode: fallbackMode.value,
         createdAt: new Date(remote.created_at),
         updatedAt: new Date(remote.updated_at),
       }
       sessions.value.unshift(session)
       activeSessionId.value = session.id
       activeWidget.value = { type: WIDGET_TYPES.EMPTY, data: {} }
+      syncActiveSessionPreferences(session)
+      if (selectedProviderId.value || fallbackMode.value !== FALLBACK_MODES.MANUAL) {
+        await updateActiveSessionPreferences({
+          selected_provider_id: selectedProviderId.value,
+          fallback_mode: fallbackMode.value,
+        })
+      }
       return session.id
     } catch {
       // Fallback: create local-only session
@@ -237,11 +296,14 @@ export const useChatStore = defineStore('chat', () => {
         title: 'New Chat',
         messages: [],
         skill,
+        selectedProviderId: selectedProviderId.value,
+        fallbackMode: fallbackMode.value,
         createdAt: new Date(),
         updatedAt: new Date(),
       }
       sessions.value.unshift(session)
       activeSessionId.value = id
+      syncActiveSessionPreferences(session)
       return id
     }
   }
@@ -265,6 +327,7 @@ export const useChatStore = defineStore('chat', () => {
     } else {
       activeWidget.value = { type: WIDGET_TYPES.EMPTY, data: {} }
     }
+    syncActiveSessionPreferences(newSession ?? null)
 
     if (newSession && newSession.messages.length === 0) {
       // Load message history from backend
@@ -314,6 +377,7 @@ export const useChatStore = defineStore('chat', () => {
       id: generateId(),
       role: MESSAGE_ROLES.USER,
       content: content.trim(),
+      status: MESSAGE_STATUSES.COMPLETED,
       timestamp: new Date(),
     }
     session.messages.push(userMsg)
@@ -328,6 +392,7 @@ export const useChatStore = defineStore('chat', () => {
       id: generateId(),
       role: MESSAGE_ROLES.ASSISTANT,
       content: '',
+      status: MESSAGE_STATUSES.COMPLETED,
       toolCalls: [],
       traceSteps: [],
       loopActive: false,
@@ -340,6 +405,10 @@ export const useChatStore = defineStore('chat', () => {
     const reactiveMsg = session.messages[session.messages.length - 1]!
 
     isLoading.value = true
+    interruptedByUser = false
+    currentAbortController = new AbortController()
+    currentStreamingUserContent = content.trim()
+    currentStreamingAssistantId = reactiveMsg.id
     let streamError = false
 
     try {
@@ -348,11 +417,14 @@ export const useChatStore = defineStore('chat', () => {
         currentSessionId ?? undefined,
         session.skill,
         language,
+        session.selectedProviderId ?? selectedProviderId.value ?? undefined,
+        currentAbortController.signal,
       )) {
         handleStreamEvent(event, reactiveMsg)
         // Check if this was an error event (from backend LLM failure, not a thrown exception)
-        if (event.type === EVENT_TYPES.ERROR) {
+        if (event.type === EVENT_TYPES.ERROR || event.type === EVENT_TYPES.FAILED) {
           streamError = true
+          reactiveMsg.status = MESSAGE_STATUSES.FAILED
           error.value = event.content || 'Unknown error'
           if (!reactiveMsg.content) {
             reactiveMsg.content = 'Failed to get response.'
@@ -360,16 +432,50 @@ export const useChatStore = defineStore('chat', () => {
         }
       }
     } catch (e) {
-      streamError = true
-      error.value = e instanceof Error ? e.message : 'Unknown error'
-      reactiveMsg.content = reactiveMsg.content || 'Failed to get response.'
+      if (e instanceof Error && e.name === 'AbortError' && interruptedByUser) {
+        reactiveMsg.status = MESSAGE_STATUSES.INTERRUPTED
+        reactiveMsg.loopActive = false
+      } else {
+        streamError = true
+        reactiveMsg.status = MESSAGE_STATUSES.FAILED
+        error.value = e instanceof Error ? e.message : 'Unknown error'
+        reactiveMsg.content = reactiveMsg.content || 'Failed to get response.'
+      }
     } finally {
+      const pendingUserContent = currentStreamingUserContent
       isLoading.value = false
+      isInterrupting.value = false
+      currentAbortController = null
+      currentStreamingUserContent = null
+      currentStreamingAssistantId = null
       session.updatedAt = new Date()
+
+      if (
+        streamError &&
+        currentSessionId &&
+        !currentSessionId.startsWith('local-') &&
+        pendingUserContent !== null
+      ) {
+        try {
+          await persistPartialResponse(currentSessionId, {
+            user_message: pendingUserContent,
+            assistant_content: reactiveMsg.content,
+            assistant_status: MESSAGE_STATUSES.FAILED,
+          })
+        } catch {
+          // Keep the local failed message if persistence also fails.
+        }
+      }
+
       // Only refresh from server if there was no stream error.
       // On stream error, messages were not persisted by the backend,
       // so refreshing would overwrite the local (failed) message with empty server state.
-      if (streamError || !currentSessionId || currentSessionId.startsWith('local-')) {
+      if (
+        streamError ||
+        interruptedByUser ||
+        !currentSessionId ||
+        currentSessionId.startsWith('local-')
+      ) {
         return
       }
       try {
@@ -377,6 +483,103 @@ export const useChatStore = defineStore('chat', () => {
       } catch {
         // Best effort reconciliation, keep streamed view on failure
       }
+    }
+  }
+
+  async function stopStreaming(): Promise<void> {
+    if (!isLoading.value || !currentAbortController || !activeSession.value) {
+      return
+    }
+
+    interruptedByUser = true
+    isInterrupting.value = true
+    currentAbortController.abort()
+
+    const session = activeSession.value
+    const assistantMessage = session.messages.find(
+      (message) => message.id === currentStreamingAssistantId,
+    )
+    if (assistantMessage) {
+      assistantMessage.status = MESSAGE_STATUSES.INTERRUPTED
+      assistantMessage.loopActive = false
+    }
+
+    if (!currentStreamingUserContent || session.id.startsWith('local-')) {
+      return
+    }
+
+    try {
+      await interruptSession(session.id, {
+        user_message: currentStreamingUserContent,
+        assistant_content: assistantMessage?.content || '',
+      })
+    } catch (e) {
+      error.value = e instanceof Error ? e.message : 'Failed to interrupt stream'
+    }
+  }
+
+  function setSelectedProvider(providerId: string | null): void {
+    selectedProviderId.value = providerId
+  }
+
+  async function updateActiveSessionPreferences(
+    request: UpdateSessionPreferencesRequest,
+  ): Promise<void> {
+    const session = activeSession.value
+    if (!session) {
+      if (request.selected_provider_id !== undefined) {
+        selectedProviderId.value = request.selected_provider_id
+      }
+      if (request.fallback_mode !== undefined) {
+        fallbackMode.value = request.fallback_mode
+      }
+      return
+    }
+
+    if (request.selected_provider_id !== undefined) {
+      session.selectedProviderId = request.selected_provider_id
+      selectedProviderId.value = request.selected_provider_id
+    }
+    if (request.fallback_mode !== undefined) {
+      session.fallbackMode = request.fallback_mode
+      fallbackMode.value = request.fallback_mode
+    }
+
+    if (session.id.startsWith('local-')) {
+      return
+    }
+
+    try {
+      const updated = await apiUpdateSessionPreferences(session.id, request)
+      session.selectedProviderId = updated.selected_provider_id ?? null
+      session.fallbackMode = updated.fallback_mode ?? FALLBACK_MODES.MANUAL
+      selectedProviderId.value = session.selectedProviderId
+      fallbackMode.value = session.fallbackMode
+    } catch (e) {
+      error.value = e instanceof Error ? e.message : 'Failed to update session preferences'
+    }
+  }
+
+  async function renameSession(sessionId: string, title: string): Promise<void> {
+    const session = sessions.value.find((item) => item.id === sessionId)
+    if (!session) {
+      return
+    }
+
+    const trimmedTitle = title.trim()
+    session.title = trimmedTitle || 'New Chat'
+    session.updatedAt = new Date()
+
+    if (session.id.startsWith('local-')) {
+      return
+    }
+
+    try {
+      const updated = await apiUpdateSession(session.id, { title: trimmedTitle })
+      session.title = updated.title || 'New Chat'
+      session.updatedAt = new Date(updated.updated_at)
+    } catch (e) {
+      error.value = e instanceof Error ? e.message : 'Failed to rename session'
     }
   }
 
@@ -435,6 +638,25 @@ export const useChatStore = defineStore('chat', () => {
       case EVENT_TYPES.LOOP_END:
         msg.loopActive = false
         msg.traceSteps?.push({ type: TRACE_STEP_TYPES.LOOP_END })
+        break
+
+      case EVENT_TYPES.PROVIDER_SWITCH:
+        msg.traceSteps?.push({
+          type: TRACE_STEP_TYPES.PROVIDER_SWITCH,
+          fromProviderId: event.from_provider_id ?? null,
+          toProviderId: event.to_provider_id,
+          content: event.reason || '',
+        })
+        break
+
+      case EVENT_TYPES.INTERRUPTED:
+        msg.status = MESSAGE_STATUSES.INTERRUPTED
+        msg.loopActive = false
+        break
+
+      case EVENT_TYPES.FAILED:
+        msg.status = MESSAGE_STATUSES.FAILED
+        msg.loopActive = false
         break
 
       case EVENT_TYPES.APPROVAL_REQUEST:
@@ -524,7 +746,10 @@ export const useChatStore = defineStore('chat', () => {
     sessions,
     activeSessionId,
     sessionList,
+    selectedProviderId,
+    fallbackMode,
     isLoading,
+    isInterrupting,
     isConnected,
     error,
     pendingApproval,
@@ -544,6 +769,10 @@ export const useChatStore = defineStore('chat', () => {
     switchSession,
     removeSession,
     sendMessage,
+    stopStreaming,
+    renameSession,
+    setSelectedProvider,
+    updateActiveSessionPreferences,
     handleStreamEvent,
     setWidget,
     toggleWorkspace,

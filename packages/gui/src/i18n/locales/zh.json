@@ -2,13 +2,15 @@
   "common": {
     "save": "保存",
     "saving": "保存中...",
+    "stop": "中止",
     "reset": "重置",
     "resetting": "重置中...",
     "close": "关闭",
     "approve": "批准",
     "reject": "拒绝",
     "loading": "加载中...",
-    "retry": "重试"
+    "retry": "重试",
+    "remove": "删除"
   },
   "settings": {
     "title": "设置",
@@ -70,9 +72,23 @@
     "saveErrorTitle": "保存失败",
     "extension": {
       "title": "扩展服务",
-      "description": "第三方服务集成配置。",
-      "comingSoon": "敬请期待",
-      "comingSoonDescription": "更多扩展服务集成正在开发中，敬请期待。"
+      "description": "配置基于 YAML 的 LLM Provider 与共享运行参数。",
+      "temperatureLabel": "温度",
+      "maxIterationsLabel": "最大迭代次数",
+      "systemPromptLabel": "系统提示词",
+      "systemPromptPlaceholder": "输入默认系统提示词；当没有技能级覆盖时会使用这里的内容。",
+      "providersTitle": "Provider 列表",
+      "providersDescription": "按优先级升序尝试 Provider。第一个启用的 Provider 会成为默认运行 Provider。",
+      "addProvider": "新增 Provider",
+      "emptyProviders": "当前还没有配置任何 Provider。",
+      "unnamedProvider": "未命名 Provider",
+      "providerIdLabel": "Provider ID",
+      "providerNameLabel": "Provider 名称",
+      "priorityLabel": "优先级",
+      "enabledLabel": "启用",
+      "baseUrlLabel": "Base URL",
+      "modelLabel": "模型",
+      "apiKeyLabel": "API Key"
     }
   },
   "sidebar": {
@@ -92,6 +108,15 @@
     "defaultTitle": "学生管理助手",
     "toggleSidebar": "切换会话侧边栏",
     "toggleWorkspace": "切换工作区面板",
+    "providerLabel": "Provider",
+    "providerDefault": "默认",
+    "fallbackLabel": "降级模式",
+    "fallbackManual": "手动",
+    "fallbackAuto": "自动",
+    "editTitle": "编辑标题",
+    "send": "发送消息",
+    "interruptedHint": "请求已被用户主动中断。",
+    "failedHint": "请求失败。",
     "inputPlaceholder": "给 Agent 发消息...（输入 '{at}' 调用技能）",
     "attachFile": "附加文件",
     "skills": "技能",
@@ -104,7 +129,8 @@
       "loopStarted": "循环开始",
       "loopFinished": "循环结束",
       "awaitingApproval": "等待审批 {name}",
-      "widgetTriggered": "组件触发：{type}"
+      "widgetTriggered": "组件触发：{type}",
+      "providerSwitched": "Provider 已切换：{from} -> {to}"
     }
   },
   "workspace": {

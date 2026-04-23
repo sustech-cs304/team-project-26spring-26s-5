@@ -1,6 +1,9 @@
 <script setup lang="ts">
+import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import {
+  Check,
+  Pencil,
   MessageSquare,
   MoreHorizontal,
   PanelLeftOpen,
@@ -9,14 +12,55 @@ import {
   PanelRightClose,
 } from 'lucide-vue-next'
 import { useChatStore } from '@/stores/chat'
+import { useSettingsStore } from '@/stores/settings'
 
 const { t } = useI18n()
 const chatStore = useChatStore()
+const settingsStore = useSettingsStore()
+const isEditingTitle = ref(false)
+const draftTitle = ref('')
+
+watch(
+  () => chatStore.activeSession?.title,
+  (title) => {
+    draftTitle.value = title || ''
+    isEditingTitle.value = false
+  },
+  { immediate: true },
+)
+
+const providerOptions = computed(() =>
+  [...settingsStore.llmSettings.providers]
+    .filter((provider) => provider.enabled)
+    .sort((left, right) => left.priority - right.priority),
+)
+
+onMounted(async () => {
+  if (settingsStore.llmSettings.providers.length === 0) {
+    await settingsStore.loadLlmSettings()
+  }
+})
 
 const emit = defineEmits<{
   (e: 'toggleWorkspace'): void
   (e: 'toggleSidebar'): void
 }>()
+
+function startEditingTitle(): void {
+  if (!chatStore.activeSession) {
+    return
+  }
+  draftTitle.value = chatStore.activeSession.title || ''
+  isEditingTitle.value = true
+}
+
+async function saveTitle(): Promise<void> {
+  if (!chatStore.activeSession) {
+    return
+  }
+  await chatStore.renameSession(chatStore.activeSession.id, draftTitle.value)
+  isEditingTitle.value = false
+}
 </script>
 
 <template>
@@ -25,15 +69,71 @@ const emit = defineEmits<{
   >
     <div class="flex items-center gap-3">
       <MessageSquare class="w-5 h-5 text-gray-400" />
-      <h1 class="font-semibold text-gray-800 text-base">
+      <template v-if="isEditingTitle && chatStore.activeSession">
+        <input
+          v-model="draftTitle"
+          class="rounded-md border border-gray-300 px-2 py-1 text-sm font-semibold text-gray-800 outline-none focus:border-blue-400"
+          :placeholder="t('chat.defaultTitle')"
+          @keydown.enter.prevent="saveTitle"
+          @blur="saveTitle"
+        />
+      </template>
+      <h1 v-else class="font-semibold text-gray-800 text-base">
         {{ chatStore.activeSession?.title || t('chat.defaultTitle') }}
       </h1>
+      <button
+        v-if="chatStore.activeSession"
+        class="p-1 text-gray-400 hover:text-gray-600 hover:bg-gray-100 rounded-md transition-colors duration-150 cursor-pointer"
+        :title="t('chat.editTitle')"
+        @click="isEditingTitle ? saveTitle() : startEditingTitle()"
+      >
+        <Check v-if="isEditingTitle" class="w-4 h-4" />
+        <Pencil v-else class="w-4 h-4" />
+      </button>
       <span
         class="w-2 h-2 rounded-full ml-1"
         :class="chatStore.isConnected ? 'bg-emerald-500' : 'bg-rose-500'"
       />
     </div>
     <div class="flex items-center gap-2">
+      <label
+        class="hidden md:flex items-center gap-2 rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-sm text-gray-600"
+      >
+        <span class="font-medium">{{ t('chat.providerLabel') }}</span>
+        <select
+          class="bg-transparent outline-none text-gray-700"
+          :value="chatStore.selectedProviderId ?? ''"
+          @change="
+            chatStore.updateActiveSessionPreferences({
+              selected_provider_id: ($event.target as HTMLSelectElement).value || null,
+            })
+          "
+        >
+          <option value="">{{ t('chat.providerDefault') }}</option>
+          <option v-for="provider in providerOptions" :key="provider.id" :value="provider.id">
+            {{ provider.name || provider.id }}
+          </option>
+        </select>
+      </label>
+
+      <label
+        class="hidden lg:flex items-center gap-2 rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-sm text-gray-600"
+      >
+        <span class="font-medium">{{ t('chat.fallbackLabel') }}</span>
+        <select
+          class="bg-transparent outline-none text-gray-700"
+          :value="chatStore.fallbackMode"
+          @change="
+            chatStore.updateActiveSessionPreferences({
+              fallback_mode: ($event.target as HTMLSelectElement).value as 'manual' | 'auto',
+            })
+          "
+        >
+          <option value="manual">{{ t('chat.fallbackManual') }}</option>
+          <option value="auto">{{ t('chat.fallbackAuto') }}</option>
+        </select>
+      </label>
+
       <!-- Sidebar toggle -->
       <button
         class="p-2 rounded-lg transition-colors duration-150 cursor-pointer"

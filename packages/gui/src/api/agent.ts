@@ -31,6 +31,20 @@ export interface SessionInfo {
   created_at: string
   updated_at: string
   message_count?: number
+  selected_provider_id?: string | null
+  fallback_mode?: FallbackMode
+}
+
+export const FALLBACK_MODES = {
+  MANUAL: 'manual',
+  AUTO: 'auto',
+} as const
+
+export type FallbackMode = (typeof FALLBACK_MODES)[keyof typeof FALLBACK_MODES]
+
+export interface UpdateSessionPreferencesRequest {
+  selected_provider_id?: string | null
+  fallback_mode?: FallbackMode
 }
 
 /** Session detail with messages. */
@@ -47,6 +61,7 @@ export interface SessionMessage {
   content: string
   tool_call_id?: string
   tool_calls?: unknown[]
+  status?: 'completed' | 'interrupted' | 'failed'
   created_at: string
   ordinal: number
 }
@@ -63,6 +78,9 @@ export interface AgentEvent {
   tool_call_id?: string
   widget_type?: WidgetType
   data?: Record<string, unknown>
+  from_provider_id?: string | null
+  to_provider_id?: string
+  reason?: string
 }
 
 /**
@@ -72,10 +90,12 @@ export async function sendMessage(
   message: string,
   sessionId?: string,
   skill?: string,
+  providerId?: string,
 ): Promise<string> {
   const body: Record<string, unknown> = { message }
   if (sessionId) body.session_id = sessionId
   if (skill) body.skill = skill
+  if (providerId) body.provider_id = providerId
 
   const response = await fetch(`${API_BASE}/chat`, {
     method: 'POST',
@@ -103,10 +123,13 @@ export async function* streamMessage(
   sessionId?: string,
   skill?: string,
   language: string = 'en',
+  providerId?: string,
+  signal?: AbortSignal,
 ): AsyncGenerator<AgentEvent> {
   const body: Record<string, unknown> = { message }
   if (sessionId) body.session_id = sessionId
   if (skill) body.skill = skill
+  if (providerId) body.provider_id = providerId
 
   const response = await fetch(`${API_BASE}/chat/stream`, {
     method: 'POST',
@@ -115,6 +138,7 @@ export async function* streamMessage(
       'X-Language': language,
     },
     body: JSON.stringify(body),
+    signal,
   })
 
   if (!response.ok) {
@@ -147,6 +171,46 @@ export async function* streamMessage(
       }
     }
   }
+}
+
+/**
+ * Persist a partial assistant response when the user interrupts streaming.
+ */
+export async function interruptSession(
+  sessionId: string,
+  request: { user_message: string; assistant_content: string },
+): Promise<SessionDetail> {
+  const response = await fetch(`${API_BASE}/sessions/${sessionId}/interrupt`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(request),
+  })
+  if (!response.ok) {
+    throw new Error(`API error: ${response.status}`)
+  }
+  return response.json()
+}
+
+/**
+ * Persist a partial assistant response with an explicit terminal status.
+ */
+export async function persistPartialResponse(
+  sessionId: string,
+  request: {
+    user_message: string
+    assistant_content: string
+    assistant_status: 'interrupted' | 'failed'
+  },
+): Promise<SessionDetail> {
+  const response = await fetch(`${API_BASE}/sessions/${sessionId}/partial-response`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(request),
+  })
+  if (!response.ok) {
+    throw new Error(`API error: ${response.status}`)
+  }
+  return response.json()
 }
 
 /**
@@ -218,6 +282,42 @@ export async function deleteSession(sessionId: string): Promise<void> {
   if (!response.ok) {
     throw new Error(`API error: ${response.status}`)
   }
+}
+
+/**
+ * Update session-level provider selection and fallback mode.
+ */
+export async function updateSessionPreferences(
+  sessionId: string,
+  request: UpdateSessionPreferencesRequest,
+): Promise<SessionInfo> {
+  const response = await fetch(`${API_BASE}/sessions/${sessionId}/preferences`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(request),
+  })
+  if (!response.ok) {
+    throw new Error(`API error: ${response.status}`)
+  }
+  return response.json()
+}
+
+/**
+ * Update mutable session fields such as the title.
+ */
+export async function updateSession(
+  sessionId: string,
+  request: { title: string },
+): Promise<SessionInfo> {
+  const response = await fetch(`${API_BASE}/sessions/${sessionId}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(request),
+  })
+  if (!response.ok) {
+    throw new Error(`API error: ${response.status}`)
+  }
+  return response.json()
 }
 
 /**
