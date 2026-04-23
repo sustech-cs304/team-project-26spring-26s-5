@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Core
+    - Refactor `SessionStore` from hand-written `aiosqlite` CRUD to SQLModel async ORM while preserving existing session/message API behavior
+    - Add discussion-session persistence for provider preferences, fallback mode, message completion status, manual title updates, and interrupted or failed partial-response recovery
+    - Add provider-aware chat retry flow with stream `provider_switch` and `failed` events before the first assistant output is emitted
+- GUI
+    - Add discussion-panel controls for provider and fallback selection, stop-streaming with editable draft retention, blank-session reuse, and inline session title editing
+    - Surface interrupted or failed assistant states and provider-switch trace steps in the chat UI
+- Docs
+    - Refresh database storage documentation to describe SQLModel-based session initialization and backward-compatible schema column upgrades
+
 ## [0.3.0] - 2026-04-20
 - Policy Search GUI
     - `PolicySearchWidget`: result cards with title, page, section, snippet; copy citation button; PDF preview trigger

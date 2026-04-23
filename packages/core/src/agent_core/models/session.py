@@ -1,10 +1,13 @@
-"""Pydantic models for session and message persistence."""
+"""Pydantic and SQLModel models for session and message persistence."""
 
 from datetime import UTC, datetime
 from enum import StrEnum
 from typing import Any
 
 from pydantic import BaseModel, Field
+from sqlalchemy import Index
+from sqlmodel import Field as SQLField
+from sqlmodel import SQLModel
 
 
 def _utcnow() -> datetime:
@@ -120,3 +123,35 @@ class SessionDetail(BaseModel):
 
     session: SessionRecord
     messages: list[MessageRecord]
+
+
+class SessionTable(SQLModel, table=True):
+    """SQLModel table for persisted chat sessions."""
+
+    __tablename__ = "sessions"
+
+    id: str = SQLField(primary_key=True)
+    title: str = SQLField(default="")
+    created_at: datetime = SQLField(default_factory=_utcnow)
+    updated_at: datetime = SQLField(default_factory=_utcnow)
+    is_active: bool = SQLField(default=True)
+    pending_state: str | None = SQLField(default=None)
+    selected_provider_id: str | None = SQLField(default=None)
+    fallback_mode: FallbackMode = SQLField(default=FallbackMode.MANUAL)
+
+
+class MessageTable(SQLModel, table=True):
+    """SQLModel table for persisted chat messages."""
+
+    __tablename__ = "messages"
+    __table_args__ = (Index("idx_messages_session", "session_id", "ordinal"),)
+
+    id: int | None = SQLField(default=None, primary_key=True)
+    session_id: str = SQLField(foreign_key="sessions.id")
+    role: MessageRole
+    content: str
+    tool_call_id: str | None = SQLField(default=None)
+    tool_calls: str | None = SQLField(default=None)
+    status: MessageStatus = SQLField(default=MessageStatus.COMPLETED)
+    created_at: datetime = SQLField(default_factory=_utcnow)
+    ordinal: int
