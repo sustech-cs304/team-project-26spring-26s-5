@@ -108,6 +108,34 @@ class TestSessionCRUD:
         assert fetched.selected_provider_id == "primary"
         assert fetched.fallback_mode == "auto"
 
+    async def test_clear_invalid_selected_providers(self, store: SessionStore) -> None:
+        """Clear invalid provider preferences without touching valid ones."""
+        valid_session = await store.create_session("Valid Provider")
+        invalid_session = await store.create_session("Invalid Provider")
+
+        await store.update_session_preferences(
+            valid_session.id,
+            {"selected_provider_id": "primary"},
+        )
+        await store.update_session_preferences(
+            invalid_session.id,
+            {"selected_provider_id": "legacy_provider"},
+        )
+
+        cleared_count = await store.clear_invalid_selected_providers(
+            {"primary", "backup"}
+        )
+
+        assert cleared_count == 1
+
+        refreshed_valid_session = await store.get_session(valid_session.id)
+        refreshed_invalid_session = await store.get_session(invalid_session.id)
+
+        assert refreshed_valid_session is not None
+        assert refreshed_valid_session.selected_provider_id == "primary"
+        assert refreshed_invalid_session is not None
+        assert refreshed_invalid_session.selected_provider_id is None
+
 
 # ---- Message persistence ----
 

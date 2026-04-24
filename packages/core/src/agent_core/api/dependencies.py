@@ -7,6 +7,7 @@ FastAPI's Depends system, analogous to Spring Boot's @Autowired.
 from dataclasses import replace
 from typing import Any
 
+from fastapi import HTTPException
 from langchain_openai import ChatOpenAI
 
 from agent_core.api.approval import make_api_approval_handler
@@ -52,9 +53,10 @@ def _resolve_runtime_config(
     """Resolve the concrete LLM runtime config for the requested provider."""
     llm_settings = load_llm_settings(config.llm_settings_path)
     provider = None
+    normalized_provider_id = provider_id.strip() if provider_id else None
 
-    if provider_id:
-        selected_provider = llm_settings.provider_by_id(provider_id)
+    if normalized_provider_id:
+        selected_provider = llm_settings.provider_by_id(normalized_provider_id)
         if selected_provider is None:
             raise ValueError(f"Unknown provider_id: {provider_id}")
         if not selected_provider.enabled:
@@ -141,6 +143,20 @@ def create_agent(
     )
 
 
+def _create_shared_llm(config: AgentConfig) -> ChatOpenAI:
+    """Create the shared direct-call LLM instance on demand."""
+    resolved_config = _resolve_runtime_config(config)
+    llm_kwargs: dict[str, Any] = {
+        "model": resolved_config.model_name,
+        "temperature": 0.3,
+    }
+    if resolved_config.openai_api_key:
+        llm_kwargs["api_key"] = resolved_config.openai_api_key
+    if resolved_config.openai_base_url:
+        llm_kwargs["base_url"] = resolved_config.openai_base_url
+    return ChatOpenAI(**llm_kwargs)
+
+
 async def init_dependencies(config: AgentConfig | None = None) -> None:
     """Initialize all singletons (called during lifespan startup).
 
@@ -219,20 +235,9 @@ async def init_dependencies(config: AgentConfig | None = None) -> None:
     _alarm_scheduler = AlarmScheduler(_alarm_service)
     await _alarm_scheduler.start()
 
-    _agent = create_agent(_config)
-    _agent.session_store = _store
-    _agent.approval_handler = make_api_approval_handler
-
-    # Create shared LLM instance for direct use (e.g., evaluation)
-    llm_kwargs: dict[str, Any] = {
-        "model": _config.model_name,
-        "temperature": 0.3,  # Lower temp for evaluation
-    }
-    if _config.openai_api_key:
-        llm_kwargs["api_key"] = _config.openai_api_key
-    if _config.openai_base_url:
-        llm_kwargs["base_url"] = _config.openai_base_url
-    _llm = ChatOpenAI(**llm_kwargs)
+    # Delay LLM-dependent construction until a chat/evaluate request needs it.
+    _agent = None
+    _llm = None
 
 
 async def shutdown_dependencies() -> None:
@@ -281,8 +286,16 @@ def get_agent() -> ReactAgent:
     Raises:
         RuntimeError: If the agent has not been initialized.
     """
+    global _agent
     if _agent is None:
-        raise RuntimeError("Agent not initialized")
+        if _config is None or _store is None:
+            raise RuntimeError("Agent dependencies not initialized")
+        try:
+            _agent = create_agent(_config)
+        except ValueError as exc:
+            raise HTTPException(status_code=503, detail=str(exc)) from exc
+        _agent.session_store = _store
+        _agent.approval_handler = make_api_approval_handler
     return _agent
 
 
@@ -344,8 +357,14 @@ def get_llm() -> ChatOpenAI:
     Raises:
         RuntimeError: If dependencies have not been initialized.
     """
+    global _llm
     if _llm is None:
-        raise RuntimeError("LLM not initialized")
+        if _config is None:
+            raise RuntimeError("LLM dependencies not initialized")
+        try:
+            _llm = _create_shared_llm(_config)
+        except ValueError as exc:
+            raise HTTPException(status_code=503, detail=str(exc)) from exc
     return _llm
 
 

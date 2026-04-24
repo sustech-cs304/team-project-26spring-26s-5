@@ -20,7 +20,7 @@
     "sections": {
       "casService": "Campus System Service",
       "emailService": "Email Service",
-      "extensionService": "Extension Service",
+      "extensionService": "Model API Settings",
       "language": "Language",
       "deadlineManagement": "DDL Management"
     },
@@ -70,9 +70,13 @@
       "resetConfirmMessage": "This will clear your email account and password. Are you sure?"
     },
     "saveErrorTitle": "Save Failed",
+    "saveErrorSummary": "The following issues prevented the settings from being saved. Fix them and try again:",
     "extension": {
-      "title": "Extension Service",
-      "description": "Configure YAML-backed LLM providers and shared runtime parameters.",
+      "title": "Model API Settings",
+      "description": "Configure model API providers and shared runtime parameters.",
+      "validationSummary": "The following configuration issues must be fixed before saving:",
+      "saveFailureSummary": "The save request did not complete. The backend returned the following details:",
+      "validationHint": "Provider name, Base URL, priority, model, and enabled state are required. Enabled providers must also include an API Key.",
       "temperatureLabel": "Temperature",
       "maxIterationsLabel": "Max Iterations",
       "systemPromptLabel": "System Prompt",
@@ -82,13 +86,25 @@
       "addProvider": "Add Provider",
       "emptyProviders": "No providers configured yet.",
       "unnamedProvider": "Unnamed Provider",
+      "providerCardHint": "The internal Provider ID is maintained automatically when settings are saved.",
       "providerIdLabel": "Provider ID",
       "providerNameLabel": "Provider Name",
       "priorityLabel": "Priority",
       "enabledLabel": "Enabled",
       "baseUrlLabel": "Base URL",
       "modelLabel": "Model",
-      "apiKeyLabel": "API Key"
+      "apiKeyLabel": "API Key",
+      "providerReferenceNamed": "Provider #{index} \"{name}\" (ID: {id})",
+      "providerReferenceId": "Provider #{index} (ID: {id})",
+      "providerReferenceUnnamed": "Provider #{index}",
+      "providerIdRequired": "{provider} is missing a Provider ID.",
+      "providerIdDuplicate": "{provider} reuses an existing Provider ID: {id}.",
+      "providerApiKeyRequired": "{provider} is enabled but does not have an API Key.",
+      "providerNameRequired": "{provider} is missing a Provider name.",
+      "providerBaseUrlRequired": "{provider} is missing a Base URL.",
+      "providerModelRequired": "{provider} is missing a model.",
+      "providerPriorityInvalid": "{provider} has an invalid priority. It must be an integer greater than or equal to 0.",
+      "providerEnabledRequired": "{provider} is missing its enabled state."
     }
   },
   "sidebar": {

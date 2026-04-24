@@ -11,9 +11,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     - Refactor `SessionStore` from hand-written `aiosqlite` CRUD to SQLModel async ORM while preserving existing session/message API behavior
     - Add discussion-session persistence for provider preferences, fallback mode, message completion status, manual title updates, and interrupted or failed partial-response recovery
     - Add provider-aware chat retry flow with stream `provider_switch` and `failed` events before the first assistant output is emitted
+    - Allow the API server to start without any enabled LLM provider so settings remain reachable; chat and evaluation now fail per request until a provider is configured
 - GUI
     - Add discussion-panel controls for provider and fallback selection, stop-streaming with editable draft retention, blank-session reuse, and inline session title editing
     - Surface interrupted or failed assistant states and provider-switch trace steps in the chat UI
+    - Improve Model API settings validation feedback by preserving backend error details and showing them in a modal instead of a generic save-failed notice
 - Docs
     - Refresh database storage documentation to describe SQLModel-based session initialization and backward-compatible schema column upgrades
 

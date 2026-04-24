@@ -1,5 +1,6 @@
 """Tests for the FastAPI server endpoints."""
 
+from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -57,6 +58,25 @@ class TestToolsEndpoint:
 
 class TestChatEndpointErrors:
     """Test error handling for chat endpoint."""
+
+    def test_chat_returns_503_when_no_provider_is_configured(
+        self, tmp_path: Path
+    ) -> None:
+        """Chat should fail per-request instead of crashing app startup."""
+        app = create_app(
+            AgentConfig(
+                openai_api_key="",
+                model_name="gpt-4o-mini",
+                db_path=":memory:",
+                llm_settings_path=str(tmp_path / "llm_settings.yaml"),
+            )
+        )
+
+        with TestClient(app) as client:
+            response = client.post("/chat", json={"message": "Hello"})
+
+        assert response.status_code == 503
+        assert response.json()["detail"] == "No enabled LLM provider configured"
 
     def test_chat_llm_error_returns_502(self, client: TestClient) -> None:
         """Test that LLM API errors return 502 with error detail."""

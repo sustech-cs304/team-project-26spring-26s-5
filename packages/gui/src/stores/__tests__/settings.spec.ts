@@ -185,7 +185,7 @@ describe('useSettingsStore', () => {
       mockGetSettings.mockRejectedValue(new Error('Network error'))
       const store = useSettingsStore()
       await store.loadProfile()
-      expect(store.error).toBe('errors.loadSettings')
+      expect(store.error).toBe('Network error')
       expect(store.profile).toBeNull()
     })
 
@@ -238,7 +238,7 @@ describe('useSettingsStore', () => {
       mockUpdateSettings.mockRejectedValue(new Error('Server error'))
       const store = useSettingsStore()
       await store.saveProfile({ cas_account: 'user' })
-      expect(store.error).toBe('errors.saveSettings')
+      expect(store.error).toBe('Server error')
       expect(store.successMessage).toBeNull()
     })
 
@@ -268,10 +268,12 @@ describe('useSettingsStore', () => {
     })
 
     it('sets error on failure', async () => {
-      mockUpdateLlmSettings.mockRejectedValue(new Error('save failed'))
+      mockUpdateLlmSettings.mockRejectedValue(
+        new Error("Provider 'provider_2' is enabled but has no API key"),
+      )
       const store = useSettingsStore()
       await store.saveLlmSettings(MOCK_LLM_SETTINGS)
-      expect(store.error).toBe('errors.saveSettings')
+      expect(store.error).toBe("Provider 'provider_2' is enabled but has no API key")
     })
   })
 
@@ -312,7 +314,7 @@ describe('useSettingsStore', () => {
       mockResetSettings.mockRejectedValue(new Error('Reset failed'))
       const store = useSettingsStore()
       await store.resetProfile()
-      expect(store.error).toBe('errors.resetSettings')
+      expect(store.error).toBe('Reset failed')
     })
 
     it('sets isResetting to false after completion', async () => {

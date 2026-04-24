@@ -35,6 +35,10 @@ export type { SettingsSection }
 export const useSettingsStore = defineStore('settings', () => {
   const { t } = useI18n()
 
+  function getErrorMessage(err: unknown, fallbackKey: string): string {
+    return err instanceof Error && err.message ? err.message : t(fallbackKey)
+  }
+
   // ---------- State ----------
 
   /** Whether the settings panel is currently open. */
@@ -79,8 +83,8 @@ export const useSettingsStore = defineStore('settings', () => {
       ])
       profile.value = loadedProfile
       llmSettings.value = loadedLlmSettings
-    } catch {
-      error.value = t('errors.loadSettings')
+    } catch (err) {
+      error.value = getErrorMessage(err, 'errors.loadSettings')
     } finally {
       isLoading.value = false
     }
@@ -106,8 +110,8 @@ export const useSettingsStore = defineStore('settings', () => {
     error.value = null
     try {
       profile.value = await getSettings()
-    } catch {
-      error.value = t('errors.loadSettings')
+    } catch (err) {
+      error.value = getErrorMessage(err, 'errors.loadSettings')
     } finally {
       isLoading.value = false
     }
@@ -119,8 +123,8 @@ export const useSettingsStore = defineStore('settings', () => {
     error.value = null
     try {
       llmSettings.value = await getLlmSettings()
-    } catch {
-      error.value = t('errors.loadSettings')
+    } catch (err) {
+      error.value = getErrorMessage(err, 'errors.loadSettings')
     } finally {
       isLoading.value = false
     }
@@ -141,8 +145,8 @@ export const useSettingsStore = defineStore('settings', () => {
       setTimeout(() => {
         successMessage.value = null
       }, SUCCESS_MESSAGE_TIMEOUT_MS)
-    } catch {
-      error.value = t('errors.saveSettings')
+    } catch (err) {
+      error.value = getErrorMessage(err, 'errors.saveSettings')
     } finally {
       isSaving.value = false
     }
@@ -159,8 +163,8 @@ export const useSettingsStore = defineStore('settings', () => {
       setTimeout(() => {
         successMessage.value = null
       }, SUCCESS_MESSAGE_TIMEOUT_MS)
-    } catch {
-      error.value = t('errors.resetSettings')
+    } catch (err) {
+      error.value = getErrorMessage(err, 'errors.resetSettings')
     } finally {
       isResetting.value = false
     }
@@ -177,8 +181,8 @@ export const useSettingsStore = defineStore('settings', () => {
       setTimeout(() => {
         successMessage.value = null
       }, SUCCESS_MESSAGE_TIMEOUT_MS)
-    } catch {
-      error.value = t('errors.saveSettings')
+    } catch (err) {
+      error.value = getErrorMessage(err, 'errors.saveSettings')
     } finally {
       isSaving.value = false
     }
@@ -195,8 +199,8 @@ export const useSettingsStore = defineStore('settings', () => {
       setTimeout(() => {
         successMessage.value = null
       }, SUCCESS_MESSAGE_TIMEOUT_MS)
-    } catch {
-      error.value = t('errors.resetSettings')
+    } catch (err) {
+      error.value = getErrorMessage(err, 'errors.resetSettings')
     } finally {
       isResetting.value = false
     }

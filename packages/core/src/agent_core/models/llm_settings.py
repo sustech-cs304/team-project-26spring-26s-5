@@ -14,6 +14,18 @@ DEFAULT_SYSTEM_PROMPT = (
 )
 
 
+def _next_generated_provider_id(seed: int, used_provider_ids: set[str]) -> str:
+    """Generate the next stable provider ID that does not collide."""
+    candidate_number = max(1, seed)
+    candidate_id = f"provider_{candidate_number}"
+
+    while candidate_id in used_provider_ids:
+        candidate_number += 1
+        candidate_id = f"provider_{candidate_number}"
+
+    return candidate_id
+
+
 class ProviderSettings(BaseModel):
     """A single LLM provider entry from the YAML settings file."""
 
@@ -33,6 +45,46 @@ class LlmSettingsFile(BaseModel):
     max_iterations: int = DEFAULT_MAX_ITERATIONS
     system_prompt: str = DEFAULT_SYSTEM_PROMPT
     providers: list[ProviderSettings] = Field(default_factory=list)
+
+    @model_validator(mode="before")
+    @classmethod
+    def normalize_provider_ids(cls, data: object) -> object:
+        """Normalize missing or duplicate provider IDs before strict validation."""
+        if not isinstance(data, dict):
+            return data
+
+        raw_providers = data.get("providers")
+        if not isinstance(raw_providers, list):
+            return data
+
+        normalized_providers: list[object] = []
+        used_provider_ids: set[str] = set()
+
+        for index, provider in enumerate(raw_providers):
+            if isinstance(provider, ProviderSettings):
+                provider_data = provider.model_dump()
+            elif isinstance(provider, dict):
+                provider_data = dict(provider)
+            else:
+                normalized_providers.append(provider)
+                continue
+
+            raw_provider_id = provider_data.get("id", "")
+            trimmed_provider_id = str(raw_provider_id or "").strip()
+            normalized_provider_id = (
+                trimmed_provider_id
+                if trimmed_provider_id and trimmed_provider_id not in used_provider_ids
+                else _next_generated_provider_id(index + 1, used_provider_ids)
+            )
+
+            used_provider_ids.add(normalized_provider_id)
+            provider_data["id"] = normalized_provider_id
+            normalized_providers.append(provider_data)
+
+        return {
+            **data,
+            "providers": normalized_providers,
+        }
 
     @model_validator(mode="after")
     def sort_providers(self) -> "LlmSettingsFile":

@@ -2,6 +2,7 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import {
+  ChevronDown,
   Check,
   Pencil,
   MessageSquare,
@@ -96,42 +97,48 @@ async function saveTitle(): Promise<void> {
       />
     </div>
     <div class="flex items-center gap-2">
-      <label
-        class="hidden md:flex items-center gap-2 rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-sm text-gray-600"
-      >
+      <label class="hidden md:flex items-center gap-2 text-sm text-gray-600">
         <span class="font-medium">{{ t('chat.providerLabel') }}</span>
-        <select
-          class="bg-transparent outline-none text-gray-700"
-          :value="chatStore.selectedProviderId ?? ''"
-          @change="
-            chatStore.updateActiveSessionPreferences({
-              selected_provider_id: ($event.target as HTMLSelectElement).value || null,
-            })
-          "
-        >
-          <option value="">{{ t('chat.providerDefault') }}</option>
-          <option v-for="provider in providerOptions" :key="provider.id" :value="provider.id">
-            {{ provider.name || provider.id }}
-          </option>
-        </select>
+        <div class="relative">
+          <select
+            class="min-w-[10rem] appearance-none rounded-lg border border-gray-300 bg-white px-3 py-2 pr-9 text-sm text-gray-700 shadow-sm outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
+            :value="chatStore.selectedProviderId ?? ''"
+            @change="
+              chatStore.updateActiveSessionPreferences({
+                selected_provider_id: ($event.target as HTMLSelectElement).value || null,
+              })
+            "
+          >
+            <option value="">{{ t('chat.providerDefault') }}</option>
+            <option v-for="provider in providerOptions" :key="provider.id" :value="provider.id">
+              {{ provider.name || provider.id }}
+            </option>
+          </select>
+          <ChevronDown
+            class="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400"
+          />
+        </div>
       </label>
 
-      <label
-        class="hidden lg:flex items-center gap-2 rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-sm text-gray-600"
-      >
+      <label class="hidden lg:flex items-center gap-2 text-sm text-gray-600">
         <span class="font-medium">{{ t('chat.fallbackLabel') }}</span>
-        <select
-          class="bg-transparent outline-none text-gray-700"
-          :value="chatStore.fallbackMode"
-          @change="
-            chatStore.updateActiveSessionPreferences({
-              fallback_mode: ($event.target as HTMLSelectElement).value as 'manual' | 'auto',
-            })
-          "
-        >
-          <option value="manual">{{ t('chat.fallbackManual') }}</option>
-          <option value="auto">{{ t('chat.fallbackAuto') }}</option>
-        </select>
+        <div class="relative">
+          <select
+            class="min-w-[8rem] appearance-none rounded-lg border border-gray-300 bg-white px-3 py-2 pr-9 text-sm text-gray-700 shadow-sm outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
+            :value="chatStore.fallbackMode"
+            @change="
+              chatStore.updateActiveSessionPreferences({
+                fallback_mode: ($event.target as HTMLSelectElement).value as 'manual' | 'auto',
+              })
+            "
+          >
+            <option value="manual">{{ t('chat.fallbackManual') }}</option>
+            <option value="auto">{{ t('chat.fallbackAuto') }}</option>
+          </select>
+          <ChevronDown
+            class="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400"
+          />
+        </div>
       </label>
 
       <!-- Sidebar toggle -->

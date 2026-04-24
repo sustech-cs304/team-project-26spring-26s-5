@@ -301,6 +301,42 @@ class SessionStore:
             await session.refresh(session_row)
             return self._table_to_session(session_row)
 
+    async def clear_invalid_selected_providers(
+        self,
+        valid_provider_ids: set[str],
+    ) -> int:
+        """Clear session-level provider preferences that no longer exist.
+
+        Args:
+            valid_provider_ids: Provider IDs that remain valid after a settings update.
+
+        Returns:
+            Number of sessions whose selected_provider_id was cleared.
+        """
+        async with self._session() as session:
+            statement = select(SessionTable).where(
+                SessionTable.selected_provider_id.is_not(None)
+            )
+            result = await session.exec(statement)
+            session_rows = result.all()
+
+            updated_count = 0
+            for session_row in session_rows:
+                selected_provider_id = session_row.selected_provider_id
+                if (
+                    selected_provider_id is not None
+                    and selected_provider_id not in valid_provider_ids
+                ):
+                    session_row.selected_provider_id = None
+                    session_row.updated_at = _now_utc()
+                    session.add(session_row)
+                    updated_count += 1
+
+            if updated_count > 0:
+                await session.commit()
+
+            return updated_count
+
     async def update_session_title(
         self,
         session_id: str,

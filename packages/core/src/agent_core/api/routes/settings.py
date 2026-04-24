@@ -11,7 +11,7 @@ Architecture: This controller delegates all business logic to
 
 from fastapi import APIRouter, Depends, HTTPException
 
-from agent_core.api.dependencies import get_config, get_profile_service
+from agent_core.api.dependencies import get_config, get_profile_service, get_store
 from agent_core.config import (
     AgentConfig,
     load_llm_settings,
@@ -21,6 +21,7 @@ from agent_core.config import (
 from agent_core.logging_utils import get_logger
 from agent_core.models.llm_settings import LlmSettingsFile
 from agent_core.models.settings import UpdateProfileRequest, UserProfileResponse
+from agent_core.persistence.session_store import SessionStore
 from agent_core.services.profile_service import ProfileService
 
 logger = get_logger("api.settings")
@@ -119,10 +120,15 @@ async def get_llm_runtime_settings(
 async def update_llm_runtime_settings(
     request: LlmSettingsFile,
     config: AgentConfig = Depends(get_config),
+    store: SessionStore = Depends(get_store),
 ) -> LlmSettingsFile:
     """Persist the YAML-backed LLM runtime settings."""
     try:
-        return save_llm_settings(request, config.llm_settings_path)
+        saved_settings = save_llm_settings(request, config.llm_settings_path)
+        await store.clear_invalid_selected_providers(
+            {provider.id for provider in saved_settings.providers}
+        )
+        return saved_settings
     except Exception as exc:
         logger.exception("Failed to update LLM settings: %s", exc)
         raise HTTPException(status_code=500, detail=_ERR_LLM_UPDATE_FAILED) from exc
@@ -131,10 +137,13 @@ async def update_llm_runtime_settings(
 @router.delete("/llm", response_model=LlmSettingsFile)
 async def reset_llm_runtime_settings(
     config: AgentConfig = Depends(get_config),
+    store: SessionStore = Depends(get_store),
 ) -> LlmSettingsFile:
     """Reset the YAML-backed LLM runtime settings to defaults."""
     try:
-        return reset_llm_settings(config.llm_settings_path)
+        reset_settings = reset_llm_settings(config.llm_settings_path)
+        await store.clear_invalid_selected_providers(set())
+        return reset_settings
     except Exception as exc:
         logger.exception("Failed to reset LLM settings: %s", exc)
         raise HTTPException(status_code=500, detail=_ERR_LLM_RESET_FAILED) from exc

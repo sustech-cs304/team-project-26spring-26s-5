@@ -1,15 +1,109 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, ref, toRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Plus, Trash2 } from 'lucide-vue-next'
 import { createDefaultLlmSettings, type LlmSettingsResponse } from '@/api/settings'
 import { useSettingsStore } from '@/stores/settings'
+import SettingsErrorDialog from './SettingsErrorDialog.vue'
+import {
+  normalizeProviderIds,
+  type LlmSettingsValidationIssue,
+  validateLlmSettings,
+} from './llmSettingsValidation'
+import { useSettingsErrorDialog } from './useSettingsErrorDialog'
 
 const { t } = useI18n()
 const settingsStore = useSettingsStore()
 
+const errorDialog = useSettingsErrorDialog(toRef(settingsStore, 'error'), {
+  defaultSummary: () => t('settings.saveErrorSummary'),
+})
+const {
+  visible: errorDialogVisible,
+  summary: errorDialogSummary,
+  hint: errorDialogHint,
+  items: errorDialogItems,
+  close: closeErrorDialog,
+} = errorDialog
+
+function providerReference(
+  issue: Extract<
+    LlmSettingsValidationIssue,
+    | { code: 'provider-id-duplicate' | 'provider-api-key-required' }
+    | {
+        code:
+          | 'provider-base-url-required'
+          | 'provider-model-required'
+          | 'provider-priority-invalid'
+          | 'provider-enabled-required'
+      }
+  >,
+): string {
+  if ('providerName' in issue && issue.providerName) {
+    const providerId = 'providerId' in issue ? issue.providerId : ''
+    return t('settings.extension.providerReferenceNamed', {
+      index: issue.index + 1,
+      name: issue.providerName,
+      id: providerId,
+    })
+  }
+  if ('providerId' in issue && issue.providerId) {
+    return t('settings.extension.providerReferenceId', {
+      index: issue.index + 1,
+      id: issue.providerId,
+    })
+  }
+  return t('settings.extension.providerReferenceUnnamed', {
+    index: issue.index + 1,
+  })
+}
+
+function formatValidationIssue(issue: LlmSettingsValidationIssue): string {
+  switch (issue.code) {
+    case 'provider-id-required':
+      return t('settings.extension.providerIdRequired', {
+        provider: t('settings.extension.providerReferenceUnnamed', {
+          index: issue.index + 1,
+        }),
+      })
+    case 'provider-id-duplicate':
+      return t('settings.extension.providerIdDuplicate', {
+        provider: providerReference(issue),
+        id: issue.providerId,
+      })
+    case 'provider-api-key-required':
+      return t('settings.extension.providerApiKeyRequired', {
+        provider: providerReference(issue),
+      })
+    case 'provider-name-required':
+      return t('settings.extension.providerNameRequired', {
+        provider: t('settings.extension.providerReferenceUnnamed', {
+          index: issue.index + 1,
+        }),
+      })
+    case 'provider-base-url-required':
+      return t('settings.extension.providerBaseUrlRequired', {
+        provider: providerReference(issue),
+      })
+    case 'provider-model-required':
+      return t('settings.extension.providerModelRequired', {
+        provider: providerReference(issue),
+      })
+    case 'provider-priority-invalid':
+      return t('settings.extension.providerPriorityInvalid', {
+        provider: providerReference(issue),
+      })
+    case 'provider-enabled-required':
+      return t('settings.extension.providerEnabledRequired', {
+        provider: providerReference(issue),
+      })
+  }
+}
+
 function cloneSettings(value: LlmSettingsResponse): LlmSettingsResponse {
-  return JSON.parse(JSON.stringify(value)) as LlmSettingsResponse
+  const clonedValue = JSON.parse(JSON.stringify(value)) as LlmSettingsResponse
+  clonedValue.providers = normalizeProviderIds(clonedValue.providers)
+  return clonedValue
 }
 
 const form = ref<LlmSettingsResponse>(cloneSettings(settingsStore.llmSettings))
@@ -27,9 +121,14 @@ const sortedProviders = computed(() =>
 )
 
 function addProvider(): void {
+  const nextIdNumber = form.value.providers.reduce((maxValue, provider) => {
+    const match = /^provider_(\d+)$/.exec(provider.id)
+    if (!match) return maxValue
+    return Math.max(maxValue, Number(match[1]))
+  }, 0)
   const nextPriority = form.value.providers.length
   form.value.providers.push({
-    id: `provider_${nextPriority + 1}`,
+    id: `provider_${nextIdNumber + 1}`,
     name: '',
     priority: nextPriority,
     base_url: '',
@@ -43,7 +142,35 @@ function removeProvider(index: number): void {
   form.value.providers.splice(index, 1)
 }
 
+function removeProviderByReference(
+  providerToRemove: LlmSettingsResponse['providers'][number],
+): void {
+  const providerIndex = form.value.providers.findIndex(
+    (candidate) => candidate === providerToRemove,
+  )
+  if (providerIndex >= 0) {
+    removeProvider(providerIndex)
+  }
+}
+
+function providerRowKey(
+  provider: LlmSettingsResponse['providers'][number],
+  providerIndex: number,
+): string {
+  return `${provider.id || 'provider'}-${provider.priority}-${providerIndex}`
+}
+
 async function handleSave(): Promise<void> {
+  const validationIssues = validateLlmSettings(form.value)
+  if (validationIssues.length > 0) {
+    settingsStore.error = null
+    errorDialog.open(validationIssues.map(formatValidationIssue), {
+      summary: t('settings.extension.validationSummary'),
+      hint: t('settings.extension.validationHint'),
+    })
+    return
+  }
+
   await settingsStore.saveLlmSettings(form.value)
 }
 
@@ -62,7 +189,7 @@ async function handleReset(): Promise<void> {
       <p class="text-sm text-gray-500">{{ t('settings.extension.description') }}</p>
     </div>
 
-    <section class="rounded-xl border border-gray-200 bg-white p-5 space-y-4">
+    <div class="space-y-4">
       <div class="grid gap-4 md:grid-cols-2">
         <label class="space-y-2 text-sm text-gray-700">
           <span class="font-medium">{{ t('settings.extension.temperatureLabel') }}</span>
@@ -97,9 +224,9 @@ async function handleReset(): Promise<void> {
           :placeholder="t('settings.extension.systemPromptPlaceholder')"
         />
       </label>
-    </section>
+    </div>
 
-    <section class="rounded-xl border border-gray-200 bg-white p-5 space-y-4">
+    <div class="space-y-4">
       <div class="flex items-center justify-between gap-4">
         <div>
           <h3 class="text-sm font-semibold text-gray-900">
@@ -125,20 +252,23 @@ async function handleReset(): Promise<void> {
       </div>
 
       <div
-        v-for="provider in sortedProviders"
-        :key="provider.id"
+        v-for="(provider, providerIndex) in sortedProviders"
+        :key="providerRowKey(provider, providerIndex)"
         class="rounded-xl border border-gray-200 p-4 space-y-4"
       >
         <div class="flex items-center justify-between gap-4">
-          <h4 class="text-sm font-semibold text-gray-900">
-            {{ provider.name || provider.id || t('settings.extension.unnamedProvider') }}
-          </h4>
+          <div class="min-w-0">
+            <h4 class="text-sm font-semibold text-gray-900">
+              {{ provider.name || t('settings.extension.unnamedProvider') }}
+            </h4>
+            <p class="mt-1 text-xs text-gray-500">
+              {{ t('settings.extension.providerIdLabel') }}: {{ provider.id }}
+            </p>
+          </div>
           <button
             type="button"
             class="inline-flex items-center gap-2 rounded-lg px-3 py-2 text-sm text-red-600 hover:bg-red-50"
-            @click="
-              removeProvider(form.providers.findIndex((candidate) => candidate.id === provider.id))
-            "
+            @click="removeProviderByReference(provider)"
           >
             <Trash2 class="h-4 w-4" />
             {{ t('common.remove') }}
@@ -146,15 +276,6 @@ async function handleReset(): Promise<void> {
         </div>
 
         <div class="grid gap-4 md:grid-cols-2">
-          <label class="space-y-2 text-sm text-gray-700">
-            <span class="font-medium">{{ t('settings.extension.providerIdLabel') }}</span>
-            <input
-              v-model="provider.id"
-              type="text"
-              class="w-full rounded-lg border border-gray-300 px-3 py-2"
-            />
-          </label>
-
           <label class="space-y-2 text-sm text-gray-700">
             <span class="font-medium">{{ t('settings.extension.providerNameLabel') }}</span>
             <input
@@ -210,7 +331,7 @@ async function handleReset(): Promise<void> {
           </label>
         </div>
       </div>
-    </section>
+    </div>
 
     <div class="flex flex-wrap items-center gap-3">
       <button
@@ -234,9 +355,15 @@ async function handleReset(): Promise<void> {
       <p v-if="settingsStore.successMessage" class="text-sm text-green-600">
         {{ settingsStore.successMessage }}
       </p>
-      <p v-if="settingsStore.error" class="text-sm text-red-600">
-        {{ settingsStore.error }}
-      </p>
     </div>
+
+    <SettingsErrorDialog
+      :visible="errorDialogVisible"
+      :title="t('settings.saveErrorTitle')"
+      :summary="errorDialogSummary"
+      :hint="errorDialogHint"
+      :items="errorDialogItems"
+      @close="closeErrorDialog"
+    />
   </div>
 </template>

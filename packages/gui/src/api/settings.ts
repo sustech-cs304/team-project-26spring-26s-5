@@ -9,6 +9,35 @@ const API_BASE = import.meta.env.VITE_API_BASE_URL || '/api'
 const SETTINGS_ENDPOINT = `${API_BASE}/settings`
 const LLM_SETTINGS_ENDPOINT = `${SETTINGS_ENDPOINT}/llm`
 
+interface ApiErrorDetailItem {
+  msg?: string
+}
+
+async function buildApiError(response: Response, fallbackMessage: string): Promise<Error> {
+  let detailMessage = ''
+
+  try {
+    const payload = (await response.json()) as { detail?: string | ApiErrorDetailItem[] }
+    const detail = payload.detail
+    if (typeof detail === 'string') {
+      detailMessage = detail
+    } else if (Array.isArray(detail)) {
+      detailMessage = detail
+        .map((item) => item.msg?.replace(/^Value error,\s*/, '').trim() ?? '')
+        .filter(Boolean)
+        .join('\n')
+    }
+  } catch {
+    // Fall back to the generic message when the response body is not JSON.
+  }
+
+  if (detailMessage) {
+    return new Error(detailMessage)
+  }
+
+  return new Error(`${fallbackMessage}: ${response.status}`)
+}
+
 /** Sanitised settings response from the backend.
  *
  * Passwords are never returned — only a boolean flag indicates
@@ -75,7 +104,7 @@ export async function getSettings(): Promise<SettingsResponse> {
   })
 
   if (!response.ok) {
-    throw new Error(`Failed to fetch settings: ${response.status}`)
+    throw await buildApiError(response, 'Failed to fetch settings')
   }
 
   return (await response.json()) as SettingsResponse
@@ -98,7 +127,7 @@ export async function updateSettings(request: UpdateSettingsRequest): Promise<Se
   })
 
   if (!response.ok) {
-    throw new Error(`Failed to update settings: ${response.status}`)
+    throw await buildApiError(response, 'Failed to update settings')
   }
 
   return (await response.json()) as SettingsResponse
@@ -117,7 +146,7 @@ export async function resetSettings(): Promise<SettingsResponse> {
   })
 
   if (!response.ok) {
-    throw new Error(`Failed to reset settings: ${response.status}`)
+    throw await buildApiError(response, 'Failed to reset settings')
   }
 
   return (await response.json()) as SettingsResponse
@@ -130,7 +159,7 @@ export async function getLlmSettings(): Promise<LlmSettingsResponse> {
   })
 
   if (!response.ok) {
-    throw new Error(`Failed to fetch LLM settings: ${response.status}`)
+    throw await buildApiError(response, 'Failed to fetch LLM settings')
   }
 
   return (await response.json()) as LlmSettingsResponse
@@ -146,7 +175,7 @@ export async function updateLlmSettings(
   })
 
   if (!response.ok) {
-    throw new Error(`Failed to update LLM settings: ${response.status}`)
+    throw await buildApiError(response, 'Failed to update LLM settings')
   }
 
   return (await response.json()) as LlmSettingsResponse
@@ -159,7 +188,7 @@ export async function resetLlmSettings(): Promise<LlmSettingsResponse> {
   })
 
   if (!response.ok) {
-    throw new Error(`Failed to reset LLM settings: ${response.status}`)
+    throw await buildApiError(response, 'Failed to reset LLM settings')
   }
 
   return (await response.json()) as LlmSettingsResponse

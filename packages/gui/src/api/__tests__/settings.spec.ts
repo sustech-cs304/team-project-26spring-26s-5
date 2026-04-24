@@ -75,7 +75,7 @@ describe('settings API client', () => {
 
     it('throws on non-OK response', async () => {
       mockFetchResponse({ detail: 'Server error' }, 500)
-      await expect(getSettings()).rejects.toThrow('Failed to fetch settings: 500')
+      await expect(getSettings()).rejects.toThrow('Server error')
     })
   })
 
@@ -101,9 +101,7 @@ describe('settings API client', () => {
 
     it('throws on non-OK response', async () => {
       mockFetchResponse({ detail: 'Bad Request' }, 400)
-      await expect(updateSettings({ cas_account: 'x' })).rejects.toThrow(
-        'Failed to update settings: 400',
-      )
+      await expect(updateSettings({ cas_account: 'x' })).rejects.toThrow('Bad Request')
     })
 
     it('serializes null fields in body', async () => {
@@ -135,7 +133,7 @@ describe('settings API client', () => {
 
     it('throws on non-OK response', async () => {
       mockFetchResponse({ detail: 'Server error' }, 500)
-      await expect(resetSettings()).rejects.toThrow('Failed to reset settings: 500')
+      await expect(resetSettings()).rejects.toThrow('Server error')
     })
   })
 
@@ -168,6 +166,23 @@ describe('settings API client', () => {
       expect(mockFetch).toHaveBeenCalledWith(
         expect.stringContaining('/settings/llm'),
         expect.objectContaining({ method: 'DELETE' }),
+      )
+    })
+
+    it('surfaces FastAPI validation details from failed LLM saves', async () => {
+      mockFetchResponse(
+        {
+          detail: [
+            {
+              msg: "Value error, Provider 'provider_2' is enabled but has no API key",
+            },
+          ],
+        },
+        422,
+      )
+
+      await expect(updateLlmSettings(MOCK_LLM_RESPONSE)).rejects.toThrow(
+        "Provider 'provider_2' is enabled but has no API key",
       )
     })
   })
