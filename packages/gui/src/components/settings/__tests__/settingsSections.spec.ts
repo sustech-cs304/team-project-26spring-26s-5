@@ -5,6 +5,7 @@ import { nextTick } from 'vue'
 import DeadlineAlarmSettings from '../DeadlineAlarmSettings.vue'
 import ExtensionServiceSettings from '../ExtensionServiceSettings.vue'
 import { useAlarmStore } from '@/stores/alarm'
+import { useChatStore } from '@/stores/chat'
 import { useSettingsStore } from '@/stores/settings'
 
 vi.mock('vue-i18n', () => ({
@@ -120,5 +121,25 @@ describe('settings section error UX', () => {
 
     expect(wrapper.text()).toContain('Primary')
     expect(wrapper.text()).not.toContain('Backup')
+  })
+
+  it('updates fallback mode from extension settings', async () => {
+    const chatStore = useChatStore()
+    chatStore.fallbackMode = 'manual'
+    const updatePreferences = vi
+      .spyOn(chatStore, 'updateActiveSessionPreferences')
+      .mockImplementation(async (request) => {
+        if (request.fallback_mode) {
+          chatStore.fallbackMode = request.fallback_mode
+        }
+      })
+
+    const wrapper = mount(ExtensionServiceSettings)
+
+    await wrapper.get('[data-testid="fallback-mode-auto"]').trigger('click')
+    await nextTick()
+
+    expect(updatePreferences).toHaveBeenCalledWith({ fallback_mode: 'auto' })
+    expect(chatStore.fallbackMode).toBe('auto')
   })
 })

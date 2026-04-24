@@ -2,7 +2,9 @@
 import { computed, ref, toRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Plus, Trash2 } from 'lucide-vue-next'
+import { FALLBACK_MODES, type FallbackMode } from '@/api/agent'
 import { createDefaultLlmSettings, type LlmSettingsResponse } from '@/api/settings'
+import { useChatStore } from '@/stores/chat'
 import { useSettingsStore } from '@/stores/settings'
 import SettingsErrorDialog from './SettingsErrorDialog.vue'
 import {
@@ -13,6 +15,7 @@ import {
 import { useSettingsErrorDialog } from './useSettingsErrorDialog'
 
 const { t } = useI18n()
+const chatStore = useChatStore()
 const settingsStore = useSettingsStore()
 
 const errorDialog = useSettingsErrorDialog(toRef(settingsStore, 'error'), {
@@ -25,6 +28,34 @@ const {
   items: errorDialogItems,
   close: closeErrorDialog,
 } = errorDialog
+
+const preferenceErrorDialog = useSettingsErrorDialog(toRef(chatStore, 'error'), {
+  defaultSummary: () => t('settings.extension.preferenceSaveFailureSummary'),
+})
+const {
+  visible: preferenceErrorDialogVisible,
+  summary: preferenceErrorDialogSummary,
+  hint: preferenceErrorDialogHint,
+  items: preferenceErrorDialogItems,
+  close: closePreferenceErrorDialog,
+} = preferenceErrorDialog
+
+const fallbackOptions: Array<{
+  value: FallbackMode
+  labelKey: string
+  descriptionKey: string
+}> = [
+  {
+    value: FALLBACK_MODES.MANUAL,
+    labelKey: 'chat.fallbackManual',
+    descriptionKey: 'settings.extension.fallbackManualDescription',
+  },
+  {
+    value: FALLBACK_MODES.AUTO,
+    labelKey: 'chat.fallbackAuto',
+    descriptionKey: 'settings.extension.fallbackAutoDescription',
+  },
+]
 
 function providerReference(
   issue: Extract<
@@ -178,6 +209,13 @@ async function handleReset(): Promise<void> {
   await settingsStore.resetLlmSettingsToDefault()
   form.value = cloneSettings(settingsStore.llmSettings || createDefaultLlmSettings())
 }
+
+async function handleFallbackModeChange(mode: FallbackMode): Promise<void> {
+  if (chatStore.fallbackMode === mode) {
+    return
+  }
+  await chatStore.updateActiveSessionPreferences({ fallback_mode: mode })
+}
 </script>
 
 <template>
@@ -224,6 +262,60 @@ async function handleReset(): Promise<void> {
           :placeholder="t('settings.extension.systemPromptPlaceholder')"
         />
       </label>
+    </div>
+
+    <div class="space-y-4 rounded-xl border border-gray-200 p-4">
+      <div>
+        <h3 class="text-sm font-semibold text-gray-900">
+          {{ t('settings.extension.preferencesTitle') }}
+        </h3>
+        <p class="text-sm text-gray-500">{{ t('settings.extension.preferencesDescription') }}</p>
+      </div>
+
+      <div class="space-y-3">
+        <div>
+          <h4 class="text-sm font-medium text-gray-900">
+            {{ t('settings.extension.fallbackModeLabel') }}
+          </h4>
+          <p class="mt-1 text-sm text-gray-500">
+            {{ t('settings.extension.fallbackModeDescription') }}
+          </p>
+        </div>
+
+        <div class="grid gap-3 md:grid-cols-2">
+          <button
+            v-for="option in fallbackOptions"
+            :key="option.value"
+            :data-testid="`fallback-mode-${option.value}`"
+            type="button"
+            class="rounded-xl border px-4 py-3 text-left transition-colors"
+            :class="
+              chatStore.fallbackMode === option.value
+                ? 'border-blue-300 bg-blue-50 text-blue-700'
+                : 'border-gray-200 bg-white text-gray-700 hover:border-gray-300 hover:bg-gray-50'
+            "
+            @click="handleFallbackModeChange(option.value)"
+          >
+            <div class="text-sm font-semibold">{{ t(option.labelKey) }}</div>
+            <p
+              class="mt-1 text-xs leading-5"
+              :class="
+                chatStore.fallbackMode === option.value ? 'text-blue-600' : 'text-gray-500'
+              "
+            >
+              {{ t(option.descriptionKey) }}
+            </p>
+          </button>
+        </div>
+
+        <p class="text-xs text-gray-500">
+          {{
+            chatStore.activeSessionId
+              ? t('settings.extension.preferencesScopeSession')
+              : t('settings.extension.preferencesScopeNextSession')
+          }}
+        </p>
+      </div>
     </div>
 
     <div class="space-y-4">
@@ -364,6 +456,15 @@ async function handleReset(): Promise<void> {
       :hint="errorDialogHint"
       :items="errorDialogItems"
       @close="closeErrorDialog"
+    />
+
+    <SettingsErrorDialog
+      :visible="preferenceErrorDialogVisible"
+      :title="t('settings.saveErrorTitle')"
+      :summary="preferenceErrorDialogSummary"
+      :hint="preferenceErrorDialogHint"
+      :items="preferenceErrorDialogItems"
+      @close="closePreferenceErrorDialog"
     />
   </div>
 </template>

@@ -59,19 +59,20 @@ if [ ${#EXISTING[@]} -eq 0 ]; then
   exit 0
 fi
 
-echo "The following files and directories will be deleted (shown as file:// URLs):"
+echo "The following root paths will be deleted (showing roots only):"
 for d in "${EXISTING[@]}"; do
-  echo "\n--- Directory: $d ---"
   if [ -d "$d" ]; then
-    find "$d" -mindepth 0 -print0 | while IFS= read -r -d '' f; do
-      printf 'file://%s\n' "$(resolve_abs "$f")"
-    done
+    COUNT=$(find "$d" -mindepth 1 -printf '.' | wc -c || true)
   else
-    printf 'file://%s\n' "$(resolve_abs "$d")"
+    COUNT=1
   fi
+
+  echo
+  echo "--- Path: $d ---"
+  echo "file://$(resolve_abs "$d")"
+  echo "Items to be removed: $COUNT"
 done
 
-echo
 read -r -p "Type 'yes' to confirm deletion of the above paths and all their contents: " CONFIRM
 if [ "$CONFIRM" != "yes" ]; then
   echo "Aborted by user. No changes made."

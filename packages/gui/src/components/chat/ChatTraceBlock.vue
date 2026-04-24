@@ -100,7 +100,7 @@ function traceIcon(step: TraceStep): string {
           <template v-else-if="step.type === TRACE_STEP_TYPES.PROVIDER_SWITCH">
             <span class="text-amber-600 font-bold">{{
               t('chat.trace.providerSwitched', {
-                from: step.fromProviderId || t('chat.providerDefault'),
+                from: step.fromProviderId || t('chat.providerNone'),
                 to: step.toProviderId,
               })
             }}</span>

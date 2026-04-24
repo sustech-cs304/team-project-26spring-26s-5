@@ -1,11 +1,14 @@
 <script setup lang="ts">
-import { ref, computed, nextTick } from 'vue'
+import { ref, computed, nextTick, onMounted } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Send, Paperclip, Square } from 'lucide-vue-next'
 import { useChatStore } from '@/stores/chat'
+import { useSettingsStore } from '@/stores/settings'
+import MenuDropdown from '@/components/common/MenuDropdown.vue'
 
 const { t, locale } = useI18n()
 const chatStore = useChatStore()
+const settingsStore = useSettingsStore()
 
 const inputText = ref('')
 const inputRef = ref<HTMLTextAreaElement | null>(null)
@@ -13,6 +16,28 @@ const showSkillMenu = ref(false)
 
 /** Quick skill pills (first 3 skills). */
 const quickSkills = computed(() => chatStore.skills.slice(0, 3))
+
+const providerOptions = computed(() =>
+  [...settingsStore.llmSettings.providers]
+    .filter((provider) => provider.enabled)
+    .sort((left, right) => left.priority - right.priority),
+)
+
+const selectedProvider = computed(
+  () =>
+    providerOptions.value.find((provider) => provider.id === chatStore.selectedProviderId) ??
+    null,
+)
+
+const selectedProviderLabel = computed(
+  () => selectedProvider.value?.name || selectedProvider.value?.id || t('chat.providerNone'),
+)
+
+onMounted(async () => {
+  if (settingsStore.llmSettings.providers.length === 0) {
+    await settingsStore.loadLlmSettings()
+  }
+})
 
 /**
  * Determine if the `@` at position `atIndex` in `text` is a valid mention trigger.
@@ -83,6 +108,11 @@ function selectSkill(skillId: string, skillName: string) {
     chatStore.activeSession.skill = skillId
   }
   nextTick(() => inputRef.value?.focus())
+}
+
+function selectProvider(providerId: string, closeDropdown: () => void): void {
+  void chatStore.updateActiveSessionPreferences({ selected_provider_id: providerId })
+  closeDropdown()
 }
 
 async function handleSend() {
@@ -178,27 +208,65 @@ function handleKeydown(e: KeyboardEvent) {
       </div>
     </div>
 
-    <!-- Skill Suggestions -->
-    <div
-      v-if="quickSkills.length > 0"
-      class="mt-2.5 flex items-center gap-2 px-1 flex-wrap mx-auto w-full max-w-[920px]"
-    >
-      <span class="text-[10px] font-semibold text-gray-400 uppercase tracking-wider"
-        >{{ t('chat.skills') }}:</span
-      >
-      <button
-        v-for="skill in quickSkills"
-        :key="skill.id"
-        class="text-[10px] font-semibold px-2.5 py-1 rounded-full transition-colors duration-150 cursor-pointer"
-        :class="
-          chatStore.activeSession?.skill === skill.id
-            ? 'bg-blue-600 text-white'
-            : 'text-blue-600 bg-blue-50 hover:bg-blue-100'
-        "
-        @click="selectSkill(skill.id, skill.name)"
-      >
-        @{{ skill.name }}
-      </button>
+    <div class="mt-2.5 mx-auto flex w-full max-w-[920px] flex-wrap items-center gap-2 px-1">
+      <div class="mr-2 flex items-center gap-2">
+        <span class="text-[10px] font-semibold uppercase tracking-wider text-gray-400"
+          >{{ t('chat.providerLabel') }}:</span
+        >
+        <MenuDropdown
+          v-if="providerOptions.length > 0"
+          :label="selectedProviderLabel"
+          button-class="border border-gray-200 bg-white px-2.5 py-1 text-[11px] font-semibold shadow-sm hover:border-blue-300"
+          menu-class="min-w-[12rem]"
+          menu-placement="top"
+        >
+          <template #label>
+            <span :class="selectedProvider ? 'text-gray-700' : 'text-red-600'">
+              {{ selectedProviderLabel }}
+            </span>
+          </template>
+          <template #default="{ closeDropdown }">
+            <button
+              v-for="provider in providerOptions"
+              :key="provider.id"
+              class="w-full px-3 py-2 text-left text-sm transition-colors"
+              :class="
+                chatStore.selectedProviderId === provider.id
+                  ? 'bg-blue-50 font-medium text-blue-600'
+                  : 'text-gray-700 hover:bg-gray-50'
+              "
+              @click="selectProvider(provider.id, closeDropdown)"
+            >
+              {{ provider.name || provider.id }}
+            </button>
+          </template>
+        </MenuDropdown>
+        <span
+          v-else
+          class="rounded-full border border-red-200 bg-red-50 px-2.5 py-1 text-[11px] font-semibold text-red-600"
+        >
+          {{ t('chat.providerNone') }}
+        </span>
+      </div>
+
+      <template v-if="quickSkills.length > 0">
+        <span class="text-[10px] font-semibold uppercase tracking-wider text-gray-400"
+          >{{ t('chat.skills') }}:</span
+        >
+        <button
+          v-for="skill in quickSkills"
+          :key="skill.id"
+          class="rounded-full px-2.5 py-1 text-[10px] font-semibold transition-colors duration-150 cursor-pointer"
+          :class="
+            chatStore.activeSession?.skill === skill.id
+              ? 'bg-blue-600 text-white'
+              : 'bg-blue-50 text-blue-600 hover:bg-blue-100'
+          "
+          @click="selectSkill(skill.id, skill.name)"
+        >
+          @{{ skill.name }}
+        </button>
+      </template>
     </div>
   </div>
 </template>
