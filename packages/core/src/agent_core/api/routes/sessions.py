@@ -1,5 +1,7 @@
 """Session management routes — CRUD for chat sessions."""
 
+from typing import Literal
+
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
@@ -15,6 +17,11 @@ from agent_core.persistence.session_store import SessionStore
 from agent_core.services.conversation_tree_service import ConversationTreeService
 
 router = APIRouter(prefix="/sessions", tags=["sessions"])
+
+type TerminalPartialResponseStatus = Literal[
+    MessageStatus.INTERRUPTED,
+    MessageStatus.FAILED,
+]
 
 
 class CreateSessionRequest(BaseModel):
@@ -52,7 +59,7 @@ class PersistPartialResponseRequest(BaseModel):
 
     user_message: str
     assistant_content: str = ""
-    assistant_status: MessageStatus
+    assistant_status: TerminalPartialResponseStatus
 
 
 class SelectVersionRequest(BaseModel):

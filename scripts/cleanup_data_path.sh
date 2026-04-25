@@ -44,7 +44,7 @@ CANDIDATES=()
 if [[ "$DATA_PATH" = /* ]]; then
   CANDIDATES+=("$DATA_PATH")
 else
-  CANDIDATES+=("$REPO_ROOT/$DATA_PATH" "$REPO_ROOT/packages/cli/$DATA_PATH" "$REPO_ROOT/core/$DATA_PATH")
+  CANDIDATES+=("$REPO_ROOT/$DATA_PATH" "$REPO_ROOT/packages/cli/$DATA_PATH" "$REPO_ROOT/packages/core/$DATA_PATH")
 fi
 
 EXISTING=()

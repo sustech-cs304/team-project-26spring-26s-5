@@ -207,6 +207,26 @@ class TestInterruptSession:
         data = response.json()
         assert data["messages"][1]["status"] == "failed"
 
+    def test_partial_response_rejects_completed_status(
+        self, client: TestClient
+    ) -> None:
+        create_resp = client.post("/sessions", json={"title": "Completed"})
+        session_id = create_resp.json()["id"]
+
+        response = client.post(
+            f"/sessions/{session_id}/partial-response",
+            json={
+                "user_message": "hello",
+                "assistant_content": "partial answer",
+                "assistant_status": "completed",
+            },
+        )
+
+        assert response.status_code == 422
+        detail = response.json()["detail"]
+        assert any("interrupted" in str(item) for item in detail)
+        assert any("failed" in str(item) for item in detail)
+
 
 class TestChatWithSession:
     """Test that chat endpoint accepts session_id."""

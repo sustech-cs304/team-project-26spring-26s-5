@@ -16,10 +16,9 @@ const props = defineProps<{
   isLast: boolean
 }>()
 
-const { t } = useI18n()
+const { t, locale } = useI18n()
 const chatStore = useChatStore()
 const settingsStore = useSettingsStore()
-const { locale } = useI18n()
 
 const md = new MarkdownIt({ html: true, breaks: true, linkify: true })
 const isEditing = ref(false)

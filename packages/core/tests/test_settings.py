@@ -5,6 +5,7 @@ Covers: encryption, ProfileStore, ProfileService, and settings API endpoints.
 
 import os
 from pathlib import Path
+from unittest.mock import patch
 
 import pytest
 import yaml
@@ -469,6 +470,51 @@ class TestSettingsEndpoints:
         get_data = get_response.json()
         assert get_data["system_prompt"] == "Configured prompt"
         assert get_data["providers"][0]["api_key"] == "primary-key"
+
+    def test_put_llm_settings_invalid_enabled_provider_returns_422(
+        self, client: TestClient
+    ) -> None:
+        response = client.put(
+            "/settings/llm",
+            json={
+                "temperature": 0.4,
+                "max_iterations": 6,
+                "providers": [
+                    {
+                        "id": "primary",
+                        "name": "Primary",
+                        "priority": 0,
+                        "base_url": "https://primary.example/v1",
+                        "api_key": "",
+                        "model": "primary-model",
+                        "enabled": True,
+                    }
+                ],
+            },
+        )
+
+        assert response.status_code == 422
+        detail = response.json()["detail"]
+        assert any("has no API key" in str(item) for item in detail)
+
+    def test_put_llm_settings_unexpected_failure_returns_500(
+        self, client: TestClient
+    ) -> None:
+        with patch(
+            "agent_core.api.routes.settings.save_llm_settings",
+            side_effect=RuntimeError("boom"),
+        ):
+            response = client.put(
+                "/settings/llm",
+                json={
+                    "temperature": 0.4,
+                    "max_iterations": 6,
+                    "providers": [],
+                },
+            )
+
+        assert response.status_code == 500
+        assert response.json() == {"detail": "Failed to update LLM settings"}
 
     def test_get_llm_settings_normalizes_malformed_provider_ids(
         self, fresh_encryption_key: str, tmp_path: Path

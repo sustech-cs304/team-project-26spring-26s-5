@@ -10,6 +10,7 @@ Architecture: This controller delegates all business logic to
 """
 
 from fastapi import APIRouter, Depends, HTTPException
+from pydantic import ValidationError
 
 from agent_core.api.dependencies import get_config, get_profile_service, get_store
 from agent_core.config import (
@@ -129,6 +130,18 @@ async def update_llm_runtime_settings(
             {provider.id for provider in saved_settings.providers}
         )
         return saved_settings
+    except ValidationError as exc:
+        raise HTTPException(
+            status_code=422,
+            detail=[
+                {
+                    "loc": list(error["loc"]),
+                    "msg": error["msg"],
+                    "type": error["type"],
+                }
+                for error in exc.errors()
+            ],
+        ) from exc
     except Exception as exc:
         logger.exception("Failed to update LLM settings: %s", exc)
         raise HTTPException(status_code=500, detail=_ERR_LLM_UPDATE_FAILED) from exc
