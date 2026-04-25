@@ -27,6 +27,7 @@ const MOCK_LLM_RESPONSE: LlmSettingsResponse = {
   temperature: 0.4,
   max_iterations: 8,
   system_prompt: 'Configured prompt',
+  debug_mode: true,
   providers: [
     {
       id: 'primary',

@@ -139,7 +139,10 @@ class TestConversationTreeService:
         llm = AsyncMock()
         llm.ainvoke = AsyncMock(
             return_value=AIMessage(
-                content="(<think>The user wants me to generate a short title</think>)\nReasoning leak bug"
+                content=(
+                    "(<think>The user wants me to generate a short title</think>)\n"
+                    "Reasoning leak bug"
+                )
             )
         )
 

@@ -44,6 +44,7 @@ class LlmSettingsFile(BaseModel):
     temperature: float = DEFAULT_TEMPERATURE
     max_iterations: int = DEFAULT_MAX_ITERATIONS
     system_prompt: str = DEFAULT_SYSTEM_PROMPT
+    debug_mode: bool = False
     providers: list[ProviderSettings] = Field(default_factory=list)
 
     @model_validator(mode="before")

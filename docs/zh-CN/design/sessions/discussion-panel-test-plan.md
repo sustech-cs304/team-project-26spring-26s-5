@@ -9,8 +9,8 @@
 | F1 | 生成中点击中止 | `AbortController` 生效，当前消息显示 interrupted 灰色提示 |
 | F2 | 生成中输入框继续编辑下一条消息 | 输入内容保留，发送按钮切为中止按钮，当前生成不丢草稿 |
 | F2b | 输入框已有草稿时点击中止 | 仅中止流式输出，草稿不发送且继续保留 |
-| F3 | debug 关闭 | trace 仅显示工具名摘要，系统消息隐藏 |
-| F4 | debug 开启 | trace 可展开输入输出，系统消息与 prompt 注入可见 |
+| F3 | debug 关闭 | trace 仅显示工具名摘要，合成 system prompt 消息隐藏 |
+| F4 | debug 开启 | trace 可展开输入输出，顶部显示当前 skill/default system prompt |
 | F5 | 首轮完成后自动标题生成 | header 与 sidebar 显示新标题，允许手工覆盖 |
 | F6 | blank session 连续点加号 | session 数量不增长，复用同一 blank session |
 | F7 | 编辑历史 user 消息 | 旧链保留，新链成为当前叶子 |
@@ -34,8 +34,8 @@
 | B5 | 编辑历史 user 节点 | 原链保留，新链 leaf 更新为新分支 |
 | B6 | retry assistant 节点 | 新 assistant sibling 创建成功，版本组编号正确 |
 | B7 | 获取 session detail | 返回节点树、当前 leaf、默认展示路径和标题 |
-| B8 | debug=false 获取 session | 系统消息与敏感 trace 字段默认隐藏 |
-| B9 | debug=true 获取 session | 系统消息与 tool I/O 完整返回 |
+| B8 | 保存 `debug_mode=false` 的 LLM 设置 | `GET /settings/llm` 回读为 false，前端默认隐藏 system prompt 与 tool I/O |
+| B9 | 保存 `debug_mode=true` 的 LLM 设置 | `GET /settings/llm` 回读为 true，前端可展示 system prompt 与 tool I/O |
 | B10 | 中断后发送新消息 | 不走 resume API，而是直接在当前上下文上创建新的 user/assistant 节点 |
 | B11 | provider 设置 API | 能保存 provider 名称、uri、token 引用、model、顺序、enabled |
 | B12 | 无 token 输出即 provider 失败且 auto fallback 开启 | 当前节点直接切到新 provider 完成生成，并写入 provider_switch trace |
@@ -67,7 +67,7 @@
 | S1 | 编辑消息内容中包含 HTML/脚本 | 构造恶意 markdown/html | 渲染仍经过 DOMPurify，前端不执行脚本 |
 | S2 | provider 配置注入非法 base_url | 提交恶意 URL / 空 key | 后端校验失败，不污染全局 provider 列表 |
 | S3 | 中断请求与正常完成并发到达 | 人工制造竞态 | 最终状态只能是 completed 或 interrupted 其一，不能双写 |
-| S4 | 非 debug 用户读取系统消息 | 请求 session detail | 默认响应不返回敏感 prompt/trace 细节 |
+| S4 | 非 debug 用户查看对话 | 打开 discussion panel | 默认界面不展示 system prompt 与 tool I/O 细节 |
 | S5 | blank session 高频新建 | 循环触发 new session | 数据库中空白 session 数量不超过 1 |
 | S6 | YAML 明文密钥写入正确性 | 保存 provider 后检查 `output/llm_settings.yaml` | 明文 `api_key` 正确落盘并可被后端读取 |
 | S7 | 旧 LLM env 变量残留干扰 | 同时设置 env 与 YAML | 运行时以 YAML 为准，不出现来源混用 |

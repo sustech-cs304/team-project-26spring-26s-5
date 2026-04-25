@@ -12,6 +12,7 @@ const settingsStore = useSettingsStore()
 defineProps<{
   steps: TraceStep[]
   loopActive: boolean
+  debugEnabled: boolean
 }>()
 
 const providerNameById = computed(() => {
@@ -96,19 +97,41 @@ function traceIcon(step: TraceStep): string {
             <span class="text-gray-600 break-words">{{ step.content }}</span>
           </template>
           <template v-else-if="step.type === TRACE_STEP_TYPES.TOOL_START">
-            <span class="font-bold text-gray-700">{{ t('chat.trace.call') }} </span>
-            <span class="text-blue-600 font-semibold">{{ step.name }}</span>
-            <pre
-              class="mt-1 text-xs text-green-700 bg-gray-50 p-2 rounded-md border border-gray-100 overflow-x-auto"
-              >{{ JSON.stringify(step.input, null, 2) }}</pre
-            >
+            <div class="space-y-1">
+              <div>
+                <span class="font-bold text-gray-700">{{ t('chat.trace.call') }} </span>
+                <span class="text-blue-600 font-semibold">{{ step.name }}</span>
+              </div>
+              <details v-if="debugEnabled" class="rounded-md border border-gray-100 bg-gray-50">
+                <summary
+                  class="cursor-pointer px-2 py-1 text-xs font-medium text-gray-500 select-none"
+                >
+                  {{ t('chat.trace.toolInputDetails') }}
+                </summary>
+                <pre class="border-t border-gray-100 p-2 text-xs text-green-700 overflow-x-auto">{{
+                  JSON.stringify(step.input, null, 2)
+                }}</pre>
+              </details>
+            </div>
           </template>
           <template v-else-if="step.type === TRACE_STEP_TYPES.TOOL_END">
-            <span class="font-bold text-gray-700">{{ t('chat.trace.result') }} </span>
-            <div
-              class="mt-1 text-xs text-gray-600 bg-gray-50 p-2 rounded-md border border-gray-100 max-h-32 overflow-y-auto whitespace-pre-wrap"
-            >
-              {{ step.output }}
+            <div class="space-y-1">
+              <div>
+                <span class="font-bold text-gray-700">{{ t('chat.trace.result') }} </span>
+                <span class="text-blue-600 font-semibold">{{ step.name }}</span>
+              </div>
+              <details v-if="debugEnabled" class="rounded-md border border-gray-100 bg-gray-50">
+                <summary
+                  class="cursor-pointer px-2 py-1 text-xs font-medium text-gray-500 select-none"
+                >
+                  {{ t('chat.trace.toolOutputDetails') }}
+                </summary>
+                <div
+                  class="max-h-32 overflow-y-auto whitespace-pre-wrap border-t border-gray-100 p-2 text-xs text-gray-600"
+                >
+                  {{ step.output }}
+                </div>
+              </details>
             </div>
           </template>
           <template v-else-if="step.type === TRACE_STEP_TYPES.LOOP_START">

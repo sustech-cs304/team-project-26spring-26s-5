@@ -44,6 +44,7 @@ export type WidgetType = (typeof WIDGET_TYPES)[keyof typeof WIDGET_TYPES]
 export const MESSAGE_ROLES = {
   USER: 'user',
   ASSISTANT: 'assistant',
+  SYSTEM: 'system',
 } as const
 
 export type MessageRole = (typeof MESSAGE_ROLES)[keyof typeof MESSAGE_ROLES]

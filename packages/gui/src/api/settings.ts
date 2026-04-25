@@ -76,6 +76,7 @@ export interface LlmSettingsResponse {
   temperature: number
   max_iterations: number
   system_prompt: string
+  debug_mode: boolean
   providers: LlmProviderSettings[]
 }
 
@@ -87,6 +88,7 @@ export function createDefaultLlmSettings(): LlmSettingsResponse {
     max_iterations: 10,
     system_prompt:
       'You are a helpful AI assistant. You can use tools to help answer questions. When you need to perform calculations, use the available calculator tools.',
+    debug_mode: false,
     providers: [],
   }
 }

@@ -6,6 +6,7 @@ import DOMPurify from 'dompurify'
 import { Check, ChevronLeft, ChevronRight, Pencil, RotateCcw, X } from 'lucide-vue-next'
 import { useChatStore } from '@/stores/chat'
 import { MESSAGE_STATUSES } from '@/stores/chatConstants'
+import { useSettingsStore } from '@/stores/settings'
 import type { ChatMessage } from '@/stores/chatTypes'
 import ChatToolBadges from './ChatToolBadges.vue'
 import ChatTraceBlock from './ChatTraceBlock.vue'
@@ -17,6 +18,7 @@ const props = defineProps<{
 
 const { t } = useI18n()
 const chatStore = useChatStore()
+const settingsStore = useSettingsStore()
 const { locale } = useI18n()
 
 const md = new MarkdownIt({ html: true, breaks: true, linkify: true })
@@ -65,6 +67,7 @@ const canGoToNextVersion = computed(
 const canEditMessage = computed(() => !!props.msg.canEdit && !chatStore.isLoading)
 
 const canRetryMessage = computed(() => !!props.msg.canRetry && !chatStore.isLoading)
+const isDebugEnabled = computed(() => settingsStore.llmSettings.debug_mode)
 
 watch(
   () => props.msg.content,
@@ -177,6 +180,7 @@ async function retryMessage(): Promise<void> {
       v-if="msg.traceSteps && msg.traceSteps.length > 0 && msg.role === 'assistant'"
       :steps="msg.traceSteps"
       :loop-active="!!msg.loopActive"
+      :debug-enabled="isDebugEnabled"
       class="mb-2 w-full max-w-[72%]"
     />
 
@@ -189,7 +193,9 @@ async function retryMessage(): Promise<void> {
           ? 'bg-slate-50 border border-slate-200 text-slate-900 rounded-2xl shadow-md'
           : msg.role === 'user'
             ? 'bg-blue-600 text-white rounded-2xl rounded-tr-sm shadow-sm'
-            : 'bg-white border border-gray-100 shadow-sm text-gray-800 rounded-2xl rounded-tl-sm'
+            : msg.role === 'system'
+              ? 'bg-amber-50 border border-amber-200 text-amber-950 rounded-2xl rounded-tl-sm shadow-sm'
+              : 'bg-white border border-gray-100 shadow-sm text-gray-800 rounded-2xl rounded-tl-sm'
       "
     >
       <template v-if="isEditing">
@@ -218,6 +224,11 @@ async function retryMessage(): Promise<void> {
       </template>
       <template v-if="msg.role === 'user'">
         <div v-if="!isEditing" class="whitespace-pre-wrap leading-7 [word-break:break-word]">
+          {{ msg.content }}
+        </div>
+      </template>
+      <template v-else-if="msg.role === 'system'">
+        <div class="whitespace-pre-wrap text-sm leading-6 [word-break:break-word]">
           {{ msg.content }}
         </div>
       </template>

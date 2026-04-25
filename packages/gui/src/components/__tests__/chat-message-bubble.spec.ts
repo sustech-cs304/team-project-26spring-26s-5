@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 import ChatMessageBubble from '@/components/chat/ChatMessageBubble.vue'
 import { useChatStore } from '@/stores/chat'
+import { useSettingsStore } from '@/stores/settings'
 import { MESSAGE_ROLES } from '@/stores/chatConstants'
 import type { ChatMessage } from '@/stores/chatTypes'
 
@@ -53,6 +54,8 @@ function buildUserMessage(): ChatMessage {
 describe('ChatMessageBubble', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
+    const settingsStore = useSettingsStore()
+    settingsStore.llmSettings.debug_mode = false
   })
 
   it('renders pager-style version controls and switches to adjacent versions', async () => {
@@ -129,5 +132,28 @@ describe('ChatMessageBubble', () => {
     expect(wrapper.get('[data-testid="message-bubble"]').classes()).toContain('border')
     expect(wrapper.find('textarea').exists()).toBe(true)
     expect(wrapper.text()).toContain('chat.saveEdit')
+  })
+
+  it('renders synthetic system messages with the system bubble styling', () => {
+    const wrapper = mount(ChatMessageBubble, {
+      props: {
+        msg: {
+          id: 'system-1',
+          role: MESSAGE_ROLES.SYSTEM,
+          content: 'System prompt content',
+          timestamp: new Date('2026-04-25T00:00:00Z'),
+        },
+        isLast: false,
+      },
+      global: {
+        stubs: {
+          ChatToolBadges: true,
+          ChatTraceBlock: true,
+        },
+      },
+    })
+
+    expect(wrapper.get('[data-testid="message-bubble"]').classes()).toContain('bg-amber-50')
+    expect(wrapper.text()).toContain('System prompt content')
   })
 })

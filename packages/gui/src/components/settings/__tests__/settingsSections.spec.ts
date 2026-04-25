@@ -44,6 +44,7 @@ describe('settings section error UX', () => {
       temperature: 0,
       max_iterations: 10,
       system_prompt: 'prompt',
+      debug_mode: false,
       providers: [
         {
           id: 'provider_1',
@@ -74,6 +75,7 @@ describe('settings section error UX', () => {
       temperature: 0,
       max_iterations: 10,
       system_prompt: 'prompt',
+      debug_mode: false,
       providers: [
         {
           id: 'duplicate_id',
@@ -129,6 +131,7 @@ describe('settings section error UX', () => {
       temperature: 0,
       max_iterations: 10,
       system_prompt: 'prompt',
+      debug_mode: false,
       providers: [
         {
           id: 'provider_1',

@@ -25,7 +25,7 @@
 | 编辑历史消息时当前仍在生成 | 先中止当前生成，再从被编辑节点重新生成新分支 |
 | retry 非叶子节点 | 基于该 assistant 的父节点创建同级新版本，并切到新版本 |
 | 编辑产生多个分支版本 | 与 retry 产生的多版本一样，统一进入同一个版本组并支持左右切换 |
-| debug 关闭 | 系统消息、prompt 注入、工具输入输出细节不展示 |
+| debug 关闭 | 前端隐藏合成的系统消息，以及 trace 中的工具输入输出细节 |
 | 输入框已有草稿时点击“中止” | 仅中止当前生成，草稿保持不变且不触发发送 |
 | 用户主动中止后 | 不提供 Resume API；中断消息以半成品版本保留，下次用户发送新消息时基于当前上下文继续 |
 | provider 切换发生在会话中 | 切换结果写入当前 session，后续生成默认沿用该 provider |
@@ -40,7 +40,7 @@
 	→ ChatInputBox 触发 useChatStore.sendMessage(draft, sessionId, providerId)
 	→ frontend 创建 user 节点 + assistant 占位节点
 	→ POST /chat/stream
-			 body: { session_id, parent_node_id, provider_id, message, skill, debug, fallback_mode }
+			 body: { session_id, parent_node_id, provider_id, message, skill, fallback_mode }
 	→ backend route → ChatSessionService.start_generation(...)
 	→ ReactAgent.stream(...)
 	→ SSE 返回 token/thinking/tool/error/interrupted/completed/title_suggestion/provider_switch 事件
@@ -73,15 +73,15 @@
 ### 2.4 多 API 源与 debug
 
 ```text
-用户在全局设置中管理 provider 列表、名称、uri、token 与降级顺序
+用户在全局设置中管理 provider 列表、名称、uri、token、debug_mode 与降级顺序
 	→ frontend settings store 保存 providers / debug_mode
-	→ PUT /settings/providers
+	→ PUT /settings/llm
 	→ backend 将 provider 配置与 LLM 通用设置持久化到 `output/llm_settings.yaml`
 
 用户在对话面板通过 Provider Selector 为当前 session 选择 provider
 	→ PATCH /sessions/{id}/preferences { selected_provider_id, fallback_mode }
 	→ backend 持久化当前 session 的 selected_provider_id / fallback_mode
-	→ 后续所有 /chat/stream 请求显式传递 provider_id 与 debug
+	→ 后续所有 /chat/stream 请求显式传递 provider_id；debug_mode 由前端本地决定是否展示 system prompt 与 tool I/O
 ```
 
 ## 3. 架构与数据模型计划
@@ -90,7 +90,7 @@
 
 - 用 SQLModel 替换现有手写 `aiosqlite` session store，不做旧数据迁移。
 - 会话层至少拆出 `ChatSessionRecord`、`ChatNodeRecord`、`ChatBranchPreferenceRecord`、`ProviderProfileRecord`。
-- `ChatSessionRecord` 保存 `current_leaf_id`、`blank_state`、`selected_provider_id`、`debug_mode`。
+- 当前实现中，`ChatSessionRecord` 保存 `current_leaf_id` 与会话级 provider/fallback 偏好；`debug_mode` 作为全局 LLM runtime 设置保存在 `output/llm_settings.yaml`。
 - `ChatSessionRecord` 额外保存 `fallback_mode`，值为 `manual` 或 `auto`。
 - `ChatNodeRecord` 用 UUID 主键，核心字段包括 `parent_id`、`role`、`content`、`status`、`branch_group_id`、`version_index`、`trace_payload`、`error_payload`。
 - `ChatNodeRecord` 不引入 Resume 状态机；中断后的半成品消息直接作为普通历史节点保存，只通过 `status=interrupted` 区分。
@@ -149,6 +149,7 @@ providers:
 - 后端配置从单一 `.env` 映射升级为 YAML provider 列表，支持手动选择和自动降级顺序。
 - 后端配置从单一 `.env` 映射升级为 `output/llm_settings.yaml`，作为 provider 与 LLM 通用参数的唯一真实来源。
 - 前端设置页新增 debug 开关、provider 管理列表、provider 名称编辑、base_url/token/model 配置。
+- 当前 debug 开关是全局设置：开启后在对话列表顶部插入合成的 system prompt 消息，并允许在 trace 中展开工具输入输出详情。
 - 前端设置页新增 temperature、max_iterations、system_prompt 编辑项。
 - 设置页中的 provider 管理列表支持拖拽调整顺序；保存后写回 `output/llm_settings.yaml` 中各 provider 的 `priority`。
 - 对话面板新增 provider selector，下拉项展示 provider 名称，并允许为当前 session 选择“自动降级”。

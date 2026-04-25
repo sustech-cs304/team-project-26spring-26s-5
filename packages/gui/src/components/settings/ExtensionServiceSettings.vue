@@ -322,6 +322,18 @@ async function handleFallbackModeChange(mode: FallbackMode): Promise<void> {
           :placeholder="t('settings.extension.systemPromptPlaceholder')"
         />
       </label>
+
+      <label
+        class="flex items-start gap-3 rounded-xl border border-gray-200 bg-white px-4 py-3 text-sm text-gray-700"
+      >
+        <input v-model="form.debug_mode" type="checkbox" class="mt-1 rounded border-gray-300" />
+        <span class="space-y-1">
+          <span class="block font-medium">{{ t('settings.extension.debugModeLabel') }}</span>
+          <span class="block text-sm text-gray-500">
+            {{ t('settings.extension.debugModeDescription') }}
+          </span>
+        </span>
+      </label>
     </div>
 
     <div class="space-y-4 rounded-xl border border-gray-200 p-4">

@@ -26,6 +26,7 @@ vi.mock('@/api/settings', () => ({
     temperature: 0,
     max_iterations: 10,
     system_prompt: 'Default prompt',
+    debug_mode: false,
     providers: [],
   })),
   getLlmSettings: vi.fn(),
@@ -70,6 +71,7 @@ const MOCK_LLM_SETTINGS = {
   temperature: 0.3,
   max_iterations: 6,
   system_prompt: 'Configured prompt',
+  debug_mode: true,
   providers: [],
 }
 
@@ -99,6 +101,7 @@ describe('useSettingsStore', () => {
       temperature: 0,
       max_iterations: 10,
       system_prompt: 'Default prompt',
+      debug_mode: false,
       providers: [],
     })
     expect(store.isLoading).toBe(false)
