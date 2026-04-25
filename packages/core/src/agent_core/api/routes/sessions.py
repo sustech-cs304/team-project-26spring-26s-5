@@ -3,7 +3,7 @@
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
-from agent_core.api.dependencies import get_store
+from agent_core.api.dependencies import get_conversation_tree_service, get_store
 from agent_core.models.session import (
     FallbackMode,
     MessageStatus,
@@ -12,6 +12,7 @@ from agent_core.models.session import (
     SessionSummary,
 )
 from agent_core.persistence.session_store import SessionStore
+from agent_core.services.conversation_tree_service import ConversationTreeService
 
 router = APIRouter(prefix="/sessions", tags=["sessions"])
 
@@ -54,6 +55,18 @@ class PersistPartialResponseRequest(BaseModel):
     assistant_status: MessageStatus
 
 
+class SelectVersionRequest(BaseModel):
+    """Request body for switching the selected version in a group."""
+
+    node_id: str
+
+
+class EditNodeRequest(BaseModel):
+    """Request body for editing a user or assistant node."""
+
+    content: str
+
+
 @router.get("", response_model=list[SessionSummary])
 async def list_sessions(
     store: SessionStore = Depends(get_store),
@@ -89,13 +102,13 @@ async def create_session(
 @router.get("/{session_id}", response_model=SessionDetail)
 async def get_session(
     session_id: str,
-    store: SessionStore = Depends(get_store),
+    tree_service: ConversationTreeService = Depends(get_conversation_tree_service),
 ) -> SessionDetail:
     """Get a session with its full message history.
 
     Args:
         session_id: The session UUID.
-        store: Injected SessionStore.
+        tree_service: Injected ConversationTreeService.
 
     Returns:
         SessionDetail with session info and messages.
@@ -103,7 +116,7 @@ async def get_session(
     Raises:
         HTTPException: 404 if session not found.
     """
-    detail = await store.get_session_detail(session_id)
+    detail = await tree_service.build_session_detail(session_id)
     if detail is None:
         raise HTTPException(status_code=404, detail="Session not found")
     return detail
@@ -166,13 +179,20 @@ async def interrupt_session(
     session_id: str,
     request: InterruptSessionRequest,
     store: SessionStore = Depends(get_store),
+    tree_service: ConversationTreeService = Depends(get_conversation_tree_service),
 ) -> SessionDetail:
     """Persist an interrupted user/assistant exchange."""
-    detail = await store.persist_interrupted_messages(
+    detail = await tree_service.persist_stream_terminal_state(
         session_id,
-        request.user_message,
         request.assistant_content,
+        MessageStatus.INTERRUPTED,
     )
+    if detail is None:
+        detail = await store.persist_interrupted_messages(
+            session_id,
+            request.user_message,
+            request.assistant_content,
+        )
     if detail is None:
         raise HTTPException(status_code=404, detail="Session not found")
     return detail
@@ -183,14 +203,91 @@ async def persist_partial_response(
     session_id: str,
     request: PersistPartialResponseRequest,
     store: SessionStore = Depends(get_store),
+    tree_service: ConversationTreeService = Depends(get_conversation_tree_service),
 ) -> SessionDetail:
     """Persist partial assistant output with an explicit terminal status."""
-    detail = await store.persist_partial_response(
+    detail = await tree_service.persist_stream_terminal_state(
         session_id,
-        request.user_message,
         request.assistant_content,
         request.assistant_status,
     )
     if detail is None:
+        detail = await store.persist_partial_response(
+            session_id,
+            request.user_message,
+            request.assistant_content,
+            request.assistant_status,
+        )
+    if detail is None:
         raise HTTPException(status_code=404, detail="Session not found")
+    return detail
+
+
+@router.patch(
+    "/{session_id}/version-groups/{version_group_id}/select",
+    response_model=SessionDetail,
+)
+async def select_version(
+    session_id: str,
+    version_group_id: str,
+    request: SelectVersionRequest,
+    tree_service: ConversationTreeService = Depends(get_conversation_tree_service),
+) -> SessionDetail:
+    """Switch the selected node in a version group."""
+    try:
+        detail = await tree_service.select_version(
+            session_id,
+            version_group_id,
+            request.node_id,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    if detail is None:
+        raise HTTPException(status_code=404, detail="Session not found")
+    return detail
+
+
+@router.post(
+    "/{session_id}/nodes/{assistant_node_id}/retry",
+    response_model=SessionDetail,
+)
+async def retry_assistant(
+    session_id: str,
+    assistant_node_id: str,
+    tree_service: ConversationTreeService = Depends(get_conversation_tree_service),
+) -> SessionDetail:
+    """Create a new assistant retry version and make it current."""
+    try:
+        detail = await tree_service.retry_assistant(session_id, assistant_node_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    if detail is None:
+        raise HTTPException(status_code=404, detail="Session or node not found")
+    return detail
+
+
+@router.patch(
+    "/{session_id}/nodes/{node_id}/edit",
+    response_model=SessionDetail,
+)
+async def edit_node(
+    session_id: str,
+    node_id: str,
+    request: EditNodeRequest,
+    tree_service: ConversationTreeService = Depends(get_conversation_tree_service),
+) -> SessionDetail:
+    """Create a new edited version for a user or assistant node."""
+    try:
+        detail = await tree_service.edit_node(
+            session_id,
+            node_id,
+            request.content,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    if detail is None:
+        raise HTTPException(status_code=404, detail="Session or node not found")
     return detail

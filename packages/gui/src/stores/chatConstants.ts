@@ -76,6 +76,7 @@ export const MESSAGE_STATUSES = {
   COMPLETED: 'completed',
   INTERRUPTED: 'interrupted',
   FAILED: 'failed',
+  STREAMING: 'streaming',
 } as const
 
 export type MessageStatus = (typeof MESSAGE_STATUSES)[keyof typeof MESSAGE_STATUSES]

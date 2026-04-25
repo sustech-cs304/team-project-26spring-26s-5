@@ -21,6 +21,9 @@ vi.mock('@/api/agent', () => ({
   listSessions: vi.fn(),
   createSession: vi.fn(),
   getSession: vi.fn(),
+  selectSessionVersion: vi.fn(),
+  retrySessionNode: vi.fn(),
+  editSessionNode: vi.fn(),
   deleteSession: vi.fn(),
   fetchSkills: vi.fn(),
   updateSession: vi.fn(),
@@ -40,11 +43,15 @@ import {
   listSessions,
   createSession,
   getSession,
+  selectSessionVersion,
+  retrySessionNode,
+  editSessionNode,
   deleteSession,
   fetchSkills,
   updateSession,
   updateSessionPreferences,
 } from '@/api/agent'
+import type { SessionDetail, SessionNode } from '@/api/agent'
 
 const mockCheckHealth = vi.mocked(checkHealth)
 const mockStreamMessage = vi.mocked(streamMessage)
@@ -54,12 +61,113 @@ const mockPersistPartialResponse = vi.mocked(persistPartialResponse)
 const mockListSessions = vi.mocked(listSessions)
 const mockCreateSession = vi.mocked(createSession)
 const mockGetSession = vi.mocked(getSession)
+const mockSelectSessionVersion = vi.mocked(selectSessionVersion)
+const mockRetrySessionNode = vi.mocked(retrySessionNode)
+const mockEditSessionNode = vi.mocked(editSessionNode)
 const mockDeleteSession = vi.mocked(deleteSession)
 const mockFetchSkills = vi.mocked(fetchSkills)
 const mockUpdateSession = vi.mocked(updateSession)
 const mockUpdateSessionPreferences = vi.mocked(updateSessionPreferences)
 
 describe('useChatStore', () => {
+  const now = new Date().toISOString()
+
+  function buildTreeDetail(options?: {
+    assistantContent?: string
+    assistantNodeId?: string
+    assistantStatus?: 'completed' | 'interrupted' | 'failed' | 'streaming'
+    selectedAssistantNodeId?: string
+    userNodeId?: string
+    userContent?: string
+    extraNodes?: SessionNode[]
+    versionNodeIds?: string[]
+  }): SessionDetail {
+    const userNodeId = options?.userNodeId ?? 'u1'
+    const assistantNodeId = options?.assistantNodeId ?? 'a1'
+    const selectedAssistantNodeId = options?.selectedAssistantNodeId ?? assistantNodeId
+    const assistantStatus = options?.assistantStatus ?? 'completed'
+    const userContent = options?.userContent ?? 'hi'
+    const assistantContent = options?.assistantContent ?? 'hello'
+    const versionNodeIds = options?.versionNodeIds ?? [assistantNodeId]
+
+    return {
+      session: {
+        id: 'sess-tree',
+        title: 'Tree Chat',
+        created_at: now,
+        updated_at: now,
+        selected_provider_id: null,
+        fallback_mode: 'manual' as const,
+      },
+      messages: [
+        {
+          id: 1,
+          session_id: 'sess-tree',
+          role: SESSION_MESSAGE_ROLES.HUMAN,
+          content: userContent,
+          created_at: now,
+          ordinal: 0,
+          status: 'completed' as const,
+        },
+        {
+          id: 2,
+          session_id: 'sess-tree',
+          role: SESSION_MESSAGE_ROLES.AI,
+          content: assistantContent,
+          created_at: now,
+          ordinal: 1,
+          status: assistantStatus,
+        },
+      ],
+      nodes: [
+        {
+          id: userNodeId,
+          session_id: 'sess-tree',
+          parent_id: null,
+          role: SESSION_MESSAGE_ROLES.HUMAN,
+          content: userContent,
+          status: 'completed' as const,
+          version_group_id: 'group-user',
+          version_index: 0,
+          source_kind: 'initial' as const,
+          created_at: now,
+          updated_at: now,
+        },
+        {
+          id: assistantNodeId,
+          session_id: 'sess-tree',
+          parent_id: userNodeId,
+          role: SESSION_MESSAGE_ROLES.AI,
+          content: assistantContent,
+          status: assistantStatus,
+          version_group_id: 'group-assistant',
+          version_index: versionNodeIds.indexOf(assistantNodeId),
+          source_kind: 'initial' as const,
+          source_node_id: null,
+          response_to_node_id: userNodeId,
+          created_at: now,
+          updated_at: now,
+        },
+        ...(options?.extraNodes ?? []),
+      ],
+      visible_path: [userNodeId, assistantNodeId],
+      version_groups: [
+        {
+          version_group_id: 'group-user',
+          node_ids: [userNodeId],
+          selected_node_id: userNodeId,
+          position_in_path: 0,
+        },
+        {
+          version_group_id: 'group-assistant',
+          node_ids: versionNodeIds,
+          selected_node_id: selectedAssistantNodeId,
+          position_in_path: 1,
+        },
+      ],
+    }
+  }
+
   beforeEach(() => {
     setActivePinia(createPinia())
     vi.resetAllMocks()
@@ -354,6 +462,243 @@ describe('useChatStore', () => {
 
       expect(mockUpdateSession).toHaveBeenCalledWith('sess-1', { title: 'Renamed' })
       expect(store.activeSession?.title).toBe('Renamed')
+    })
+  })
+
+  describe('tree actions', () => {
+    it('selects a message version and updates the visible assistant node', async () => {
+      mockCreateSession.mockResolvedValue({
+        id: 'sess-tree',
+        title: '',
+        created_at: now,
+        updated_at: now,
+      })
+      mockSelectSessionVersion.mockResolvedValue(
+        buildTreeDetail({
+          assistantContent: 'alternative answer',
+          assistantNodeId: 'a2',
+          selectedAssistantNodeId: 'a2',
+          versionNodeIds: ['a1', 'a2'],
+          extraNodes: [
+            {
+              id: 'a1',
+              session_id: 'sess-tree',
+              parent_id: 'u1',
+              role: SESSION_MESSAGE_ROLES.AI,
+              content: 'hello',
+              status: 'completed',
+              version_group_id: 'group-assistant',
+              version_index: 0,
+              source_kind: 'initial',
+              source_node_id: null,
+              response_to_node_id: 'u1',
+              created_at: now,
+              updated_at: now,
+            },
+          ],
+        }),
+      )
+
+      const store = useChatStore()
+      await store.newSession()
+
+      await store.selectVersion('group-assistant', 'a2')
+
+      expect(mockSelectSessionVersion).toHaveBeenCalledWith('sess-tree', 'group-assistant', 'a2')
+      expect(store.messages[1]!.id).toBe('a2')
+      expect(store.messages[1]!.content).toBe('alternative answer')
+    })
+
+    it('retries an assistant node and continues streaming with an empty follow-up message', async () => {
+      mockCreateSession.mockResolvedValue({
+        id: 'sess-tree',
+        title: '',
+        created_at: now,
+        updated_at: now,
+      })
+      mockRetrySessionNode.mockResolvedValue(
+        buildTreeDetail({
+          assistantContent: '',
+          assistantNodeId: 'a2',
+          assistantStatus: 'streaming',
+          selectedAssistantNodeId: 'a2',
+          versionNodeIds: ['a1', 'a2'],
+          extraNodes: [
+            {
+              id: 'a1',
+              session_id: 'sess-tree',
+              parent_id: 'u1',
+              role: SESSION_MESSAGE_ROLES.AI,
+              content: 'hello',
+              status: 'completed',
+              version_group_id: 'group-assistant',
+              version_index: 0,
+              source_kind: 'initial',
+              source_node_id: null,
+              response_to_node_id: 'u1',
+              created_at: now,
+              updated_at: now,
+            },
+          ],
+        }),
+      )
+      mockGetSession.mockResolvedValue(
+        buildTreeDetail({
+          assistantContent: 'retried answer',
+          assistantNodeId: 'a2',
+          assistantStatus: 'completed',
+          selectedAssistantNodeId: 'a2',
+          versionNodeIds: ['a1', 'a2'],
+          extraNodes: [
+            {
+              id: 'a1',
+              session_id: 'sess-tree',
+              parent_id: 'u1',
+              role: SESSION_MESSAGE_ROLES.AI,
+              content: 'hello',
+              status: 'completed',
+              version_group_id: 'group-assistant',
+              version_index: 0,
+              source_kind: 'initial',
+              source_node_id: null,
+              response_to_node_id: 'u1',
+              created_at: now,
+              updated_at: now,
+            },
+          ],
+        }),
+      )
+      async function* fakeStream() {
+        yield { type: 'loop_start' as const }
+        yield { type: 'token' as const, content: 'retried answer' }
+        yield { type: 'loop_end' as const }
+      }
+      mockStreamMessage.mockReturnValue(fakeStream())
+
+      const store = useChatStore()
+      await store.newSession()
+
+      await store.retryMessage('a1')
+
+      expect(mockRetrySessionNode).toHaveBeenCalledWith('sess-tree', 'a1')
+      expect(mockStreamMessage).toHaveBeenCalledWith(
+        '',
+        'sess-tree',
+        undefined,
+        'en',
+        undefined,
+        expect.any(AbortSignal),
+      )
+      expect(store.messages[1]!.content).toBe('retried answer')
+    })
+
+    it('edits a user node and regenerates the assistant branch', async () => {
+      mockCreateSession.mockResolvedValue({
+        id: 'sess-tree',
+        title: '',
+        created_at: now,
+        updated_at: now,
+      })
+      mockEditSessionNode.mockResolvedValue({
+        ...buildTreeDetail({
+          assistantContent: '',
+          assistantNodeId: 'a2',
+          assistantStatus: 'streaming',
+          userNodeId: 'u2',
+          userContent: 'edited question',
+        }),
+        nodes: [
+          {
+            id: 'u1',
+            session_id: 'sess-tree',
+            parent_id: null,
+            role: SESSION_MESSAGE_ROLES.HUMAN,
+            content: 'hi',
+            status: 'completed',
+            version_group_id: 'group-user',
+            version_index: 0,
+            source_kind: 'initial',
+            created_at: now,
+            updated_at: now,
+          },
+          {
+            id: 'u2',
+            session_id: 'sess-tree',
+            parent_id: null,
+            role: SESSION_MESSAGE_ROLES.HUMAN,
+            content: 'edited question',
+            status: 'completed',
+            version_group_id: 'group-user',
+            version_index: 1,
+            source_kind: 'user_edit',
+            source_node_id: 'u1',
+            created_at: now,
+            updated_at: now,
+          },
+          {
+            id: 'a2',
+            session_id: 'sess-tree',
+            parent_id: 'u2',
+            role: SESSION_MESSAGE_ROLES.AI,
+            content: '',
+            status: 'streaming',
+            version_group_id: 'group-assistant',
+            version_index: 0,
+            source_kind: 'initial',
+            source_node_id: null,
+            response_to_node_id: 'u2',
+            created_at: now,
+            updated_at: now,
+          },
+        ],
+        visible_path: ['u2', 'a2'],
+        version_groups: [
+          {
+            version_group_id: 'group-user',
+            node_ids: ['u1', 'u2'],
+            selected_node_id: 'u2',
+            position_in_path: 0,
+          },
+          {
+            version_group_id: 'group-assistant',
+            node_ids: ['a2'],
+            selected_node_id: 'a2',
+            position_in_path: 1,
+          },
+        ],
+      })
+      mockGetSession.mockResolvedValue(
+        buildTreeDetail({
+          assistantContent: 'edited answer',
+          assistantNodeId: 'a2',
+          assistantStatus: 'completed',
+          userNodeId: 'u2',
+          userContent: 'edited question',
+        }),
+      )
+      async function* fakeStream() {
+        yield { type: 'loop_start' as const }
+        yield { type: 'token' as const, content: 'edited answer' }
+        yield { type: 'loop_end' as const }
+      }
+      mockStreamMessage.mockReturnValue(fakeStream())
+
+      const store = useChatStore()
+      await store.newSession()
+
+      await store.editMessage('u1', 'edited question')
+
+      expect(mockEditSessionNode).toHaveBeenCalledWith('sess-tree', 'u1', 'edited question')
+      expect(mockStreamMessage).toHaveBeenCalledWith(
+        '',
+        'sess-tree',
+        undefined,
+        'en',
+        undefined,
+        expect.any(AbortSignal),
+      )
+      expect(store.messages[0]!.content).toBe('edited question')
+      expect(store.messages[1]!.content).toBe('edited answer')
     })
   })
 

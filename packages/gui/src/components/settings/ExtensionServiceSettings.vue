@@ -299,9 +299,7 @@ async function handleFallbackModeChange(mode: FallbackMode): Promise<void> {
             <div class="text-sm font-semibold">{{ t(option.labelKey) }}</div>
             <p
               class="mt-1 text-xs leading-5"
-              :class="
-                chatStore.fallbackMode === option.value ? 'text-blue-600' : 'text-gray-500'
-              "
+              :class="chatStore.fallbackMode === option.value ? 'text-blue-600' : 'text-gray-500'"
             >
               {{ t(option.descriptionKey) }}
             </p>

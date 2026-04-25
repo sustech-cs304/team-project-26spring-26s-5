@@ -16,6 +16,7 @@ from agent_core.engine.agent import ReactAgent
 from agent_core.logging_utils import get_logger
 from agent_core.models.llm_settings import DEFAULT_MODEL_NAME
 from agent_core.persistence.alarm_store import AlarmStore
+from agent_core.persistence.conversation_tree_store import ConversationTreeStore
 from agent_core.persistence.deadline_store import DeadlineStore
 from agent_core.persistence.email_store import EmailStore
 from agent_core.persistence.profile_store import ProfileStore
@@ -23,6 +24,7 @@ from agent_core.persistence.session_store import SessionStore
 from agent_core.security.encryption import reset_fernet
 from agent_core.services.alarm_scheduler import AlarmScheduler
 from agent_core.services.alarm_service import AlarmService
+from agent_core.services.conversation_tree_service import ConversationTreeService
 from agent_core.services.email_client import EmailClient
 from agent_core.services.email_service import EmailService
 from agent_core.services.profile_service import ProfileService
@@ -35,6 +37,8 @@ logger = get_logger("api.dependencies")
 # Module-level singletons (initialized during app lifespan)
 _agent: ReactAgent | None = None
 _store: SessionStore | None = None
+_conversation_tree_store: ConversationTreeStore | None = None
+_conversation_tree_service: ConversationTreeService | None = None
 _profile_store: ProfileStore | None = None
 _profile_service: ProfileService | None = None
 _email_store: EmailStore | None = None
@@ -164,7 +168,8 @@ async def init_dependencies(config: AgentConfig | None = None) -> None:
         config: Optional configuration.
     """
     global _llm
-    global _agent, _store, _profile_store, _profile_service
+    global _agent, _store, _conversation_tree_store, _conversation_tree_service
+    global _profile_store, _profile_service
     global _email_store, _email_service, _alarm_store, _alarm_service
     global _alarm_scheduler, _config
     _config = config or AgentConfig.from_env()
@@ -175,6 +180,15 @@ async def init_dependencies(config: AgentConfig | None = None) -> None:
 
     _store = SessionStore(_config.db_path)
     await _store.initialize()
+    _conversation_tree_store = ConversationTreeStore(
+        _config.db_path,
+        engine=_store.db,
+    )
+    await _conversation_tree_store.initialize()
+    _conversation_tree_service = ConversationTreeService(
+        _store,
+        _conversation_tree_store,
+    )
 
     _profile_store = ProfileStore(_config.db_path)
     await _profile_store.initialize()
@@ -243,7 +257,8 @@ async def init_dependencies(config: AgentConfig | None = None) -> None:
 async def shutdown_dependencies() -> None:
     """Release all singletons (called during lifespan shutdown)."""
     global _llm
-    global _agent, _store, _profile_store, _profile_service
+    global _agent, _store, _conversation_tree_store, _conversation_tree_service
+    global _profile_store, _profile_service
     global _email_store, _email_service, _alarm_store, _alarm_service
     global _alarm_scheduler, _config
     if _alarm_scheduler:
@@ -256,6 +271,10 @@ async def shutdown_dependencies() -> None:
     if _store:
         await _store.close()
         _store = None
+    if _conversation_tree_store:
+        await _conversation_tree_store.close()
+        _conversation_tree_store = None
+    _conversation_tree_service = None
     if _profile_store:
         await _profile_store.close()
         _profile_store = None
@@ -344,6 +363,20 @@ def get_store() -> SessionStore:
     if _store is None:
         raise RuntimeError("SessionStore not initialized")
     return _store
+
+
+def get_conversation_tree_service() -> ConversationTreeService:
+    """FastAPI dependency that provides the ConversationTreeService."""
+    if _conversation_tree_service is None:
+        raise RuntimeError("ConversationTreeService not initialized")
+    return _conversation_tree_service
+
+
+def get_conversation_tree_store() -> ConversationTreeStore:
+    """FastAPI dependency that provides the ConversationTreeStore."""
+    if _conversation_tree_store is None:
+        raise RuntimeError("ConversationTreeStore not initialized")
+    return _conversation_tree_store
 
 
 def get_llm() -> ChatOpenAI:

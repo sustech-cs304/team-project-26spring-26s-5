@@ -63,10 +63,7 @@ defineExpose({ closeDropdown })
       @click="toggleDropdown"
     >
       <slot name="label">{{ props.label }}</slot>
-      <ChevronDown
-        class="h-4 w-4 transition-transform"
-        :class="{ 'rotate-180': dropdownOpen }"
-      />
+      <ChevronDown class="h-4 w-4 transition-transform" :class="{ 'rotate-180': dropdownOpen }" />
     </button>
 
     <div

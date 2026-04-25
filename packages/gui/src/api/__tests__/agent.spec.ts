@@ -8,6 +8,9 @@ import {
   listSessions,
   createSession,
   getSession,
+  selectSessionVersion,
+  retrySessionNode,
+  editSessionNode,
   deleteSession,
   interruptSession,
   persistPartialResponse,
@@ -353,6 +356,62 @@ describe('API client', () => {
 
       expect(result).toEqual(detail)
       expect(mockFetch).toHaveBeenCalledWith(expect.stringContaining('/sessions/s1'))
+    })
+  })
+
+  describe('tree session actions', () => {
+    it('selects a version group node', async () => {
+      const detail = { session: { id: 's1' }, messages: [] }
+      mockFetch.mockResolvedValue({
+        ok: true,
+        json: () => Promise.resolve(detail),
+      })
+
+      const result = await selectSessionVersion('s1', 'group-1', 'node-2')
+
+      expect(result).toEqual(detail)
+      expect(mockFetch).toHaveBeenCalledWith(
+        expect.stringContaining('/sessions/s1/version-groups/group-1/select'),
+        expect.objectContaining({
+          method: 'PATCH',
+          body: JSON.stringify({ node_id: 'node-2' }),
+        }),
+      )
+    })
+
+    it('creates a retry version for an assistant node', async () => {
+      const detail = { session: { id: 's1' }, messages: [] }
+      mockFetch.mockResolvedValue({
+        ok: true,
+        json: () => Promise.resolve(detail),
+      })
+
+      const result = await retrySessionNode('s1', 'assistant-1')
+
+      expect(result).toEqual(detail)
+      expect(mockFetch).toHaveBeenCalledWith(
+        expect.stringContaining('/sessions/s1/nodes/assistant-1/retry'),
+        expect.objectContaining({ method: 'POST' }),
+      )
+    })
+
+    it('edits a session node', async () => {
+      const detail = { session: { id: 's1' }, messages: [] }
+      mockFetch.mockResolvedValue({
+        ok: true,
+        json: () => Promise.resolve(detail),
+      })
+
+      const result = await editSessionNode('s1', 'node-1', 'updated content')
+
+      expect(result).toEqual(detail)
+      expect(mockFetch).toHaveBeenCalledWith(
+        expect.stringContaining('/sessions/s1/nodes/node-1/edit'),
+        expect.objectContaining({
+          method: 'PATCH',
+          body: JSON.stringify({ content: 'updated content' }),
+        }),
+      )
     })
   })
 

@@ -10,6 +10,9 @@ import {
   listSessions,
   createSession,
   getSession,
+  selectSessionVersion,
+  retrySessionNode,
+  editSessionNode,
   deleteSession as apiDeleteSession,
   fetchSkills,
   updateSession as apiUpdateSession,
@@ -41,6 +44,9 @@ import type {
   PendingApproval,
   WidgetState,
   ChatSession,
+  ChatSessionNode,
+  ChatVersionChoice,
+  ChatVersionGroup,
 } from './chatTypes'
 
 // Re-export constants so consumers can import from '@/stores/chat' as before
@@ -147,6 +153,9 @@ export const useChatStore = defineStore('chat', () => {
             id: remote.id,
             title: remote.title || 'New Chat',
             messages: [],
+            visiblePath: [],
+            versionGroups: [],
+            nodeMap: {},
             selectedProviderId: remote.selected_provider_id ?? null,
             fallbackMode: remote.fallback_mode ?? FALLBACK_MODES.MANUAL,
             createdAt: new Date(remote.created_at),
@@ -165,16 +174,49 @@ export const useChatStore = defineStore('chat', () => {
 
   /** Rebuild frontend message model from persisted session detail. */
   function buildMessagesFromSessionDetail(detail: SessionDetail): ChatMessage[] {
+    const nodeMap = buildNodeMap(detail)
+    const versionGroups = detail.version_groups ?? []
+    const visiblePath = detail.visible_path ?? []
+    const groupMap = new Map(versionGroups.map((group) => [group.version_group_id, group]))
     const rebuilt: ChatMessage[] = []
     let currentAssistant: ChatMessage | null = null
 
-    for (const msg of detail.messages) {
+    for (const [index, msg] of detail.messages.entries()) {
+      const nodeId = visiblePath[index]
+      const node = nodeId ? nodeMap[nodeId] : undefined
+      const versionGroup = node ? groupMap.get(node.versionGroupId) : undefined
+      const versionChoices = versionGroup
+        ? versionGroup.node_ids
+            .map((choiceNodeId) => {
+              const choiceNode = nodeMap[choiceNodeId]
+              if (!choiceNode) return null
+              const choice: ChatVersionChoice = {
+                nodeId: choiceNode.id,
+                role: choiceNode.role,
+                versionIndex: choiceNode.versionIndex,
+                sourceKind: choiceNode.sourceKind,
+              }
+              return choice
+            })
+            .filter((choice): choice is ChatVersionChoice => choice !== null)
+            .sort((left, right) => left.versionIndex - right.versionIndex)
+        : undefined
+
       if (msg.role === SESSION_MESSAGE_ROLES.HUMAN) {
         rebuilt.push({
-          id: generateId(),
+          id: nodeId ?? generateId(),
           role: MESSAGE_ROLES.USER,
           content: msg.content,
           status: msg.status,
+          nodeId,
+          sourceKind: node?.sourceKind,
+          sourceNodeId: node?.sourceNodeId,
+          versionGroupId: node?.versionGroupId,
+          versionIndex: node?.versionIndex,
+          selectedVersionId: versionGroup?.selected_node_id,
+          versionChoices,
+          canEdit: !!nodeId,
+          canRetry: false,
           timestamp: new Date(msg.created_at),
         })
         currentAssistant = null
@@ -183,10 +225,19 @@ export const useChatStore = defineStore('chat', () => {
 
       if (!currentAssistant) {
         currentAssistant = {
-          id: generateId(),
+          id: nodeId ?? generateId(),
           role: MESSAGE_ROLES.ASSISTANT,
           content: '',
           status: msg.status,
+          nodeId,
+          sourceKind: node?.sourceKind,
+          sourceNodeId: node?.sourceNodeId,
+          versionGroupId: node?.versionGroupId,
+          versionIndex: node?.versionIndex,
+          selectedVersionId: versionGroup?.selected_node_id,
+          versionChoices,
+          canEdit: !!nodeId,
+          canRetry: !!nodeId && node?.status !== 'streaming',
           toolCalls: [],
           traceSteps: [],
           loopActive: false,
@@ -238,17 +289,53 @@ export const useChatStore = defineStore('chat', () => {
     return rebuilt
   }
 
+  function buildNodeMap(detail: SessionDetail): Record<string, ChatSessionNode> {
+    return Object.fromEntries(
+      (detail.nodes ?? []).map((node) => [
+        node.id,
+        {
+          id: node.id,
+          parentId: node.parent_id ?? null,
+          role: node.role,
+          content: node.content,
+          status: node.status,
+          versionGroupId: node.version_group_id,
+          versionIndex: node.version_index,
+          sourceKind: node.source_kind,
+          sourceNodeId: node.source_node_id ?? null,
+          responseToNodeId: node.response_to_node_id ?? null,
+        },
+      ]),
+    )
+  }
+
+  function buildVersionGroups(detail: SessionDetail): ChatVersionGroup[] {
+    return (detail.version_groups ?? []).map((group) => ({
+      versionGroupId: group.version_group_id,
+      nodeIds: [...group.node_ids],
+      selectedNodeId: group.selected_node_id,
+      positionInPath: group.position_in_path,
+    }))
+  }
+
+  function applySessionDetail(session: ChatSession, detail: SessionDetail): void {
+    session.messages = buildMessagesFromSessionDetail(detail)
+    session.visiblePath = [...(detail.visible_path ?? [])]
+    session.versionGroups = buildVersionGroups(detail)
+    session.nodeMap = buildNodeMap(detail)
+    session.title = detail.session.title || session.title
+    session.selectedProviderId = detail.session.selected_provider_id ?? null
+    session.fallbackMode = detail.session.fallback_mode ?? FALLBACK_MODES.MANUAL
+    session.updatedAt = new Date(detail.session.updated_at)
+  }
+
   /** Refresh a session from backend persisted messages. */
   async function refreshSessionFromServer(sessionId: string): Promise<void> {
     const session = sessions.value.find((s) => s.id === sessionId)
     if (!session) return
 
     const detail = await getSession(sessionId)
-    session.messages = buildMessagesFromSessionDetail(detail)
-    session.title = detail.session.title || session.title
-    session.selectedProviderId = detail.session.selected_provider_id ?? null
-    session.fallbackMode = detail.session.fallback_mode ?? FALLBACK_MODES.MANUAL
-    session.updatedAt = new Date(detail.session.updated_at)
+    applySessionDetail(session, detail)
     if (activeSessionId.value === sessionId) {
       syncActiveSessionPreferences(session)
     }
@@ -271,6 +358,9 @@ export const useChatStore = defineStore('chat', () => {
         id: remote.id,
         title: 'New Chat',
         messages: [],
+        visiblePath: [],
+        versionGroups: [],
+        nodeMap: {},
         skill,
         selectedProviderId: selectedProviderId.value,
         fallbackMode: fallbackMode.value,
@@ -295,6 +385,9 @@ export const useChatStore = defineStore('chat', () => {
         id,
         title: 'New Chat',
         messages: [],
+        visiblePath: [],
+        versionGroups: [],
+        nodeMap: {},
         skill,
         selectedProviderId: selectedProviderId.value,
         fallbackMode: fallbackMode.value,
@@ -406,40 +499,49 @@ export const useChatStore = defineStore('chat', () => {
 
     isLoading.value = true
     interruptedByUser = false
+    await streamIntoAssistant(session, reactiveMsg, content.trim(), language)
+  }
+
+  async function streamIntoAssistant(
+    session: ChatSession,
+    msg: ChatMessage,
+    requestMessage: string,
+    language: string,
+  ): Promise<void> {
+    const currentSessionId = session.id
     currentAbortController = new AbortController()
-    currentStreamingUserContent = content.trim()
-    currentStreamingAssistantId = reactiveMsg.id
+    currentStreamingUserContent = requestMessage
+    currentStreamingAssistantId = msg.id
     let streamError = false
 
     try {
       for await (const event of streamMessage(
-        content,
-        currentSessionId ?? undefined,
+        requestMessage,
+        currentSessionId,
         session.skill,
         language,
         session.selectedProviderId ?? selectedProviderId.value ?? undefined,
         currentAbortController.signal,
       )) {
-        handleStreamEvent(event, reactiveMsg)
-        // Check if this was an error event (from backend LLM failure, not a thrown exception)
+        handleStreamEvent(event, msg)
         if (event.type === EVENT_TYPES.ERROR || event.type === EVENT_TYPES.FAILED) {
           streamError = true
-          reactiveMsg.status = MESSAGE_STATUSES.FAILED
+          msg.status = MESSAGE_STATUSES.FAILED
           error.value = event.content || 'Unknown error'
-          if (!reactiveMsg.content) {
-            reactiveMsg.content = 'Failed to get response.'
+          if (!msg.content) {
+            msg.content = 'Failed to get response.'
           }
         }
       }
     } catch (e) {
       if (e instanceof Error && e.name === 'AbortError' && interruptedByUser) {
-        reactiveMsg.status = MESSAGE_STATUSES.INTERRUPTED
-        reactiveMsg.loopActive = false
+        msg.status = MESSAGE_STATUSES.INTERRUPTED
+        msg.loopActive = false
       } else {
         streamError = true
-        reactiveMsg.status = MESSAGE_STATUSES.FAILED
+        msg.status = MESSAGE_STATUSES.FAILED
         error.value = e instanceof Error ? e.message : 'Unknown error'
-        reactiveMsg.content = reactiveMsg.content || 'Failed to get response.'
+        msg.content = msg.content || 'Failed to get response.'
       }
     } finally {
       const pendingUserContent = currentStreamingUserContent
@@ -459,7 +561,7 @@ export const useChatStore = defineStore('chat', () => {
         try {
           await persistPartialResponse(currentSessionId, {
             user_message: pendingUserContent,
-            assistant_content: reactiveMsg.content,
+            assistant_content: msg.content,
             assistant_status: MESSAGE_STATUSES.FAILED,
           })
         } catch {
@@ -467,9 +569,6 @@ export const useChatStore = defineStore('chat', () => {
         }
       }
 
-      // Only refresh from server if there was no stream error.
-      // On stream error, messages were not persisted by the backend,
-      // so refreshing would overwrite the local (failed) message with empty server state.
       if (
         streamError ||
         interruptedByUser ||
@@ -484,6 +583,25 @@ export const useChatStore = defineStore('chat', () => {
         // Best effort reconciliation, keep streamed view on failure
       }
     }
+  }
+
+  async function continuePendingAssistant(language: string = 'en'): Promise<void> {
+    const session = activeSession.value
+    if (!session || isLoading.value || session.id.startsWith('local-')) {
+      return
+    }
+
+    const pendingAssistant = [...session.messages]
+      .reverse()
+      .find((message) => message.role === MESSAGE_ROLES.ASSISTANT && message.status === 'streaming')
+    if (!pendingAssistant) {
+      return
+    }
+
+    error.value = null
+    isLoading.value = true
+    interruptedByUser = false
+    await streamIntoAssistant(session, pendingAssistant, '', language)
   }
 
   async function stopStreaming(): Promise<void> {
@@ -504,7 +622,7 @@ export const useChatStore = defineStore('chat', () => {
       assistantMessage.loopActive = false
     }
 
-    if (!currentStreamingUserContent || session.id.startsWith('local-')) {
+    if (currentStreamingUserContent === null || session.id.startsWith('local-')) {
       return
     }
 
@@ -580,6 +698,61 @@ export const useChatStore = defineStore('chat', () => {
       session.updatedAt = new Date(updated.updated_at)
     } catch (e) {
       error.value = e instanceof Error ? e.message : 'Failed to rename session'
+    }
+  }
+
+  async function selectVersion(versionGroupId: string, nodeId: string): Promise<void> {
+    const session = activeSession.value
+    if (!session || isLoading.value || session.id.startsWith('local-')) {
+      return
+    }
+
+    try {
+      const detail = await selectSessionVersion(session.id, versionGroupId, nodeId)
+      applySessionDetail(session, detail)
+    } catch (e) {
+      error.value = e instanceof Error ? e.message : 'Failed to switch version'
+    }
+  }
+
+  async function retryMessage(nodeId: string, language: string = 'en'): Promise<void> {
+    const session = activeSession.value
+    if (!session || isLoading.value || session.id.startsWith('local-')) {
+      return
+    }
+
+    error.value = null
+    try {
+      const detail = await retrySessionNode(session.id, nodeId)
+      applySessionDetail(session, detail)
+      await continuePendingAssistant(language)
+    } catch (e) {
+      isLoading.value = false
+      error.value = e instanceof Error ? e.message : 'Failed to retry message'
+    }
+  }
+
+  async function editMessage(
+    nodeId: string,
+    content: string,
+    language: string = 'en',
+  ): Promise<void> {
+    const session = activeSession.value
+    if (!session || isLoading.value || session.id.startsWith('local-')) {
+      return
+    }
+
+    error.value = null
+    try {
+      const detail = await editSessionNode(session.id, nodeId, content)
+      applySessionDetail(session, detail)
+      const editedNode = session.nodeMap[nodeId]
+      if (editedNode?.role === SESSION_MESSAGE_ROLES.HUMAN) {
+        await continuePendingAssistant(language)
+      }
+    } catch (e) {
+      isLoading.value = false
+      error.value = e instanceof Error ? e.message : 'Failed to edit message'
     }
   }
 
@@ -769,8 +942,12 @@ export const useChatStore = defineStore('chat', () => {
     switchSession,
     removeSession,
     sendMessage,
+    continuePendingAssistant,
     stopStreaming,
     renameSession,
+    selectVersion,
+    retryMessage,
+    editMessage,
     setSelectedProvider,
     updateActiveSessionPreferences,
     handleStreamEvent,

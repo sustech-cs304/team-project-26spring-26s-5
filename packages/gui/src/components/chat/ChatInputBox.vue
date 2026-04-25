@@ -25,8 +25,7 @@ const providerOptions = computed(() =>
 
 const selectedProvider = computed(
   () =>
-    providerOptions.value.find((provider) => provider.id === chatStore.selectedProviderId) ??
-    null,
+    providerOptions.value.find((provider) => provider.id === chatStore.selectedProviderId) ?? null,
 )
 
 const selectedProviderLabel = computed(

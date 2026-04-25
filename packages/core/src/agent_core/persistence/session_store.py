@@ -109,6 +109,10 @@ class SessionStore:
                     "ADD COLUMN fallback_mode TEXT NOT NULL DEFAULT 'manual'"
                 )
             )
+        if "current_leaf_node_id" not in existing_columns:
+            connection.execute(
+                text("ALTER TABLE sessions ADD COLUMN current_leaf_node_id TEXT")
+            )
 
     @staticmethod
     def _ensure_message_columns(connection: object) -> None:
@@ -359,6 +363,28 @@ class SessionStore:
             await session.refresh(session_row)
             return self._table_to_session(session_row)
 
+    async def update_current_leaf(
+        self,
+        session_id: str,
+        current_leaf_node_id: str | None,
+    ) -> SessionRecord | None:
+        """Update the current visible conversation-tree leaf for a session."""
+        async with self._session() as session:
+            session_row = await self._get_session_row(
+                session,
+                session_id,
+                require_active=True,
+            )
+            if session_row is None:
+                return None
+
+            session_row.current_leaf_node_id = current_leaf_node_id
+            session_row.updated_at = _now_utc()
+            session.add(session_row)
+            await session.commit()
+            await session.refresh(session_row)
+            return self._table_to_session(session_row)
+
     async def delete_session(self, session_id: str) -> bool:
         """Soft-delete a session.
 
@@ -568,6 +594,7 @@ class SessionStore:
             pending_state=pending,
             selected_provider_id=row.selected_provider_id,
             fallback_mode=fallback_mode,
+            current_leaf_node_id=row.current_leaf_node_id,
         )
 
     @classmethod

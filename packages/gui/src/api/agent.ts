@@ -42,6 +42,16 @@ export const FALLBACK_MODES = {
 
 export type FallbackMode = (typeof FALLBACK_MODES)[keyof typeof FALLBACK_MODES]
 
+export const NODE_SOURCE_KINDS = {
+  INITIAL: 'initial',
+  RETRY: 'retry',
+  USER_EDIT: 'user_edit',
+  ASSISTANT_EDIT: 'assistant_edit',
+  FALLBACK: 'fallback',
+} as const
+
+export type NodeSourceKind = (typeof NODE_SOURCE_KINDS)[keyof typeof NODE_SOURCE_KINDS]
+
 export interface UpdateSessionPreferencesRequest {
   selected_provider_id?: string | null
   fallback_mode?: FallbackMode
@@ -51,6 +61,32 @@ export interface UpdateSessionPreferencesRequest {
 export interface SessionDetail {
   session: SessionInfo
   messages: SessionMessage[]
+  nodes?: SessionNode[]
+  visible_path?: string[]
+  version_groups?: SessionVersionGroup[]
+}
+
+export interface SessionNode {
+  id: string
+  session_id: string
+  parent_id?: string | null
+  role: SessionMessageRole
+  content: string
+  status?: 'completed' | 'interrupted' | 'failed' | 'streaming'
+  version_group_id: string
+  version_index: number
+  source_kind: NodeSourceKind
+  source_node_id?: string | null
+  response_to_node_id?: string | null
+  created_at: string
+  updated_at: string
+}
+
+export interface SessionVersionGroup {
+  version_group_id: string
+  node_ids: string[]
+  selected_node_id: string
+  position_in_path: number
 }
 
 /** A persisted message from the session store. */
@@ -61,7 +97,7 @@ export interface SessionMessage {
   content: string
   tool_call_id?: string
   tool_calls?: unknown[]
-  status?: 'completed' | 'interrupted' | 'failed'
+  status?: 'completed' | 'interrupted' | 'failed' | 'streaming'
   created_at: string
   ordinal: number
 }
@@ -266,6 +302,51 @@ export async function createSession(title: string = ''): Promise<SessionInfo> {
  */
 export async function getSession(sessionId: string): Promise<SessionDetail> {
   const response = await fetch(`${API_BASE}/sessions/${sessionId}`)
+  if (!response.ok) {
+    throw new Error(`API error: ${response.status}`)
+  }
+  return response.json()
+}
+
+export async function selectSessionVersion(
+  sessionId: string,
+  versionGroupId: string,
+  nodeId: string,
+): Promise<SessionDetail> {
+  const response = await fetch(
+    `${API_BASE}/sessions/${sessionId}/version-groups/${versionGroupId}/select`,
+    {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ node_id: nodeId }),
+    },
+  )
+  if (!response.ok) {
+    throw new Error(`API error: ${response.status}`)
+  }
+  return response.json()
+}
+
+export async function retrySessionNode(sessionId: string, nodeId: string): Promise<SessionDetail> {
+  const response = await fetch(`${API_BASE}/sessions/${sessionId}/nodes/${nodeId}/retry`, {
+    method: 'POST',
+  })
+  if (!response.ok) {
+    throw new Error(`API error: ${response.status}`)
+  }
+  return response.json()
+}
+
+export async function editSessionNode(
+  sessionId: string,
+  nodeId: string,
+  content: string,
+): Promise<SessionDetail> {
+  const response = await fetch(`${API_BASE}/sessions/${sessionId}/nodes/${nodeId}/edit`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ content }),
+  })
   if (!response.ok) {
     throw new Error(`API error: ${response.status}`)
   }

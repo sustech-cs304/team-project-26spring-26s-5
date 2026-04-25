@@ -219,7 +219,7 @@ class TestChatEndpointErrors:
                 yield {}
             raise Exception("primary down")
 
-        primary_agent.stream = _failing_stream
+        primary_agent.stream_with_history = _failing_stream
 
         secondary_agent = MagicMock()
 
@@ -227,7 +227,7 @@ class TestChatEndpointErrors:
             yield {"type": "loop_start"}
             yield {"type": "token", "content": "Recovered"}
 
-        secondary_agent.stream = _success_stream
+        secondary_agent.stream_with_history = _success_stream
 
         with (
             patch(

@@ -12,15 +12,17 @@ from agent_core.api.dependencies import (
     get_agent,
     get_agent_for_skill,
     get_config,
+    get_conversation_tree_service,
     get_store,
 )
 from agent_core.api.routes.utils import get_language
 from agent_core.config import AgentConfig, load_llm_settings
 from agent_core.engine.agent import ReactAgent
 from agent_core.logging_utils import get_logger
-from agent_core.models.events import FailedEvent, ProviderSwitchEvent
-from agent_core.models.session import FallbackMode
+from agent_core.models.events import EventType, FailedEvent, ProviderSwitchEvent
+from agent_core.models.session import FallbackMode, MessageStatus
 from agent_core.persistence.session_store import SessionStore
+from agent_core.services.conversation_tree_service import ConversationTreeService
 
 logger = get_logger("api.chat")
 
@@ -157,6 +159,7 @@ async def chat_stream(
     agent: ReactAgent = Depends(get_agent),
     store: SessionStore = Depends(get_store),
     config: AgentConfig = Depends(get_config),
+    tree_service: ConversationTreeService = Depends(get_conversation_tree_service),
 ) -> StreamingResponse:
     """Stream agent execution steps as Server-Sent Events.
 
@@ -170,23 +173,123 @@ async def chat_stream(
     """
     provider_attempts = await _resolve_provider_attempts(request, store, config)
 
+    if not request.session_id:
+
+        async def event_generator() -> AsyncGenerator[str, None]:
+            for provider_id in provider_attempts:
+                attempted_request = _request_for_provider(request, provider_id)
+                emitted_non_loop_event = False
+                try:
+                    target = _resolve_target_agent(attempted_request, language, agent)
+                    async for event in target.stream(
+                        attempted_request.message,
+                        session_id=attempted_request.session_id,
+                    ):
+                        if event.get("type") != "loop_start":
+                            emitted_non_loop_event = True
+                        yield f"data: {json.dumps(event)}\n\n"
+                    yield "data: [DONE]\n\n"
+                    return
+                except HTTPException as exc:
+                    logger.exception("Stream request rejected")
+                    failed = FailedEvent(content=str(exc.detail))
+                    yield f"data: {json.dumps(failed.model_dump())}\n\n"
+                    return
+                except Exception as exc:
+                    if (
+                        provider_id != provider_attempts[-1]
+                        and not emitted_non_loop_event
+                    ):
+                        switch_event = ProviderSwitchEvent(
+                            from_provider_id=provider_id,
+                            to_provider_id=provider_attempts[
+                                provider_attempts.index(provider_id) + 1
+                            ],
+                            reason=str(exc),
+                        )
+                        yield f"data: {json.dumps(switch_event.model_dump())}\n\n"
+                        logger.warning(
+                            "Stream request failed for provider %s before output, "
+                            "trying next provider",
+                            provider_id,
+                        )
+                        continue
+                    logger.exception("Stream request failed")
+                    failed = FailedEvent(content=str(exc))
+                    yield f"data: {json.dumps(failed.model_dump())}\n\n"
+                    return
+
+        return StreamingResponse(
+            event_generator(),
+            media_type="text/event-stream",
+        )
+
+    continue_placeholder = request.message == ""
+    if continue_placeholder:
+        prepared_placeholder_stream = await tree_service.prepare_placeholder_stream(
+            request.session_id,
+        )
+        if prepared_placeholder_stream is None:
+            raise HTTPException(
+                status_code=400,
+                detail="No streaming placeholder is available for continuation.",
+            )
+        history_messages, placeholder = prepared_placeholder_stream
+    else:
+        (
+            history_messages,
+            _user_node,
+            placeholder,
+        ) = await tree_service.prepare_stream_turn(
+            request.session_id,
+            request.message,
+        )
+
     async def event_generator() -> AsyncGenerator[str, None]:
+        assistant_chunks: list[str] = []
         for provider_id in provider_attempts:
             attempted_request = _request_for_provider(request, provider_id)
             emitted_non_loop_event = False
             try:
                 target = _resolve_target_agent(attempted_request, language, agent)
-                async for event in target.stream(
-                    attempted_request.message,
-                    session_id=attempted_request.session_id,
-                ):
-                    if event.get("type") != "loop_start":
+                stream = (
+                    target.stream_from_messages(
+                        history_messages,
+                        session_id=attempted_request.session_id,
+                        persist_messages=False,
+                    )
+                    if continue_placeholder
+                    else target.stream_with_history(
+                        attempted_request.message,
+                        history_messages,
+                        session_id=attempted_request.session_id,
+                        persist_messages=False,
+                    )
+                )
+                async for event in stream:
+                    if event.get("type") != EventType.LOOP_START:
                         emitted_non_loop_event = True
+                    if event.get("type") == EventType.TOKEN and isinstance(
+                        event.get("content"), str
+                    ):
+                        assistant_chunks.append(str(event["content"]))
                     yield f"data: {json.dumps(event)}\n\n"
+                await tree_service.finalize_stream_turn(
+                    request.session_id,
+                    placeholder.id,
+                    "".join(assistant_chunks),
+                    status=MessageStatus.COMPLETED,
+                )
                 yield "data: [DONE]\n\n"
                 return
             except HTTPException as exc:
                 logger.exception("Stream request rejected")
+                await tree_service.finalize_stream_turn(
+                    request.session_id,
+                    placeholder.id,
+                    "".join(assistant_chunks) or str(exc.detail),
+                    status=MessageStatus.FAILED,
+                )
                 failed = FailedEvent(content=str(exc.detail))
                 yield f"data: {json.dumps(failed.model_dump())}\n\n"
                 return
@@ -207,6 +310,12 @@ async def chat_stream(
                     )
                     continue
                 logger.exception("Stream request failed")
+                await tree_service.finalize_stream_turn(
+                    request.session_id,
+                    placeholder.id,
+                    "".join(assistant_chunks) or str(exc),
+                    status=MessageStatus.FAILED,
+                )
                 failed = FailedEvent(content=str(exc))
                 yield f"data: {json.dumps(failed.model_dump())}\n\n"
                 return
