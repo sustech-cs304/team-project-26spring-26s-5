@@ -51,7 +51,12 @@ import {
   updateSession,
   updateSessionPreferences,
 } from '@/api/agent'
-import type { SessionDetail, SessionNode } from '@/api/agent'
+import type {
+  SessionDetail,
+  SessionNode,
+  SessionNodeToolCall,
+  SessionNodeTraceStep,
+} from '@/api/agent'
 
 const mockCheckHealth = vi.mocked(checkHealth)
 const mockStreamMessage = vi.mocked(streamMessage)
@@ -76,6 +81,8 @@ describe('useChatStore', () => {
     assistantContent?: string
     assistantNodeId?: string
     assistantStatus?: 'completed' | 'interrupted' | 'failed' | 'streaming'
+    assistantToolCalls?: SessionNodeToolCall[]
+    assistantTraceSteps?: SessionNodeTraceStep[]
     selectedAssistantNodeId?: string
     userNodeId?: string
     userContent?: string
@@ -145,6 +152,8 @@ describe('useChatStore', () => {
           source_kind: 'initial' as const,
           source_node_id: null,
           response_to_node_id: userNodeId,
+          tool_calls: options?.assistantToolCalls,
+          trace_steps: options?.assistantTraceSteps,
           created_at: now,
           updated_at: now,
         },
@@ -843,6 +852,60 @@ describe('useChatStore', () => {
       expect(assistantMsg.toolCalls![0]!.status).toBe(TOOL_CALL_STATUS.COMPLETED)
       expect(assistantMsg.toolCalls![0]!.output).toBe('3')
       expect(assistantMsg.content).toBe('Result: 3')
+    })
+
+    it('preserves tool calling trace after server refresh for tree sessions', async () => {
+      mockCreateSession.mockResolvedValue({
+        id: 'sess-tool-refresh',
+        title: '',
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      })
+
+      async function* fakeStream() {
+        yield { type: 'loop_start' as const }
+        yield { type: 'tool_start' as const, name: 'add', input: { a: 1, b: 2 } }
+        yield { type: 'tool_end' as const, name: 'add', output: '3' }
+        yield { type: 'token' as const, content: 'Result: 3' }
+        yield { type: 'loop_end' as const }
+      }
+      mockStreamMessage.mockReturnValue(fakeStream())
+      mockGetSession.mockResolvedValue(
+        buildTreeDetail({
+          assistantContent: 'Result: 3',
+          assistantToolCalls: [
+            {
+              name: 'add',
+              input: { a: 1, b: 2 },
+              output: '3',
+              status: 'completed',
+            },
+          ],
+          assistantTraceSteps: [
+            { type: 'loop_start' },
+            { type: 'tool_start', name: 'add', input: { a: 1, b: 2 } },
+            { type: 'tool_end', name: 'add', output: '3' },
+            { type: 'loop_end' },
+          ],
+        }),
+      )
+
+      const store = useChatStore()
+      await store.sendMessage('add 1+2')
+
+      const assistantMsg = store.messages[1]!
+      expect(mockGetSession).toHaveBeenCalledWith('sess-tool-refresh')
+      expect(assistantMsg.toolCalls).toHaveLength(1)
+      expect(assistantMsg.toolCalls![0]!.name).toBe('add')
+      expect(assistantMsg.toolCalls![0]!.output).toBe('3')
+      expect(assistantMsg.traceSteps?.map((step) => step.type)).toEqual([
+        TRACE_STEP_TYPES.LOOP_START,
+        TRACE_STEP_TYPES.TOOL_START,
+        TRACE_STEP_TYPES.TOOL_END,
+        TRACE_STEP_TYPES.LOOP_END,
+      ])
+      expect(assistantMsg.content).toBe('Result: 3')
+      expect(assistantMsg.loopActive).toBe(false)
     })
 
     it('handles loop_start and loop_end events', async () => {

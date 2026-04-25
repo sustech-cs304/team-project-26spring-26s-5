@@ -404,15 +404,23 @@ class ConversationTreeService:
         placeholder_node_id: str,
         assistant_content: str,
         status: MessageStatus = MessageStatus.COMPLETED,
+        *,
+        tool_calls: list[dict[str, object]] | None = None,
+        trace_steps: list[dict[str, object]] | None = None,
     ) -> ChatNodeRecord | None:
         """Finalize a streaming assistant placeholder with terminal content/status."""
+        fields: dict[str, object] = {
+            "content": assistant_content,
+            "status": status,
+        }
+        if tool_calls is not None:
+            fields["tool_calls"] = tool_calls
+        if trace_steps is not None:
+            fields["trace_steps"] = trace_steps
         updated = await self._tree.update_node(
             session_id,
             placeholder_node_id,
-            {
-                "content": assistant_content,
-                "status": status,
-            },
+            fields,
         )
         if updated is None:
             return None

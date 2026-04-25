@@ -140,6 +140,8 @@ class ChatNodeRecord(BaseModel):
     source_kind: NodeSourceKind = NodeSourceKind.INITIAL
     source_node_id: str | None = None
     response_to_node_id: str | None = None
+    tool_calls: list[dict[str, Any]] | None = None
+    trace_steps: list[dict[str, Any]] | None = None
     created_at: datetime = Field(default_factory=_utcnow)
     updated_at: datetime = Field(default_factory=_utcnow)
 
@@ -249,6 +251,8 @@ class ChatNodeTable(SQLModel, table=True):
     source_kind: NodeSourceKind = SQLField(default=NodeSourceKind.INITIAL)
     source_node_id: str | None = SQLField(default=None)
     response_to_node_id: str | None = SQLField(default=None)
+    tool_calls: str | None = SQLField(default=None)
+    trace_steps: str | None = SQLField(default=None)
     created_at: datetime = SQLField(default_factory=_utcnow)
     updated_at: datetime = SQLField(default_factory=_utcnow)
 

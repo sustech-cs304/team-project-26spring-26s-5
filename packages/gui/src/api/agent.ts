@@ -66,6 +66,25 @@ export interface SessionDetail {
   version_groups?: SessionVersionGroup[]
 }
 
+export interface SessionNodeToolCall {
+  name: string
+  input?: Record<string, unknown>
+  output?: string
+  status?: string
+}
+
+export interface SessionNodeTraceStep {
+  type: EventType
+  content?: string
+  name?: string
+  input?: Record<string, unknown>
+  output?: string
+  fromProviderId?: string | null
+  toProviderId?: string
+  widgetType?: WidgetType
+  widgetData?: Record<string, unknown>
+}
+
 export interface SessionNode {
   id: string
   session_id: string
@@ -78,6 +97,8 @@ export interface SessionNode {
   source_kind: NodeSourceKind
   source_node_id?: string | null
   response_to_node_id?: string | null
+  tool_calls?: SessionNodeToolCall[]
+  trace_steps?: SessionNodeTraceStep[]
   created_at: string
   updated_at: string
 }

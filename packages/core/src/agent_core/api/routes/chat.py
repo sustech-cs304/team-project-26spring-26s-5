@@ -2,6 +2,7 @@
 
 import json
 from collections.abc import AsyncGenerator
+from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import StreamingResponse
@@ -27,6 +28,102 @@ from agent_core.services.conversation_tree_service import ConversationTreeServic
 logger = get_logger("api.chat")
 
 router = APIRouter()
+
+
+def _append_trace_step(
+    trace_steps: list[dict[str, Any]],
+    event: dict[str, Any],
+) -> None:
+    """Normalize stream events into persisted trace-step state."""
+    event_type = event.get("type")
+    if event_type == EventType.LOOP_START:
+        trace_steps.append({"type": EventType.LOOP_START})
+    elif event_type == EventType.THINKING:
+        trace_steps.append(
+            {
+                "type": EventType.THINKING,
+                "content": event.get("content", ""),
+            }
+        )
+    elif event_type == EventType.TOOL_START:
+        trace_steps.append(
+            {
+                "type": EventType.TOOL_START,
+                "name": event.get("name", "unknown"),
+                "input": event.get("input", {}),
+            }
+        )
+    elif event_type == EventType.TOOL_END:
+        trace_steps.append(
+            {
+                "type": EventType.TOOL_END,
+                "name": event.get("name", "unknown"),
+                "output": event.get("output", ""),
+            }
+        )
+    elif event_type == EventType.LOOP_END:
+        trace_steps.append({"type": EventType.LOOP_END})
+    elif event_type == EventType.PROVIDER_SWITCH:
+        trace_steps.append(
+            {
+                "type": EventType.PROVIDER_SWITCH,
+                "fromProviderId": event.get("from_provider_id"),
+                "toProviderId": event.get("to_provider_id"),
+                "content": event.get("reason", ""),
+            }
+        )
+    elif event_type == EventType.APPROVAL_REQUEST:
+        trace_steps.append(
+            {
+                "type": EventType.APPROVAL_REQUEST,
+                "name": event.get("tool_name", "unknown"),
+                "input": event.get("tool_args", {}),
+            }
+        )
+    elif event_type == EventType.WIDGET_DISPLAY:
+        trace_steps.append(
+            {
+                "type": EventType.WIDGET_DISPLAY,
+                "widgetType": event.get("widget_type"),
+                "widgetData": event.get("data", {}),
+            }
+        )
+
+
+def _update_tool_calls(
+    tool_calls: list[dict[str, Any]],
+    event: dict[str, Any],
+) -> None:
+    """Update persisted tool-call state from a stream event."""
+    event_type = event.get("type")
+    if event_type == EventType.TOOL_START:
+        tool_calls.append(
+            {
+                "name": event.get("name", "unknown"),
+                "input": event.get("input", {}),
+                "status": "running",
+            }
+        )
+        return
+
+    if event_type != EventType.TOOL_END:
+        return
+
+    event_name = event.get("name")
+    for tool_call in reversed(tool_calls):
+        if tool_call.get("name") == event_name and tool_call.get("status") == "running":
+            tool_call["output"] = event.get("output", "")
+            tool_call["status"] = "completed"
+            return
+
+    tool_calls.append(
+        {
+            "name": event_name or "unknown",
+            "input": {},
+            "output": event.get("output", ""),
+            "status": "completed",
+        }
+    )
 
 
 class ChatRequest(BaseModel):
@@ -247,6 +344,8 @@ async def chat_stream(
 
     async def event_generator() -> AsyncGenerator[str, None]:
         assistant_chunks: list[str] = []
+        trace_steps: list[dict[str, Any]] = []
+        tool_calls: list[dict[str, Any]] = []
         for provider_id in provider_attempts:
             attempted_request = _request_for_provider(request, provider_id)
             emitted_non_loop_event = False
@@ -273,12 +372,16 @@ async def chat_stream(
                         event.get("content"), str
                     ):
                         assistant_chunks.append(str(event["content"]))
+                    _append_trace_step(trace_steps, event)
+                    _update_tool_calls(tool_calls, event)
                     yield f"data: {json.dumps(event)}\n\n"
                 await tree_service.finalize_stream_turn(
                     request.session_id,
                     placeholder.id,
                     "".join(assistant_chunks),
                     status=MessageStatus.COMPLETED,
+                    tool_calls=tool_calls,
+                    trace_steps=trace_steps,
                 )
                 yield "data: [DONE]\n\n"
                 return
@@ -289,6 +392,8 @@ async def chat_stream(
                     placeholder.id,
                     "".join(assistant_chunks) or str(exc.detail),
                     status=MessageStatus.FAILED,
+                    tool_calls=tool_calls,
+                    trace_steps=trace_steps,
                 )
                 failed = FailedEvent(content=str(exc.detail))
                 yield f"data: {json.dumps(failed.model_dump())}\n\n"
@@ -315,6 +420,8 @@ async def chat_stream(
                     placeholder.id,
                     "".join(assistant_chunks) or str(exc),
                     status=MessageStatus.FAILED,
+                    tool_calls=tool_calls,
+                    trace_steps=trace_steps,
                 )
                 failed = FailedEvent(content=str(exc))
                 yield f"data: {json.dumps(failed.model_dump())}\n\n"

@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import json
 from datetime import UTC, datetime
 from pathlib import Path
 
+from sqlalchemy import inspect, text
 from sqlalchemy.dialects.sqlite import insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
@@ -65,6 +67,7 @@ class ConversationTreeStore:
             if self.db_path != ":memory:":
                 await conn.exec_driver_sql("PRAGMA journal_mode=WAL")
             await conn.run_sync(self._create_schema)
+            await conn.run_sync(self._ensure_chat_node_columns)
 
         logger.info("Conversation tree store initialized at %s", self.db_path)
 
@@ -74,6 +77,22 @@ class ConversationTreeStore:
         ChatNodeTable.__table__.create(connection, checkfirst=True)
         ChatVersionSelectionTable.__table__.create(connection, checkfirst=True)
         ChatNodeBookmarkTable.__table__.create(connection, checkfirst=True)
+
+    @staticmethod
+    def _ensure_chat_node_columns(connection: object) -> None:
+        """Add newer tree-node columns for existing databases."""
+        existing_columns = {
+            column["name"] for column in inspect(connection).get_columns("chat_nodes")
+        }
+
+        if "tool_calls" not in existing_columns:
+            connection.execute(
+                text("ALTER TABLE chat_nodes ADD COLUMN tool_calls TEXT")
+            )
+        if "trace_steps" not in existing_columns:
+            connection.execute(
+                text("ALTER TABLE chat_nodes ADD COLUMN trace_steps TEXT")
+            )
 
     async def close(self) -> None:
         """Close the database engine."""
@@ -96,7 +115,14 @@ class ConversationTreeStore:
 
     async def add_node(self, node: ChatNodeRecord) -> ChatNodeRecord:
         """Persist a conversation node."""
-        row = ChatNodeTable(**node.model_dump())
+        payload = node.model_dump()
+        payload["tool_calls"] = (
+            json.dumps(node.tool_calls) if node.tool_calls is not None else None
+        )
+        payload["trace_steps"] = (
+            json.dumps(node.trace_steps) if node.trace_steps is not None else None
+        )
+        row = ChatNodeTable(**payload)
         async with self._session() as session:
             session.add(row)
             await session.commit()
@@ -156,6 +182,9 @@ class ConversationTreeStore:
             if row is None:
                 return None
             for key, value in fields.items():
+                if key in {"tool_calls", "trace_steps"}:
+                    setattr(row, key, json.dumps(value) if value is not None else None)
+                    continue
                 setattr(row, key, value)
             row.updated_at = _utcnow()
             session.add(row)
@@ -272,7 +301,12 @@ class ConversationTreeStore:
     @staticmethod
     def _table_to_node(row: ChatNodeTable) -> ChatNodeRecord:
         """Convert an ORM row to a tree node record."""
-        return ChatNodeRecord.model_validate(row.model_dump())
+        payload = row.model_dump()
+        payload["tool_calls"] = json.loads(row.tool_calls) if row.tool_calls else None
+        payload["trace_steps"] = (
+            json.loads(row.trace_steps) if row.trace_steps else None
+        )
+        return ChatNodeRecord.model_validate(payload)
 
     @staticmethod
     def _table_to_version_selection(

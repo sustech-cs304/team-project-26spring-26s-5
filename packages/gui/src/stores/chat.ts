@@ -23,6 +23,7 @@ import type {
   FallbackMode,
   SessionDetail,
   SessionInfo,
+  SessionNode,
   SkillInfo,
   UpdateSessionPreferencesRequest,
 } from '@/api/agent'
@@ -224,6 +225,17 @@ export const useChatStore = defineStore('chat', () => {
       }
 
       if (!currentAssistant) {
+        const persistedToolCalls = node?.toolCalls?.map((toolCall) => ({
+          name: toolCall.name,
+          input: { ...(toolCall.input ?? {}) },
+          output: toolCall.output,
+          status: toolCall.status,
+        }))
+        const persistedTraceSteps = node?.traceSteps?.map((step) => ({
+          ...step,
+          input: step.input ? { ...step.input } : undefined,
+          widgetData: step.widgetData ? { ...step.widgetData } : undefined,
+        }))
         currentAssistant = {
           id: nodeId ?? generateId(),
           role: MESSAGE_ROLES.ASSISTANT,
@@ -238,9 +250,12 @@ export const useChatStore = defineStore('chat', () => {
           versionChoices,
           canEdit: !!nodeId,
           canRetry: !!nodeId && node?.status !== 'streaming',
-          toolCalls: [],
-          traceSteps: [],
-          loopActive: false,
+          toolCalls: persistedToolCalls ?? [],
+          traceSteps: persistedTraceSteps ?? [],
+          loopActive: persistedTraceSteps?.some((step) => step.type === TRACE_STEP_TYPES.LOOP_START)
+            ? persistedTraceSteps[persistedTraceSteps.length - 1]?.type !==
+              TRACE_STEP_TYPES.LOOP_END
+            : false,
           timestamp: new Date(msg.created_at),
         }
         rebuilt.push(currentAssistant)
@@ -252,7 +267,11 @@ export const useChatStore = defineStore('chat', () => {
         }
         currentAssistant.status = msg.status
 
-        if (msg.tool_calls && Array.isArray(msg.tool_calls)) {
+        if (
+          (!node?.toolCalls || node.toolCalls.length === 0) &&
+          msg.tool_calls &&
+          Array.isArray(msg.tool_calls)
+        ) {
           for (const toolCall of msg.tool_calls) {
             const tc = toolCall as Record<string, any>
             const callName = tc.name || 'unknown'
@@ -271,7 +290,10 @@ export const useChatStore = defineStore('chat', () => {
             }
           }
         }
-      } else if (msg.role === SESSION_MESSAGE_ROLES.TOOL) {
+      } else if (
+        msg.role === SESSION_MESSAGE_ROLES.TOOL &&
+        (!node?.traceSteps || node.traceSteps.length === 0)
+      ) {
         const tools = currentAssistant.toolCalls || []
         const callName = tools[tools.length - 1]?.name || 'unknown'
         currentAssistant.traceSteps!.push({
@@ -304,9 +326,37 @@ export const useChatStore = defineStore('chat', () => {
           sourceKind: node.source_kind,
           sourceNodeId: node.source_node_id ?? null,
           responseToNodeId: node.response_to_node_id ?? null,
+          toolCalls: mapPersistedToolCalls(node),
+          traceSteps: mapPersistedTraceSteps(node),
         },
       ]),
     )
+  }
+
+  function mapPersistedToolCalls(node: SessionNode): ToolCallInfo[] | undefined {
+    if (!node.tool_calls?.length) {
+      return undefined
+    }
+    return node.tool_calls.map((toolCall) => ({
+      name: toolCall.name,
+      input: { ...(toolCall.input ?? {}) },
+      output: toolCall.output,
+      status:
+        toolCall.status === TOOL_CALL_STATUS.RUNNING
+          ? TOOL_CALL_STATUS.RUNNING
+          : TOOL_CALL_STATUS.COMPLETED,
+    }))
+  }
+
+  function mapPersistedTraceSteps(node: SessionNode): TraceStep[] | undefined {
+    if (!node.trace_steps?.length) {
+      return undefined
+    }
+    return node.trace_steps.map((step) => ({
+      ...step,
+      input: step.input ? { ...step.input } : undefined,
+      widgetData: step.widgetData ? { ...step.widgetData } : undefined,
+    }))
   }
 
   function buildVersionGroups(detail: SessionDetail): ChatVersionGroup[] {

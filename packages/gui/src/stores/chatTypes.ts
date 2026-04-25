@@ -104,6 +104,8 @@ export interface ChatSessionNode {
   sourceKind: NodeSourceKind
   sourceNodeId?: string | null
   responseToNodeId?: string | null
+  toolCalls?: ToolCallInfo[]
+  traceSteps?: TraceStep[]
 }
 
 export interface ChatVersionGroup {

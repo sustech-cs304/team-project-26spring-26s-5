@@ -560,10 +560,36 @@ class TestConversationTreeService:
             session.id,
             placeholder.id,
             "final answer",
+            tool_calls=[
+                {
+                    "name": "calculator",
+                    "input": {"expression": "1+2"},
+                    "output": "3",
+                    "status": "completed",
+                }
+            ],
+            trace_steps=[
+                {"type": "loop_start"},
+                {
+                    "type": "tool_start",
+                    "name": "calculator",
+                    "input": {"expression": "1+2"},
+                },
+                {
+                    "type": "tool_end",
+                    "name": "calculator",
+                    "output": "3",
+                },
+                {"type": "loop_end"},
+            ],
         )
         assert finalized is not None
         assert finalized.status == MessageStatus.COMPLETED
         assert finalized.content == "final answer"
+        assert finalized.tool_calls is not None
+        assert finalized.tool_calls[0]["name"] == "calculator"
+        assert finalized.trace_steps is not None
+        assert finalized.trace_steps[-1]["type"] == "loop_end"
 
         detail = await service.build_session_detail(session.id)
         assert detail is not None
@@ -571,6 +597,13 @@ class TestConversationTreeService:
             "hello",
             "final answer",
         ]
+        assistant_node = next(
+            node for node in detail.nodes if node.id == placeholder.id
+        )
+        assert assistant_node.tool_calls is not None
+        assert assistant_node.tool_calls[0]["output"] == "3"
+        assert assistant_node.trace_steps is not None
+        assert assistant_node.trace_steps[1]["type"] == "tool_start"
 
         placeholder_stream = await service.prepare_placeholder_stream(session.id)
         assert placeholder_stream is None
