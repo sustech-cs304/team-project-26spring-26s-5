@@ -78,6 +78,8 @@ describe('useChatStore', () => {
   const now = new Date().toISOString()
 
   function buildTreeDetail(options?: {
+    sessionId?: string
+    sessionTitle?: string
     assistantContent?: string
     assistantNodeId?: string
     assistantStatus?: 'completed' | 'interrupted' | 'failed' | 'streaming'
@@ -89,6 +91,7 @@ describe('useChatStore', () => {
     extraNodes?: SessionNode[]
     versionNodeIds?: string[]
   }): SessionDetail {
+    const sessionId = options?.sessionId ?? 'sess-tree'
     const userNodeId = options?.userNodeId ?? 'u1'
     const assistantNodeId = options?.assistantNodeId ?? 'a1'
     const selectedAssistantNodeId = options?.selectedAssistantNodeId ?? assistantNodeId
@@ -99,8 +102,8 @@ describe('useChatStore', () => {
 
     return {
       session: {
-        id: 'sess-tree',
-        title: 'Tree Chat',
+        id: sessionId,
+        title: options?.sessionTitle ?? 'Tree Chat',
         created_at: now,
         updated_at: now,
         selected_provider_id: null,
@@ -109,7 +112,7 @@ describe('useChatStore', () => {
       messages: [
         {
           id: 1,
-          session_id: 'sess-tree',
+          session_id: sessionId,
           role: SESSION_MESSAGE_ROLES.HUMAN,
           content: userContent,
           created_at: now,
@@ -118,7 +121,7 @@ describe('useChatStore', () => {
         },
         {
           id: 2,
-          session_id: 'sess-tree',
+          session_id: sessionId,
           role: SESSION_MESSAGE_ROLES.AI,
           content: assistantContent,
           created_at: now,
@@ -129,7 +132,7 @@ describe('useChatStore', () => {
       nodes: [
         {
           id: userNodeId,
-          session_id: 'sess-tree',
+          session_id: sessionId,
           parent_id: null,
           role: SESSION_MESSAGE_ROLES.HUMAN,
           content: userContent,
@@ -142,7 +145,7 @@ describe('useChatStore', () => {
         },
         {
           id: assistantNodeId,
-          session_id: 'sess-tree',
+          session_id: sessionId,
           parent_id: userNodeId,
           role: SESSION_MESSAGE_ROLES.AI,
           content: assistantContent,
@@ -824,6 +827,79 @@ describe('useChatStore', () => {
       expect(store.messages).toHaveLength(2)
       expect(store.messages[1]!.content).toBe('Final persisted answer')
       expect(store.activeSession?.title).toBe('Recovered Title')
+    })
+
+    it('does not locally turn the first user message into the session title', async () => {
+      const now = new Date().toISOString()
+      mockCreateSession.mockResolvedValue({
+        id: 'sess-no-local-title',
+        title: '',
+        created_at: now,
+        updated_at: now,
+      })
+
+      async function* fakeStream() {
+        yield { type: 'loop_start' as const }
+        yield { type: 'token' as const, content: 'Answer body' }
+        yield { type: 'loop_end' as const }
+      }
+      mockStreamMessage.mockReturnValue(fakeStream())
+      mockGetSession.mockRejectedValue(new Error('refresh failed'))
+
+      const store = useChatStore()
+      await store.sendMessage('Use this long first message as the session title?')
+
+      expect(store.activeSession?.title).toBe('New Chat')
+      expect(store.messages[0]!.content).toBe('Use this long first message as the session title?')
+    })
+
+    it('polls for the asynchronously generated first-round title', async () => {
+      vi.useFakeTimers()
+      try {
+        const now = new Date().toISOString()
+        mockCreateSession.mockResolvedValue({
+          id: 'sess-async-title',
+          title: '',
+          created_at: now,
+          updated_at: now,
+        })
+
+        async function* fakeStream() {
+          yield { type: 'loop_start' as const }
+          yield { type: 'token' as const, content: 'Answer body' }
+          yield { type: 'loop_end' as const }
+        }
+        mockStreamMessage.mockReturnValue(fakeStream())
+        mockGetSession
+          .mockResolvedValueOnce(
+            buildTreeDetail({
+              sessionId: 'sess-async-title',
+              sessionTitle: '',
+              userContent: 'First question',
+              assistantContent: 'Answer body',
+            }),
+          )
+          .mockResolvedValueOnce(
+            buildTreeDetail({
+              sessionId: 'sess-async-title',
+              sessionTitle: 'Generated Session Title',
+              userContent: 'First question',
+              assistantContent: 'Answer body',
+            }),
+          )
+
+        const store = useChatStore()
+        await store.sendMessage('First question')
+
+        expect(store.activeSession?.title).toBe('New Chat')
+
+        await vi.advanceTimersByTimeAsync(1000)
+
+        expect(mockGetSession).toHaveBeenCalledTimes(2)
+        expect(store.activeSession?.title).toBe('Generated Session Title')
+      } finally {
+        vi.useRealTimers()
+      }
     })
 
     it('handles tool_start and tool_end events', async () => {

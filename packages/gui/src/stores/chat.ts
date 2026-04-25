@@ -99,6 +99,8 @@ export const useChatStore = defineStore('chat', () => {
   let currentStreamingUserContent: string | null = null
   let currentStreamingAssistantId: string | null = null
   let interruptedByUser = false
+  const pendingSessionTitleRefreshes = new Set<string>()
+  const GENERATED_TITLE_POLL_DELAYS_MS = [1000, 2000, 4000]
 
   function generateId(): string {
     return `msg-${Date.now()}-${messageCounter++}`
@@ -122,6 +124,18 @@ export const useChatStore = defineStore('chat', () => {
 
   function isBlankSession(session: ChatSession | null | undefined): boolean {
     return !!session && session.messages.length === 0
+  }
+
+  function shouldScheduleGeneratedTitleRefresh(session: ChatSession | null | undefined): boolean {
+    return !!session && session.title === 'New Chat' && session.messages.length === 2
+  }
+
+  function isAwaitingGeneratedTitle(session: ChatSession | null | undefined): boolean {
+    return !!session && session.title === 'New Chat'
+  }
+
+  function wait(ms: number): Promise<void> {
+    return new Promise((resolve) => setTimeout(resolve, ms))
   }
 
   // ---- Skills ----
@@ -395,6 +409,14 @@ export const useChatStore = defineStore('chat', () => {
     session.selectedProviderId = detail.session.selected_provider_id ?? null
     session.fallbackMode = detail.session.fallback_mode ?? FALLBACK_MODES.MANUAL
     session.updatedAt = new Date(detail.session.updated_at)
+
+    const summary = sessionList.value.find((item) => item.id === detail.session.id)
+    if (summary) {
+      summary.title = detail.session.title
+      summary.updated_at = detail.session.updated_at
+      summary.selected_provider_id = detail.session.selected_provider_id ?? null
+      summary.fallback_mode = detail.session.fallback_mode ?? FALLBACK_MODES.MANUAL
+    }
   }
 
   /** Refresh a session from backend persisted messages. */
@@ -407,6 +429,36 @@ export const useChatStore = defineStore('chat', () => {
     if (activeSessionId.value === sessionId) {
       syncActiveSessionPreferences(session)
     }
+  }
+
+  function scheduleGeneratedTitleRefresh(sessionId: string): void {
+    if (pendingSessionTitleRefreshes.has(sessionId)) {
+      return
+    }
+
+    pendingSessionTitleRefreshes.add(sessionId)
+    void (async () => {
+      try {
+        for (const delayMs of GENERATED_TITLE_POLL_DELAYS_MS) {
+          await wait(delayMs)
+          const session = sessions.value.find((item) => item.id === sessionId)
+          if (!isAwaitingGeneratedTitle(session)) {
+            return
+          }
+          try {
+            await refreshSessionFromServer(sessionId)
+          } catch {
+            // Best effort polling; keep the current title until the next attempt.
+          }
+          const refreshed = sessions.value.find((item) => item.id === sessionId)
+          if (!isAwaitingGeneratedTitle(refreshed)) {
+            return
+          }
+        }
+      } finally {
+        pendingSessionTitleRefreshes.delete(sessionId)
+      }
+    })()
   }
 
   /** Create a new session and switch to it. */
@@ -543,11 +595,6 @@ export const useChatStore = defineStore('chat', () => {
     }
     session.messages.push(userMsg)
 
-    // Update title from first message
-    if (session.messages.length === 1) {
-      session.title = content.trim().slice(0, 60) || 'New Chat'
-    }
-
     // Create assistant message placeholder
     const assistantMsg: ChatMessage = {
       id: generateId(),
@@ -647,6 +694,10 @@ export const useChatStore = defineStore('chat', () => {
       }
       try {
         await refreshSessionFromServer(currentSessionId)
+        const refreshedSession = sessions.value.find((item) => item.id === currentSessionId)
+        if (shouldScheduleGeneratedTitleRefresh(refreshedSession)) {
+          scheduleGeneratedTitleRefresh(currentSessionId)
+        }
       } catch {
         // Best effort reconciliation, keep streamed view on failure
       }

@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+import re
 import uuid
 from collections import defaultdict
 from datetime import UTC, datetime
+from typing import Any
 
-from langchain_core.messages import BaseMessage
+from langchain_core.messages import BaseMessage, HumanMessage, SystemMessage
 
+from agent_core.logging_utils import get_logger
 from agent_core.models.session import (
     ChatNodeRecord,
     MessageRecord,
@@ -23,10 +26,89 @@ from agent_core.persistence.conversation_tree_store import ConversationTreeStore
 from agent_core.persistence.converters import record_to_message
 from agent_core.persistence.session_store import SessionStore
 
+logger = get_logger("conversation_tree_service")
+
 
 def _utcnow() -> datetime:
     """Return timezone-aware UTC now."""
     return datetime.now(UTC)
+
+
+_TITLE_MAX_LENGTH = 80
+_TITLE_REASONING_BLOCK_PATTERNS = (
+    re.compile(r"<think>.*?</think>", re.IGNORECASE | re.DOTALL),
+    re.compile(r"\(\s*<think>.*?</think>\s*\)", re.IGNORECASE | re.DOTALL),
+)
+_TITLE_PREFIX_PATTERNS = (
+    re.compile(r"^(?:title)\s*[:\-\uff1a]\s*", re.IGNORECASE),
+    re.compile(
+        r"^(?:sure|certainly|of course|here(?:'|’)s|here is)\b[:,-]?\s*", re.IGNORECASE
+    ),
+    re.compile(
+        r"^(?:\u5f53\u7136(?:\u53ef\u4ee5)?|\u597d\u7684|\u4ee5\u4e0b(?:\u662f)?|\u8fd9\u662f)\s*[\uff1a:\uff0c,]?\s*"
+    ),
+)
+
+
+def _normalize_title_candidate(text: str) -> str:
+    """Extract a short, readable title candidate from assistant text."""
+    for pattern in _TITLE_REASONING_BLOCK_PATTERNS:
+        text = pattern.sub("\n", text)
+
+    for raw_line in text.splitlines():
+        line = raw_line.strip()
+        if not line or line.startswith("```"):
+            continue
+        line = re.sub(r"^#{1,6}\s*", "", line)
+        line = re.sub(r"^[-*+]\s*", "", line)
+        line = re.sub(r"^\d+[.)]\s*", "", line)
+        line = re.sub(r"`+", "", line)
+        for pattern in _TITLE_PREFIX_PATTERNS:
+            line = pattern.sub("", line)
+        line = re.sub(r"\s+", " ", line).strip(
+            " -:()[]{}\uff1a,\uff0c.\u3002;\uff1b\"'"
+        )
+        if line:
+            return line[:_TITLE_MAX_LENGTH]
+    return ""
+
+
+def _extract_llm_text(response: Any) -> str:
+    """Coerce common LLM response payloads into plain text."""
+    content = response.content if hasattr(response, "content") else response
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        parts: list[str] = []
+        for item in content:
+            if isinstance(item, str):
+                parts.append(item)
+                continue
+            if isinstance(item, dict):
+                text = item.get("text")
+                if isinstance(text, str):
+                    parts.append(text)
+                    continue
+            parts.append(str(item))
+        return "\n".join(part for part in parts if part).strip()
+    return str(content)
+
+
+_TITLE_GENERATION_SYSTEM_PROMPT = (
+    "You generate concise session titles for chat conversations."
+)
+_TITLE_GENERATION_USER_PROMPT = (
+    "Generate a short title for this first-round chat exchange.\n\n"
+    "Requirements:\n"
+    "- Keep the same language as the conversation.\n"
+    "- Use plain text only.\n"
+    "- Prefer 4 to 12 words.\n"
+    "- Do not include quotes, prefixes, or trailing punctuation.\n\n"
+    "User message:\n"
+    "{user_message}\n\n"
+    "Assistant reply:\n"
+    "{assistant_message}\n"
+)
 
 
 class ConversationTreeService:
@@ -338,10 +420,6 @@ class ConversationTreeService:
         )
         saved_user = await self._tree.add_node(user_node)
 
-        current_session = await self._sessions.get_session(session_id)
-        if current_session is not None and current_session.title == "":
-            await self._sessions.update_session_title(session_id, user_content[:80])
-
         placeholder = ChatNodeRecord(
             id=str(uuid.uuid4()),
             session_id=session_id,
@@ -430,6 +508,82 @@ class ConversationTreeService:
             return None
         await self._sessions.update_current_leaf(session_id, updated.id)
         return updated
+
+    async def maybe_generate_first_round_title(
+        self,
+        session_id: str,
+        assistant_node_id: str,
+        llm: Any,
+    ) -> str | None:
+        """Generate a title from a dedicated LLM request for the first round only."""
+        title_context = await self._get_first_round_title_context(
+            session_id,
+            assistant_node_id,
+        )
+        if title_context is None:
+            return None
+
+        user_message, assistant_message = title_context
+        try:
+            response = await llm.ainvoke(
+                [
+                    SystemMessage(content=_TITLE_GENERATION_SYSTEM_PROMPT),
+                    HumanMessage(
+                        content=_TITLE_GENERATION_USER_PROMPT.format(
+                            user_message=user_message,
+                            assistant_message=assistant_message,
+                        )
+                    ),
+                ]
+            )
+        except Exception:
+            logger.exception(
+                "Async first-round title generation failed for session %s",
+                session_id,
+            )
+            return None
+
+        title = _normalize_title_candidate(_extract_llm_text(response))
+        if not title:
+            return None
+
+        session = await self._sessions.get_session(session_id)
+        if session is None or session.title != "":
+            return None
+
+        await self._sessions.update_session_title(session_id, title)
+        return title
+
+    async def _get_first_round_title_context(
+        self,
+        session_id: str,
+        assistant_node_id: str,
+    ) -> tuple[str, str] | None:
+        """Return the first-round user/assistant pair eligible for async titling."""
+        assistant_node = await self._tree.get_node(session_id, assistant_node_id)
+        if assistant_node is None:
+            return None
+        if (
+            assistant_node.role != MessageRole.AI
+            or assistant_node.status != MessageStatus.COMPLETED
+            or not assistant_node.response_to_node_id
+        ):
+            return None
+
+        session = await self._sessions.get_session(session_id)
+        if session is None or session.title != "":
+            return None
+
+        user_node = await self._tree.get_node(
+            session_id, assistant_node.response_to_node_id
+        )
+        if user_node is None or user_node.parent_id is not None:
+            return None
+
+        if not user_node.content.strip() or not assistant_node.content.strip():
+            return None
+
+        return user_node.content, assistant_node.content
 
     async def persist_stream_terminal_state(
         self,

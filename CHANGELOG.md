@@ -12,7 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     - Add discussion-session persistence for provider preferences, fallback mode, message completion status, manual title updates, and interrupted or failed partial-response recovery
     - Add provider-aware chat retry flow with stream `provider_switch` and `failed` events before the first assistant output is emitted
     - Allow the API server to start without any enabled LLM provider so settings remain reachable; chat and evaluation now fail per request until a provider is configured
-    - Auto-title tree-backed chat sessions from the first user message so streamed branch sessions match the legacy session-store behavior
+    - Auto-title only the first round of a tree-backed chat through a separate async LLM request, with delayed frontend refresh instead of blocking the main reply
 - GUI
     - Add discussion-panel controls for provider and fallback selection, stop-streaming with editable draft retention, blank-session reuse, and inline session title editing
     - Surface interrupted or failed assistant states and provider-switch trace steps in the chat UI

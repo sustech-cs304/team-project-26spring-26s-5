@@ -2,8 +2,10 @@
 
 from collections.abc import AsyncGenerator
 from datetime import UTC, datetime
+from unittest.mock import AsyncMock
 
 import pytest
+from langchain_core.messages import AIMessage
 
 from agent_core.models.session import (
     ChatNodeRecord,
@@ -42,7 +44,7 @@ async def _add_node(
 
 
 class TestConversationTreeService:
-    async def test_prepare_stream_turn_auto_titles_blank_session(
+    async def test_prepare_stream_turn_keeps_blank_title_until_first_reply_completes(
         self,
         stores: tuple[SessionStore, ConversationTreeStore, ConversationTreeService],
     ) -> None:
@@ -56,9 +58,101 @@ class TestConversationTreeService:
 
         updated = await session_store.get_session(session.id)
         assert updated is not None
-        assert updated.title == "What is 2+2?"
+        assert updated.title == ""
         assert saved_user.content == "What is 2+2?"
         assert placeholder.status == MessageStatus.STREAMING
+
+    async def test_finalize_stream_turn_keeps_blank_title_until_async_generation_runs(
+        self,
+        stores: tuple[SessionStore, ConversationTreeStore, ConversationTreeService],
+    ) -> None:
+        session_store, _tree_store, service = stores
+        session = await session_store.create_session()
+
+        _history, _saved_user, placeholder = await service.prepare_stream_turn(
+            session.id,
+            "What is 2+2?",
+        )
+
+        await service.finalize_stream_turn(
+            session.id,
+            placeholder.id,
+            "2+2 equals 4.",
+            status=MessageStatus.COMPLETED,
+        )
+
+        updated = await session_store.get_session(session.id)
+        assert updated is not None
+        assert updated.title == ""
+
+    async def test_maybe_generate_first_round_title_uses_separate_llm_request(
+        self,
+        stores: tuple[SessionStore, ConversationTreeStore, ConversationTreeService],
+    ) -> None:
+        session_store, _tree_store, service = stores
+        session = await session_store.create_session()
+
+        _history, _saved_user, placeholder = await service.prepare_stream_turn(
+            session.id,
+            "What is 2+2?",
+        )
+        await service.finalize_stream_turn(
+            session.id,
+            placeholder.id,
+            "2+2 equals 4.",
+            status=MessageStatus.COMPLETED,
+        )
+
+        llm = AsyncMock()
+        llm.ainvoke = AsyncMock(return_value=AIMessage(content='"Simple math help"'))
+
+        generated = await service.maybe_generate_first_round_title(
+            session.id,
+            placeholder.id,
+            llm,
+        )
+
+        updated = await session_store.get_session(session.id)
+        assert generated == "Simple math help"
+        assert updated is not None
+        assert updated.title == "Simple math help"
+        llm.ainvoke.assert_awaited_once()
+
+    async def test_maybe_generate_first_round_title_strips_reasoning_tags(
+        self,
+        stores: tuple[SessionStore, ConversationTreeStore, ConversationTreeService],
+    ) -> None:
+        session_store, _tree_store, service = stores
+        session = await session_store.create_session()
+
+        _history, _saved_user, placeholder = await service.prepare_stream_turn(
+            session.id,
+            "Help me summarize this bug",
+        )
+        await service.finalize_stream_turn(
+            session.id,
+            placeholder.id,
+            "The bug is caused by leaked reasoning content in title generation.",
+            status=MessageStatus.COMPLETED,
+        )
+
+        llm = AsyncMock()
+        llm.ainvoke = AsyncMock(
+            return_value=AIMessage(
+                content="(<think>The user wants me to generate a short title</think>)\nReasoning leak bug"
+            )
+        )
+
+        generated = await service.maybe_generate_first_round_title(
+            session.id,
+            placeholder.id,
+            llm,
+        )
+
+        updated = await session_store.get_session(session.id)
+        assert generated == "Reasoning leak bug"
+        assert updated is not None
+        assert updated.title == "Reasoning leak bug"
 
     async def test_build_session_detail_projects_visible_path(
         self,

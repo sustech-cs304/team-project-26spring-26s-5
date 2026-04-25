@@ -1,5 +1,6 @@
 """Chat routes — synchronous, streaming, and approval endpoints."""
 
+import asyncio
 import json
 from collections.abc import AsyncGenerator
 from typing import Any
@@ -28,6 +29,37 @@ from agent_core.services.conversation_tree_service import ConversationTreeServic
 logger = get_logger("api.chat")
 
 router = APIRouter()
+
+
+async def _run_first_round_title_generation(
+    tree_service: ConversationTreeService,
+    session_id: str,
+    assistant_node_id: str,
+    llm: Any,
+) -> None:
+    """Run the first-round title generation task in the background."""
+    await tree_service.maybe_generate_first_round_title(
+        session_id,
+        assistant_node_id,
+        llm,
+    )
+
+
+def _schedule_first_round_title_generation(
+    tree_service: ConversationTreeService,
+    session_id: str,
+    assistant_node_id: str,
+    llm: Any,
+) -> None:
+    """Fire-and-forget title generation after the first round completes."""
+    asyncio.create_task(
+        _run_first_round_title_generation(
+            tree_service,
+            session_id,
+            assistant_node_id,
+            llm,
+        )
+    )
 
 
 def _append_trace_step(
@@ -382,6 +414,12 @@ async def chat_stream(
                     status=MessageStatus.COMPLETED,
                     tool_calls=tool_calls,
                     trace_steps=trace_steps,
+                )
+                _schedule_first_round_title_generation(
+                    tree_service,
+                    request.session_id,
+                    placeholder.id,
+                    target.llm,
                 )
                 yield "data: [DONE]\n\n"
                 return

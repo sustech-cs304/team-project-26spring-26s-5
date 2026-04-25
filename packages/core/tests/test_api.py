@@ -270,6 +270,48 @@ class TestChatEndpointErrors:
         assert "Recovered" in response.text
         assert "[DONE]" in response.text
 
+    def test_chat_stream_schedules_first_round_title_generation(
+        self, client: TestClient
+    ) -> None:
+        """Successful first-round streams should schedule async title generation."""
+        create_resp = client.post("/sessions", json={"title": "Async Title"})
+        session_id = create_resp.json()["id"]
+
+        mock_agent = MagicMock()
+        mock_agent.llm = object()
+
+        async def _success_stream(*_args, **_kwargs):
+            yield {"type": "loop_start"}
+            yield {"type": "token", "content": "Answer"}
+            yield {"type": "loop_end"}
+
+        mock_agent.stream_with_history = _success_stream
+
+        with (
+            patch(
+                "agent_core.api.routes.chat.get_agent_for_skill",
+                return_value=mock_agent,
+            ),
+            patch(
+                "agent_core.api.routes.chat._schedule_first_round_title_generation"
+            ) as mock_schedule,
+        ):
+            response = client.post(
+                "/chat/stream",
+                json={
+                    "message": "Hello",
+                    "session_id": session_id,
+                    "provider_id": "primary",
+                },
+            )
+
+        assert response.status_code == 200
+        assert "[DONE]" in response.text
+        mock_schedule.assert_called_once()
+        scheduled_args = mock_schedule.call_args.args
+        assert scheduled_args[1] == session_id
+        assert scheduled_args[3] is mock_agent.llm
+
 
 class TestSkillsEndpoint:
     """Test the skills listing endpoint."""
