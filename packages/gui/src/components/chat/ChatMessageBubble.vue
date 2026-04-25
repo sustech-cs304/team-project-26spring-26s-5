@@ -3,7 +3,7 @@ import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import MarkdownIt from 'markdown-it'
 import DOMPurify from 'dompurify'
-import { Check, Pencil, RotateCcw, X } from 'lucide-vue-next'
+import { Check, ChevronLeft, ChevronRight, Pencil, RotateCcw, X } from 'lucide-vue-next'
 import { useChatStore } from '@/stores/chat'
 import { MESSAGE_STATUSES } from '@/stores/chatConstants'
 import type { ChatMessage } from '@/stores/chatTypes'
@@ -34,6 +34,34 @@ const showCursor = computed(() => !!props.msg.content && chatStore.isLoading && 
 
 const showVersionTabs = computed(() => (props.msg.versionChoices?.length ?? 0) > 1)
 
+const currentVersionChoiceIndex = computed(() => {
+  const choices = props.msg.versionChoices ?? []
+  if (choices.length === 0) {
+    return -1
+  }
+  const selectedIndex = choices.findIndex((choice) => choice.nodeId === props.msg.selectedVersionId)
+  return selectedIndex >= 0 ? selectedIndex : 0
+})
+
+const currentVersionDisplay = computed(() => {
+  if (currentVersionChoiceIndex.value < 0) {
+    return '1 / 1'
+  }
+  return `${currentVersionChoiceIndex.value + 1} / ${props.msg.versionChoices?.length ?? 1}`
+})
+
+const canGoToPreviousVersion = computed(
+  () => showVersionTabs.value && currentVersionChoiceIndex.value > 0 && !chatStore.isLoading,
+)
+
+const canGoToNextVersion = computed(
+  () =>
+    showVersionTabs.value &&
+    currentVersionChoiceIndex.value >= 0 &&
+    currentVersionChoiceIndex.value < (props.msg.versionChoices?.length ?? 1) - 1 &&
+    !chatStore.isLoading,
+)
+
 const canEditMessage = computed(() => !!props.msg.canEdit && !chatStore.isLoading)
 
 const canRetryMessage = computed(() => !!props.msg.canRetry && !chatStore.isLoading)
@@ -46,10 +74,6 @@ watch(
     }
   },
 )
-
-function formatVersionLabel(versionIndex: number): string {
-  return `V${versionIndex + 1}`
-}
 
 function startEditing(): void {
   draftContent.value = props.msg.content
@@ -78,6 +102,16 @@ async function switchVersion(nodeId: string): Promise<void> {
   await chatStore.selectVersion(props.msg.versionGroupId, nodeId)
 }
 
+async function switchRelativeVersion(offset: -1 | 1): Promise<void> {
+  const choices = props.msg.versionChoices ?? []
+  const nextIndex = currentVersionChoiceIndex.value + offset
+  const nextChoice = choices[nextIndex]
+  if (!nextChoice) {
+    return
+  }
+  await switchVersion(nextChoice.nodeId)
+}
+
 async function retryMessage(): Promise<void> {
   if (!props.msg.nodeId) {
     return
@@ -90,22 +124,44 @@ async function retryMessage(): Promise<void> {
   <div class="flex flex-col" :class="msg.role === 'user' ? 'items-end' : 'items-start'">
     <div
       v-if="showVersionTabs"
-      class="mb-2 flex max-w-[72%] flex-wrap gap-2"
+      class="mb-2 flex max-w-[72%] items-center gap-2"
       :class="msg.role === 'user' ? 'justify-end' : 'justify-start'"
     >
       <button
-        v-for="choice in msg.versionChoices"
-        :key="choice.nodeId"
         type="button"
-        class="rounded-full border px-2.5 py-1 text-xs font-medium transition-colors"
+        class="inline-flex h-7 w-7 items-center justify-center rounded-full border text-gray-600 transition-colors"
         :class="
-          choice.nodeId === msg.selectedVersionId
-            ? 'border-blue-500 bg-blue-600 text-white'
-            : 'border-gray-200 bg-white text-gray-600 hover:border-blue-300 hover:text-blue-700'
+          canGoToPreviousVersion
+            ? 'border-gray-200 bg-white hover:border-blue-300 hover:text-blue-700'
+            : 'cursor-not-allowed border-gray-100 bg-gray-50 text-gray-300'
         "
-        @click="switchVersion(choice.nodeId)"
+        :aria-label="t('chat.previousVersion')"
+        :disabled="!canGoToPreviousVersion"
+        data-testid="version-prev"
+        @click="switchRelativeVersion(-1)"
       >
-        {{ formatVersionLabel(choice.versionIndex) }}
+        <ChevronLeft class="h-3.5 w-3.5" />
+      </button>
+      <div
+        class="min-w-16 rounded-full border border-gray-200 bg-white px-3 py-1 text-center text-xs font-semibold text-gray-700"
+        data-testid="version-indicator"
+      >
+        {{ currentVersionDisplay }}
+      </div>
+      <button
+        type="button"
+        class="inline-flex h-7 w-7 items-center justify-center rounded-full border text-gray-600 transition-colors"
+        :class="
+          canGoToNextVersion
+            ? 'border-gray-200 bg-white hover:border-blue-300 hover:text-blue-700'
+            : 'cursor-not-allowed border-gray-100 bg-gray-50 text-gray-300'
+        "
+        :aria-label="t('chat.nextVersion')"
+        :disabled="!canGoToNextVersion"
+        data-testid="version-next"
+        @click="switchRelativeVersion(1)"
+      >
+        <ChevronRight class="h-3.5 w-3.5" />
       </button>
     </div>
 
@@ -126,17 +182,20 @@ async function retryMessage(): Promise<void> {
 
     <!-- Message bubble -->
     <div
+      data-testid="message-bubble"
       class="max-w-[72%] px-6 py-4 text-[15px] leading-7"
       :class="
-        msg.role === 'user'
-          ? 'bg-blue-600 text-white rounded-2xl rounded-tr-sm shadow-sm'
-          : 'bg-white border border-gray-100 shadow-sm text-gray-800 rounded-2xl rounded-tl-sm'
+        isEditing && msg.role === 'user'
+          ? 'bg-slate-50 border border-slate-200 text-slate-900 rounded-2xl shadow-md'
+          : msg.role === 'user'
+            ? 'bg-blue-600 text-white rounded-2xl rounded-tr-sm shadow-sm'
+            : 'bg-white border border-gray-100 shadow-sm text-gray-800 rounded-2xl rounded-tl-sm'
       "
     >
       <template v-if="isEditing">
         <textarea
           v-model="draftContent"
-          class="min-h-28 w-full resize-y rounded-xl border border-gray-200 bg-white/90 px-3 py-2 text-[15px] leading-7 text-gray-800 outline-none ring-0"
+          class="min-h-28 w-full resize-y rounded-xl border border-slate-300 bg-white px-3 py-2 text-[15px] leading-7 text-slate-900 outline-none ring-0"
         />
         <div class="mt-3 flex items-center justify-end gap-2">
           <button
@@ -149,7 +208,7 @@ async function retryMessage(): Promise<void> {
           </button>
           <button
             type="button"
-            class="inline-flex items-center gap-1 rounded-full bg-blue-600 px-3 py-1.5 text-sm font-medium text-white transition-colors hover:bg-blue-700"
+            class="inline-flex items-center gap-1 rounded-full bg-slate-900 px-3 py-1.5 text-sm font-medium text-white transition-colors hover:bg-slate-700"
             @click="saveEdit"
           >
             <Check class="h-4 w-4" />

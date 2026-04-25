@@ -94,11 +94,16 @@
       "providersDescription": "按优先级升序尝试 Provider。优先级数字越小，越早被使用，也会在自动降级时更早被尝试。",
       "addProvider": "新增 Provider",
       "emptyProviders": "当前还没有配置任何 Provider。",
+      "reorderProvidersHint": "拖拽每张卡片左侧的手柄即可调整 Provider 优先级顺序。",
       "unnamedProvider": "未命名 Provider",
       "providerCardHint": "该 Provider 的内部 ID 会在保存时自动维护，无需手动编辑。",
       "providerIdLabel": "Provider ID",
+      "editProvider": "编辑",
+      "collapseProvider": "收起",
+      "dragProvider": "调整 Provider 顺序",
       "providerNameLabel": "Provider 名称",
       "priorityLabel": "优先级",
+      "providerPriorityAutoHint": "优先级会随卡片顺序自动更新。",
       "enabledLabel": "启用",
       "baseUrlLabel": "Base URL",
       "modelLabel": "模型",
@@ -143,6 +148,8 @@
     "retryMessage": "重试",
     "cancelEdit": "取消",
     "saveEdit": "保存",
+    "previousVersion": "上一版本",
+    "nextVersion": "下一版本",
     "send": "发送消息",
     "interruptedHint": "请求已被用户主动中断。",
     "failedHint": "请求失败。",
@@ -159,7 +166,8 @@
       "loopFinished": "循环结束",
       "awaitingApproval": "等待审批 {name}",
       "widgetTriggered": "组件触发：{type}",
-      "providerSwitched": "Provider 已切换：{from} -> {to}"
+      "providerSwitched": "{failed} 请求失败，从 {from} 切换到 {to}",
+      "providerSwitchedTo": "已切换到 {to}"
     }
   },
   "workspace": {

@@ -123,6 +123,54 @@ describe('settings section error UX', () => {
     expect(wrapper.text()).not.toContain('Backup')
   })
 
+  it('keeps provider cards collapsed until edit is requested', async () => {
+    const settingsStore = useSettingsStore()
+    settingsStore.llmSettings = {
+      temperature: 0,
+      max_iterations: 10,
+      system_prompt: 'prompt',
+      providers: [
+        {
+          id: 'provider_1',
+          name: 'Primary',
+          priority: 0,
+          base_url: 'https://api.example.com',
+          api_key: 'secret',
+          model: 'gpt-4.1',
+          enabled: true,
+        },
+      ],
+    }
+
+    const wrapper = mount(ExtensionServiceSettings)
+    await nextTick()
+
+    expect(wrapper.text()).not.toContain('settings.extension.providerPriorityAutoHint')
+    expect(
+      wrapper.findAll('input').some((candidate) => {
+        return (candidate.element as HTMLInputElement).value === 'https://api.example.com'
+      }),
+    ).toBe(false)
+
+    const editButton = wrapper
+      .findAll('button')
+      .find((candidate) => candidate.text().includes('settings.extension.editProvider'))
+    expect(editButton).toBeDefined()
+    if (!editButton) {
+      throw new Error('Expected provider edit button to be rendered')
+    }
+
+    await editButton.trigger('click')
+    await nextTick()
+
+    expect(wrapper.text()).toContain('settings.extension.providerPriorityAutoHint')
+    expect(
+      wrapper.findAll('input').some((candidate) => {
+        return (candidate.element as HTMLInputElement).value === 'https://api.example.com'
+      }),
+    ).toBe(true)
+  })
+
   it('updates fallback mode from extension settings', async () => {
     const chatStore = useChatStore()
     chatStore.fallbackMode = 'manual'

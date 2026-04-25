@@ -73,8 +73,22 @@ export interface SessionNodeToolCall {
   status?: string
 }
 
+export const SESSION_NODE_TRACE_TYPES = {
+  LOOP_START: 'loop_start',
+  THINKING: 'thinking',
+  TOOL_START: 'tool_start',
+  TOOL_END: 'tool_end',
+  LOOP_END: 'loop_end',
+  APPROVAL_REQUEST: 'approval_request',
+  WIDGET_DISPLAY: 'widget_display',
+  PROVIDER_SWITCH: 'provider_switch',
+} as const
+
+export type SessionNodeTraceType =
+  (typeof SESSION_NODE_TRACE_TYPES)[keyof typeof SESSION_NODE_TRACE_TYPES]
+
 export interface SessionNodeTraceStep {
-  type: EventType
+  type: SessionNodeTraceType
   content?: string
   name?: string
   input?: Record<string, unknown>

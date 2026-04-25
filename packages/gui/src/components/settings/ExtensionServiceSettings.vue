@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { computed, ref, toRef, watch } from 'vue'
+import { ref, toRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { Plus, Trash2 } from 'lucide-vue-next'
+import { ChevronDown, GripVertical, Pencil, Plus, Trash2 } from 'lucide-vue-next'
 import { FALLBACK_MODES, type FallbackMode } from '@/api/agent'
 import { createDefaultLlmSettings, type LlmSettingsResponse } from '@/api/settings'
 import { useChatStore } from '@/stores/chat'
@@ -133,23 +133,31 @@ function formatValidationIssue(issue: LlmSettingsValidationIssue): string {
 
 function cloneSettings(value: LlmSettingsResponse): LlmSettingsResponse {
   const clonedValue = JSON.parse(JSON.stringify(value)) as LlmSettingsResponse
-  clonedValue.providers = normalizeProviderIds(clonedValue.providers)
+  clonedValue.providers = normalizeProviderIds(clonedValue.providers).sort(
+    (left, right) => left.priority - right.priority,
+  )
+  syncProviderOrder(clonedValue.providers)
   return clonedValue
 }
 
 const form = ref<LlmSettingsResponse>(cloneSettings(settingsStore.llmSettings))
+const expandedProviderId = ref<string | null>(null)
+const draggingProviderId = ref<string | null>(null)
 
 watch(
   () => settingsStore.llmSettings,
   (value) => {
     form.value = cloneSettings(value)
+    expandedProviderId.value = null
   },
   { deep: true },
 )
 
-const sortedProviders = computed(() =>
-  [...form.value.providers].sort((left, right) => left.priority - right.priority),
-)
+function syncProviderOrder(providers: LlmSettingsResponse['providers']): void {
+  providers.forEach((provider, index) => {
+    provider.priority = index
+  })
+}
 
 function addProvider(): void {
   const nextIdNumber = form.value.providers.reduce((maxValue, provider) => {
@@ -167,10 +175,17 @@ function addProvider(): void {
     model: '',
     enabled: true,
   })
+  syncProviderOrder(form.value.providers)
+  expandedProviderId.value = form.value.providers[form.value.providers.length - 1]?.id ?? null
 }
 
 function removeProvider(index: number): void {
+  const removedProviderId = form.value.providers[index]?.id ?? null
   form.value.providers.splice(index, 1)
+  syncProviderOrder(form.value.providers)
+  if (expandedProviderId.value === removedProviderId) {
+    expandedProviderId.value = null
+  }
 }
 
 function removeProviderByReference(
@@ -191,7 +206,52 @@ function providerRowKey(
   return `${provider.id || 'provider'}-${provider.priority}-${providerIndex}`
 }
 
+function toggleProviderEditor(providerId: string): void {
+  expandedProviderId.value = expandedProviderId.value === providerId ? null : providerId
+}
+
+function isProviderExpanded(providerId: string): boolean {
+  return expandedProviderId.value === providerId
+}
+
+function handleProviderDragStart(providerId: string): void {
+  draggingProviderId.value = providerId
+}
+
+function moveProvider(providerId: string, targetProviderId: string): void {
+  if (providerId === targetProviderId) {
+    return
+  }
+
+  const providers = form.value.providers
+  const fromIndex = providers.findIndex((provider) => provider.id === providerId)
+  const toIndex = providers.findIndex((provider) => provider.id === targetProviderId)
+  if (fromIndex < 0 || toIndex < 0) {
+    return
+  }
+
+  const [movedProvider] = providers.splice(fromIndex, 1)
+  if (!movedProvider) {
+    return
+  }
+  providers.splice(toIndex, 0, movedProvider)
+  syncProviderOrder(providers)
+}
+
+function handleProviderDrop(targetProviderId: string): void {
+  if (!draggingProviderId.value) {
+    return
+  }
+  moveProvider(draggingProviderId.value, targetProviderId)
+  draggingProviderId.value = null
+}
+
+function handleProviderDragEnd(): void {
+  draggingProviderId.value = null
+}
+
 async function handleSave(): Promise<void> {
+  syncProviderOrder(form.value.providers)
   const validationIssues = validateLlmSettings(form.value)
   if (validationIssues.length > 0) {
     settingsStore.error = null
@@ -335,29 +395,83 @@ async function handleFallbackModeChange(mode: FallbackMode): Promise<void> {
       </div>
 
       <div
-        v-if="sortedProviders.length === 0"
+        v-if="form.providers.length === 0"
         class="rounded-lg bg-gray-50 px-4 py-6 text-sm text-gray-500"
       >
         {{ t('settings.extension.emptyProviders') }}
       </div>
 
+      <p v-else class="text-xs text-gray-500">
+        {{ t('settings.extension.reorderProvidersHint') }}
+      </p>
+
       <div
-        v-for="(provider, providerIndex) in sortedProviders"
+        v-for="(provider, providerIndex) in form.providers"
         :key="providerRowKey(provider, providerIndex)"
-        class="rounded-xl border border-gray-200 p-4 space-y-4"
+        class="rounded-xl border p-4 transition-colors"
+        :class="
+          draggingProviderId === provider.id
+            ? 'border-blue-300 bg-blue-50/50'
+            : 'border-gray-200 bg-white'
+        "
+        @dragover.prevent
+        @drop="handleProviderDrop(provider.id)"
       >
-        <div class="flex items-center justify-between gap-4">
-          <div class="min-w-0">
-            <h4 class="text-sm font-semibold text-gray-900">
-              {{ provider.name || t('settings.extension.unnamedProvider') }}
-            </h4>
+        <div class="flex flex-wrap items-center gap-3">
+          <button
+            type="button"
+            class="inline-flex h-9 w-9 shrink-0 cursor-grab items-center justify-center rounded-full border border-dashed border-gray-300 text-gray-500 transition-colors hover:border-gray-400 hover:text-gray-700 active:cursor-grabbing"
+            :aria-label="t('settings.extension.dragProvider')"
+            draggable="true"
+            @dragstart="handleProviderDragStart(provider.id)"
+            @dragend="handleProviderDragEnd"
+          >
+            <GripVertical class="h-4 w-4" />
+          </button>
+
+          <div class="min-w-0 flex-1">
+            <div class="flex flex-wrap items-center gap-2">
+              <h4 class="text-sm font-semibold text-gray-900">
+                {{ provider.name || t('settings.extension.unnamedProvider') }}
+              </h4>
+              <span
+                class="rounded-full bg-gray-100 px-2 py-0.5 text-[11px] font-medium text-gray-500"
+              >
+                #{{ provider.priority + 1 }}
+              </span>
+            </div>
             <p class="mt-1 text-xs text-gray-500">
               {{ t('settings.extension.providerIdLabel') }}: {{ provider.id }}
             </p>
           </div>
+
+          <label
+            class="inline-flex items-center gap-2 rounded-full border border-gray-200 px-3 py-2 text-sm text-gray-700"
+          >
+            <input v-model="provider.enabled" type="checkbox" class="rounded border-gray-300" />
+            <span class="font-medium">{{ t('settings.extension.enabledLabel') }}</span>
+          </label>
+
           <button
             type="button"
-            class="inline-flex items-center gap-2 rounded-lg px-3 py-2 text-sm text-red-600 hover:bg-red-50"
+            class="inline-flex items-center gap-2 rounded-full border border-gray-200 px-3 py-2 text-sm font-medium text-gray-700 transition-colors hover:border-gray-300 hover:bg-gray-50"
+            @click="toggleProviderEditor(provider.id)"
+          >
+            <Pencil class="h-4 w-4" />
+            {{
+              isProviderExpanded(provider.id)
+                ? t('settings.extension.collapseProvider')
+                : t('settings.extension.editProvider')
+            }}
+            <ChevronDown
+              class="h-4 w-4 transition-transform"
+              :class="isProviderExpanded(provider.id) ? 'rotate-180' : ''"
+            />
+          </button>
+
+          <button
+            type="button"
+            class="inline-flex items-center gap-2 rounded-full px-3 py-2 text-sm text-red-600 transition-colors hover:bg-red-50"
             @click="removeProviderByReference(provider)"
           >
             <Trash2 class="h-4 w-4" />
@@ -365,7 +479,10 @@ async function handleFallbackModeChange(mode: FallbackMode): Promise<void> {
           </button>
         </div>
 
-        <div class="grid gap-4 md:grid-cols-2">
+        <div
+          v-if="isProviderExpanded(provider.id)"
+          class="mt-4 grid gap-4 border-t border-gray-100 pt-4 md:grid-cols-2"
+        >
           <label class="space-y-2 text-sm text-gray-700">
             <span class="font-medium">{{ t('settings.extension.providerNameLabel') }}</span>
             <input
@@ -375,23 +492,15 @@ async function handleFallbackModeChange(mode: FallbackMode): Promise<void> {
             />
           </label>
 
-          <label class="space-y-2 text-sm text-gray-700">
-            <span class="font-medium">{{ t('settings.extension.priorityLabel') }}</span>
-            <input
-              v-model.number="provider.priority"
-              type="number"
-              min="0"
-              step="1"
-              class="w-full rounded-lg border border-gray-300 px-3 py-2"
-            />
-          </label>
-
-          <label
-            class="space-y-2 text-sm text-gray-700 flex items-center gap-3 rounded-lg border border-gray-200 px-3 py-2 mt-7"
-          >
-            <input v-model="provider.enabled" type="checkbox" class="rounded border-gray-300" />
-            <span class="font-medium">{{ t('settings.extension.enabledLabel') }}</span>
-          </label>
+          <div class="rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-sm text-gray-600">
+            <span class="font-medium text-gray-700"
+              >{{ t('settings.extension.priorityLabel') }}:</span
+            >
+            {{ provider.priority + 1 }}
+            <p class="mt-1 text-xs text-gray-500">
+              {{ t('settings.extension.providerPriorityAutoHint') }}
+            </p>
+          </div>
 
           <label class="space-y-2 text-sm text-gray-700 md:col-span-2">
             <span class="font-medium">{{ t('settings.extension.baseUrlLabel') }}</span>
@@ -419,6 +528,10 @@ async function handleFallbackModeChange(mode: FallbackMode): Promise<void> {
               class="w-full rounded-lg border border-gray-300 px-3 py-2"
             />
           </label>
+
+          <p class="text-xs text-gray-500 md:col-span-2">
+            {{ t('settings.extension.providerCardHint') }}
+          </p>
         </div>
       </div>
     </div>

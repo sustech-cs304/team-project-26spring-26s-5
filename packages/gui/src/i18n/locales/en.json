@@ -94,11 +94,16 @@
       "providersDescription": "Providers are tried in ascending priority order. Lower priority numbers are attempted earlier and are also used first for automatic fallback.",
       "addProvider": "Add Provider",
       "emptyProviders": "No providers configured yet.",
+      "reorderProvidersHint": "Drag the handle on each card to reorder provider priority.",
       "unnamedProvider": "Unnamed Provider",
       "providerCardHint": "The internal Provider ID is maintained automatically when settings are saved.",
       "providerIdLabel": "Provider ID",
+      "editProvider": "Edit",
+      "collapseProvider": "Collapse",
+      "dragProvider": "Reorder provider",
       "providerNameLabel": "Provider Name",
       "priorityLabel": "Priority",
+      "providerPriorityAutoHint": "Priority follows the card order automatically.",
       "enabledLabel": "Enabled",
       "baseUrlLabel": "Base URL",
       "modelLabel": "Model",
@@ -143,6 +148,8 @@
     "retryMessage": "Retry",
     "cancelEdit": "Cancel",
     "saveEdit": "Save",
+    "previousVersion": "Previous version",
+    "nextVersion": "Next version",
     "send": "Send message",
     "interruptedHint": "Request was interrupted by the user.",
     "failedHint": "Request failed.",
@@ -159,7 +166,8 @@
       "loopFinished": "Loop Finished",
       "awaitingApproval": "Awaiting Approval for {name}",
       "widgetTriggered": "Widget Triggered: {type}",
-      "providerSwitched": "Provider switched: {from} -> {to}"
+      "providerSwitched": "{failed} failed, switched from {from} to {to}",
+      "providerSwitchedTo": "Switched to {to}"
     }
   },
   "workspace": {

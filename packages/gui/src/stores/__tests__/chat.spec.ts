@@ -1172,13 +1172,26 @@ describe('useChatStore', () => {
       expect(approvalSteps[0]!.name).toBe('get_weather')
     })
 
-    it('records provider_switch events in the trace', async () => {
+    it('keeps provider_switch events after the session refresh', async () => {
       mockCreateSession.mockResolvedValue({
         id: 'sess-switch',
         title: '',
         created_at: new Date().toISOString(),
         updated_at: new Date().toISOString(),
       })
+      mockGetSession.mockResolvedValue(
+        buildTreeDetail({
+          assistantContent: 'Recovered',
+          assistantTraceSteps: [
+            {
+              type: 'provider_switch',
+              fromProviderId: 'primary',
+              toProviderId: 'secondary',
+              content: 'primary down',
+            },
+          ],
+        }),
+      )
 
       async function* fakeStream() {
         yield {
@@ -1198,9 +1211,11 @@ describe('useChatStore', () => {
       const switchSteps = assistantMsg.traceSteps!.filter(
         (s) => s.type === TRACE_STEP_TYPES.PROVIDER_SWITCH,
       )
+      expect(mockGetSession).toHaveBeenCalledWith('sess-switch')
       expect(switchSteps).toHaveLength(1)
       expect(switchSteps[0]!.fromProviderId).toBe('primary')
       expect(switchSteps[0]!.toProviderId).toBe('secondary')
+      expect(switchSteps[0]!.content).toBe('primary down')
     })
   })
 

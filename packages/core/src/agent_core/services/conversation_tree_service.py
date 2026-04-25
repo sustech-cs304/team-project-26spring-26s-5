@@ -338,6 +338,10 @@ class ConversationTreeService:
         )
         saved_user = await self._tree.add_node(user_node)
 
+        current_session = await self._sessions.get_session(session_id)
+        if current_session is not None and current_session.title == "":
+            await self._sessions.update_session_title(session_id, user_content[:80])
+
         placeholder = ChatNodeRecord(
             id=str(uuid.uuid4()),
             session_id=session_id,

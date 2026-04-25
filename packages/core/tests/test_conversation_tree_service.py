@@ -1,5 +1,6 @@
 """Tests for conversation tree service."""
 
+from collections.abc import AsyncGenerator
 from datetime import UTC, datetime
 
 import pytest
@@ -20,8 +21,8 @@ def _now() -> datetime:
 
 
 @pytest.fixture
-async def stores() -> tuple[
-    SessionStore, ConversationTreeStore, ConversationTreeService
+async def stores() -> AsyncGenerator[
+    tuple[SessionStore, ConversationTreeStore, ConversationTreeService], None
 ]:
     session_store = SessionStore(":memory:")
     await session_store.initialize()
@@ -41,6 +42,24 @@ async def _add_node(
 
 
 class TestConversationTreeService:
+    async def test_prepare_stream_turn_auto_titles_blank_session(
+        self,
+        stores: tuple[SessionStore, ConversationTreeStore, ConversationTreeService],
+    ) -> None:
+        session_store, _tree_store, service = stores
+        session = await session_store.create_session()
+
+        _history, saved_user, placeholder = await service.prepare_stream_turn(
+            session.id,
+            "What is 2+2?",
+        )
+
+        updated = await session_store.get_session(session.id)
+        assert updated is not None
+        assert updated.title == "What is 2+2?"
+        assert saved_user.content == "What is 2+2?"
+        assert placeholder.status == MessageStatus.STREAMING
+
     async def test_build_session_detail_projects_visible_path(
         self,
         stores: tuple[SessionStore, ConversationTreeStore, ConversationTreeService],

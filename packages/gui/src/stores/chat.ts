@@ -225,17 +225,27 @@ export const useChatStore = defineStore('chat', () => {
       }
 
       if (!currentAssistant) {
-        const persistedToolCalls = node?.toolCalls?.map((toolCall) => ({
-          name: toolCall.name,
-          input: { ...(toolCall.input ?? {}) },
-          output: toolCall.output,
-          status: toolCall.status,
-        }))
-        const persistedTraceSteps = node?.traceSteps?.map((step) => ({
-          ...step,
-          input: step.input ? { ...step.input } : undefined,
-          widgetData: step.widgetData ? { ...step.widgetData } : undefined,
-        }))
+        const persistedToolCalls = node?.toolCalls?.map(
+          (toolCall): ToolCallInfo => ({
+            name: toolCall.name,
+            input: { ...(toolCall.input ?? {}) },
+            output: toolCall.output,
+            status: toolCall.status,
+          }),
+        )
+        const persistedTraceSteps = node?.traceSteps?.map(
+          (step): TraceStep => ({
+            type: step.type,
+            content: step.content,
+            name: step.name,
+            input: step.input ? { ...step.input } : undefined,
+            output: step.output,
+            fromProviderId: step.fromProviderId,
+            toProviderId: step.toProviderId,
+            widgetType: step.widgetType,
+            widgetData: step.widgetData ? { ...step.widgetData } : undefined,
+          }),
+        )
         currentAssistant = {
           id: nodeId ?? generateId(),
           role: MESSAGE_ROLES.ASSISTANT,
@@ -352,11 +362,19 @@ export const useChatStore = defineStore('chat', () => {
     if (!node.trace_steps?.length) {
       return undefined
     }
-    return node.trace_steps.map((step) => ({
-      ...step,
-      input: step.input ? { ...step.input } : undefined,
-      widgetData: step.widgetData ? { ...step.widgetData } : undefined,
-    }))
+    return node.trace_steps.map(
+      (step): TraceStep => ({
+        type: step.type,
+        content: step.content,
+        name: step.name,
+        input: step.input ? { ...step.input } : undefined,
+        output: step.output,
+        fromProviderId: step.fromProviderId,
+        toProviderId: step.toProviderId,
+        widgetType: step.widgetType,
+        widgetData: step.widgetData ? { ...step.widgetData } : undefined,
+      }),
+    )
   }
 
   function buildVersionGroups(detail: SessionDetail): ChatVersionGroup[] {
