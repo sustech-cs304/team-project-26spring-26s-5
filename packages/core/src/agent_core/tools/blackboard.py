@@ -6,6 +6,7 @@ annotations (mypy strict mode).
 """
 
 import asyncio
+import os
 import re
 import warnings
 from logging import Logger
@@ -307,3 +308,165 @@ async def get_all_ddls(
 
     # Run blocking HTTP I/O in a thread to avoid stalling the event loop
     return await asyncio.to_thread(_fetch_all_ddls_sync, user_name, pass_word)
+
+
+def check_file_type(file_path: str) -> str:
+    """Check the file type of a file based on its header.
+
+    Args:
+        file_path: Path to the file to check.
+
+    Returns:
+        The file type as a string, or an empty string if unknown.
+    """
+    with open(file_path, "rb") as f:
+        header = f.read(1024)
+
+    if header.startswith(b"%PDF-"):
+        return "pdf"
+
+    if header.startswith(b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"):
+        if b"WordDocument" in header:
+            return "doc"
+        elif b"PowerPoint Document" in header:
+            return "ppt"
+        else:
+            return ""
+
+    if header.startswith(b"PK\x03\x04"):
+        if b"word/" in header:
+            return "docx"
+        elif b"ppt/" in header:
+            return "pptx"
+        else:
+            return ""
+
+    return ""
+
+
+def download_bb_resources(
+    url: str,
+    local_dir: str,
+    session: requests.Session,
+) -> list[str]:
+    """Download resources from a Blackboard page that start with bbcswebdav/pid- URL.
+
+    Args:
+        url: The Blackboard page URL to parse for resources.
+        local_dir: Local directory to save downloaded files.
+        session: An authenticated :class:`requests.Session`.
+
+    Returns:
+        List of downloaded file paths.
+    """
+    try:
+        resp = session.get(
+            url,
+            headers={**HEADERS_BB, "Referer": f"{BB_BASE_URL}/"},
+            timeout=_REQUEST_TIMEOUT,
+        )
+
+        if resp.status_code != 200:
+            logger.error("Failed to fetch page: %d - %s", resp.status_code, resp.text)
+            return []
+
+        resource_urls = re.findall(r'/bbcswebdav/pid-[^\s"\']+', resp.text)
+
+        if not resource_urls:
+            logger.info("No bbcswebdav resources found on page")
+            return []
+
+        os.makedirs(local_dir, exist_ok=True)
+        downloaded_files: list[str] = []
+        resource_urls = [
+            f"{BB_BASE_URL}{resource_url}" for resource_url in resource_urls
+        ]
+        print(resource_urls)
+
+        for resource_url in resource_urls:
+            try:
+                filename = os.path.basename(resource_url)
+                local_path = os.path.join(local_dir, filename)
+
+                resp = session.get(
+                    resource_url,
+                    headers={**HEADERS_BB, "Referer": url},
+                    timeout=_REQUEST_TIMEOUT,
+                    stream=True,
+                )
+
+                if resp.status_code == 200:
+                    with open(local_path, "wb") as f:
+                        for chunk in resp.iter_content(chunk_size=8192):
+                            f.write(chunk)
+                    file_type = check_file_type(local_path)
+                    if file_type:
+                        file_path = os.path.join(
+                            local_dir, f"{filename.split('.')[0]}.{file_type}"
+                        )
+                        os.rename(local_path, file_path)
+                    downloaded_files.append(file_path)
+                    logger.info(f"Downloaded: {file_path}")
+                else:
+                    logger.warning(
+                        "Failed to download %s: %d", resource_url, resp.status_code
+                    )
+            except Exception as ex:
+                logger.error("Error downloading %s: %s", resource_url, ex)
+
+        logger.info(f"Downloaded {len(downloaded_files)} files to {local_dir}")
+        return downloaded_files
+
+    except Exception as ex:
+        logger.error("Exception when downloading resources: %s", ex)
+        return []
+
+
+async def download_bb_resources_with_login(
+    url: str,
+    local_dir: str,
+    profile_service: ProfileService | None = None,
+) -> list[str]:
+    """Download Blackboard page resources using CAS login.
+
+    CAS credentials are loaded from profile settings. If *profile_service*
+    is not supplied, the shared singleton is used.
+
+    Args:
+        url: The Blackboard page URL to parse for resources.
+        local_dir: Local directory to save downloaded files.
+        profile_service: Optional explicit :class:`ProfileService` instance.
+
+    Returns:
+        List of downloaded file paths.
+
+    Raises:
+        RuntimeError: If CAS login fails or credentials are missing.
+    """
+    if profile_service is not None:
+        logger.info("Using provided ProfileService instance")
+    else:
+        try:
+            profile_service = get_profile_service()
+        except RuntimeError as exc:
+            raise RuntimeError(
+                "ProfileService is not initialised. "
+                "Ensure the application lifespan has started."
+            ) from exc
+
+    user_name, pass_word = await profile_service.get_decrypted_profile()
+
+    if user_name == "mock_user_name" and pass_word == "mock_pass_word":
+        logger.info("Using mock CAS credentials, skipping download")
+        return []
+
+    session = cas_login(user_name, pass_word)
+    if not session:
+        raise RuntimeError(
+            f"CAS login failed ({user_name}, {'*' * len(pass_word)}). "
+            "Please verify your CAS account/password in Settings."
+        )
+
+    session = decorate_cookies(session)
+
+    return await asyncio.to_thread(download_bb_resources, url, local_dir, session)
