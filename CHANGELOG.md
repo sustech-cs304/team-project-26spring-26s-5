@@ -34,6 +34,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Minors
     - Frontend: Provider settings redesigned as collapsible drag-to-reorder cards; API settings validation with backend error modals; `CourseCardsWidget` (semester filter), `QuizSection` (session ID management)
+    - Frontend: Chat input box padding fix; sidebar toggle button added to session management area; removed unused sidebar toggle handler from `ChatView`
     - Documentation: refresh database storage docs for SQLModel-based session initialization and backward-compatible schema upgrades
     - Testing: `test_courses_api.py` and `test_course_materials_api.py` covering full CRUD with mocked DB
     - i18n: added Chinese and English strings for course management, file manager, policy search, and settings
