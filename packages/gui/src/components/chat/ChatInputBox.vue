@@ -90,7 +90,8 @@ function resolveSkillIconComponent(iconName: string) {
 function readRecentSkillIds(): string[] {
   if (typeof document === 'undefined') return []
   const cookie = document.cookie
-    .split('; ')
+    .split(';')
+    .map((entry) => entry.trim())
     .find((entry) => entry.startsWith(`${RECENT_SKILLS_COOKIE_KEY}=`))
 
   if (!cookie) return []

@@ -189,6 +189,51 @@ describe('ChatInputBox skill UI', () => {
     expect(wrapper.find('textarea').classes()).toContain('pl-3')
   })
 
+  it('parses recent skills cookies even when semicolons have no spaces', async () => {
+    const originalCookie = Object.getOwnPropertyDescriptor(document, 'cookie')
+    Object.defineProperty(document, 'cookie', {
+      configurable: true,
+      get: () => 'session_id=abc123;recent_skills=policy_search,email_assistant',
+      set: () => undefined,
+    })
+
+    const chatStore = useChatStore()
+    const settingsStore = useSettingsStore()
+
+    chatStore.skills = [
+      createSkill('general', 'General Assistant', 'MessageSquare'),
+      createSkill('policy_search', 'Policy Search', 'Search'),
+      createSkill('email_assistant', 'Email Assistant', 'Mail'),
+    ]
+    settingsStore.llmSettings = {
+      temperature: 0,
+      max_iterations: 10,
+      system_prompt: '',
+      debug_mode: false,
+      providers: [createProvider()],
+    }
+
+    const wrapper = mount(ChatInputBox, {
+      global: {
+        stubs: {
+          MenuDropdown: {
+            props: ['label'],
+            template: '<div><slot name="label" /><slot :closeDropdown="() => {}" /></div>',
+          },
+        },
+      },
+    })
+
+    const quickSkills = wrapper.findAll('[data-testid="quick-skill-pill"]')
+    expect(quickSkills).toHaveLength(3)
+    expect(quickSkills[0]?.text()).toContain('@Policy Search')
+    expect(quickSkills[1]?.text()).toContain('@Email Assistant')
+
+    if (originalCookie) {
+      Object.defineProperty(document, 'cookie', originalCookie)
+    }
+  })
+
   it('renders a lucide skill icon instead of raw icon text in the mention menu', async () => {
     const chatStore = useChatStore()
     const settingsStore = useSettingsStore()
