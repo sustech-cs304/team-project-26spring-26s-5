@@ -6,8 +6,39 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
-- Quiz: add difficulty field (easy/medium/hard) to questions and quiz sets, auto-inferred from questions, displayed in frontend
-- Quiz: fix short_answer scoring when evaluation service unavailable — not counted in total score, shown as unscored
+
+- Session Management
+    - Refactor `SessionStore` from hand-written `aiosqlite` CRUD to SQLModel async ORM while preserving API behavior
+    - Add provider-aware chat retry flow with `provider_switch` and `failed` stream events enabling graceful fallback
+    - Persist discussion-session state: provider preferences, fallback mode, message completion status, manual titles, and recovery from interrupted/failed responses
+    - Allow API server to start without enabled LLM provider; chat fails gracefully per-request until configured
+    - Implement non-blocking auto-titling for first chat round with separate async LLM request and delayed frontend refresh
+    - Persist `debug_mode` with YAML runtime settings for cross-session visibility preferences
+    - Add discussion-panel controls: provider/fallback selection, stop-streaming with draft retention, blank-session reuse, inline title editing
+    - Surface interrupted/failed assistant states and provider-switch trace steps in chat UI
+
+- Course Management
+    - Course CRUD system: REST API (`GET/POST /courses`, `GET/PATCH/DELETE /courses/{id}`) with SQLModel persistence and cascade delete
+    - Material upload/download workflow: file validation (.pdf/.docx/.pptx/.xlsx/.txt/.md; 10 MB default), safe path generation, secure I/O
+    - Material REST endpoints: `GET/POST /course-materials`, `GET/PATCH/DELETE /course-materials/{id}`, `GET /course-materials/{id}/download`
+    - Security: path traversal protection via backend `validate_filename` and frontend guards; RFC 5987 UTF-8 Content-Disposition for Chinese filenames; configurable size/extension limits in `.env`
+    - PDF serving: `GET /pdfs/{filename}` endpoint with path validation (rejects non-.pdf, separators, null bytes; enforces `is_relative_to` root)
+    - AI-powered Course Assistant: document analysis (`analyze_document`), quiz generation (`generate_quiz` with scoring: true_false=1pt, multiple_choice=3pt, fill_blank=5pt, short_answer=10pt)
+    - Quiz improvements: difficulty field (easy/medium/hard) with auto-inference; fixed short-answer scoring when evaluation unavailable
+
+- Policy Search
+    - Search UI: `PolicySearchWidget` with result cards (title, page, section, snippet), citation copy, PDF preview
+    - PDF viewer: iframe-based browser-native `PdfViewerWidget` with pagination and 50%-300% zoom
+    - State management: SSE `WidgetDisplayEvent` triggers workspace panel; per-session widget state persistence
+    - Code cleanup: removed dead code, unused `pdfjs-dist` dependency, and PDF.js CDN scripts
+
+- Minors
+    - Frontend: Provider settings redesigned as collapsible drag-to-reorder cards; API settings validation with backend error modals; `CourseCardsWidget` (semester filter), `QuizSection` (session ID management)
+    - Frontend: Chat input box padding fix; sidebar toggle button added to session management area; removed unused sidebar toggle handler from `ChatView`
+    - Chat: split `<think>` reasoning from final answers so GUI trace streams full thinking text while assistant context、CLI output and partial-response persistence stay clean
+    - Documentation: refresh database storage docs for SQLModel-based session initialization and backward-compatible schema upgrades
+    - Testing: `test_courses_api.py` and `test_course_materials_api.py` covering full CRUD with mocked DB
+    - i18n: added Chinese and English strings for course management, file manager, policy search, and settings
 
 ## [0.2.0] - 2025-04-19
 - Support Basic Deadline Management Functionalities 
