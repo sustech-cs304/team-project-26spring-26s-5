@@ -6,6 +6,7 @@ annotations (mypy strict mode).
 """
 
 import asyncio
+import html
 import os
 import re
 import warnings
@@ -91,7 +92,6 @@ def cas_login(sid: str, pwd: str) -> Session | None:
             logger.error("CAS login page returned status %d", req.status_code)
             return None
     except Exception as ex:
-        print(f"Cannot access CAS, please check network connection ({ex})")
         logger.error("Cannot access CAS, please check network connection (%s)", ex)
         return None
 
@@ -376,20 +376,38 @@ def download_bb_resources(
             logger.info("No bbcswebdav resources found on page")
             return []
 
+        resource_url_to_filename: dict[str, str] = {}
+        for line in resp.text.splitlines():
+            if "/bbcswebdav/pid-" in line:
+                full_url_start = line.find('href="') + 6
+                full_url_end = line.find('"', full_url_start)
+                full_url = line[full_url_start:full_url_end]
+                if line.endswith("</span></a>"):
+                    filename = line.split(">")[-3].split("<")[0].strip()
+                elif line.endswith("</a>"):
+                    filename = line.split(">")[-2].split("<")[0].strip()
+                resource_url_to_filename[full_url] = html.unescape(filename).strip()
+
         os.makedirs(local_dir, exist_ok=True)
         downloaded_files: list[str] = []
-        resource_urls = [
+        resource_full_urls = [
             f"{BB_BASE_URL}{resource_url}" for resource_url in resource_urls
         ]
-        print(resource_urls)
 
-        for resource_url in resource_urls:
+        for resouce_url, resource_full_url in zip(
+            resource_urls, resource_full_urls, strict=True
+        ):
             try:
-                filename = os.path.basename(resource_url)
+                filename = resource_url_to_filename.get(
+                    resouce_url,
+                    resource_url_to_filename.get(
+                        resource_full_url, os.path.basename(resource_full_url)
+                    ),
+                )
                 local_path = os.path.join(local_dir, filename)
 
                 resp = session.get(
-                    resource_url,
+                    resource_full_url,
                     headers={**HEADERS_BB, "Referer": url},
                     timeout=_REQUEST_TIMEOUT,
                     stream=True,
@@ -400,7 +418,7 @@ def download_bb_resources(
                         for chunk in resp.iter_content(chunk_size=8192):
                             f.write(chunk)
                     file_type = check_file_type(local_path)
-                    if file_type:
+                    if file_type and not local_path.endswith(f".{file_type}"):
                         file_path = os.path.join(
                             local_dir, f"{filename.split('.')[0]}.{file_type}"
                         )
@@ -409,10 +427,10 @@ def download_bb_resources(
                     logger.info(f"Downloaded: {file_path}")
                 else:
                     logger.warning(
-                        "Failed to download %s: %d", resource_url, resp.status_code
+                        "Failed to download %s: %d", resource_full_url, resp.status_code
                     )
             except Exception as ex:
-                logger.error("Error downloading %s: %s", resource_url, ex)
+                logger.error("Error downloading %s: %s", resource_full_url, ex)
 
         logger.info(f"Downloaded {len(downloaded_files)} files to {local_dir}")
         return downloaded_files
