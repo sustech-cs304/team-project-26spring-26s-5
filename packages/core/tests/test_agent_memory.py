@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import tempfile
+from collections.abc import AsyncGenerator
 from pathlib import Path
 from unittest.mock import patch
 
@@ -27,7 +28,7 @@ from agent_core.tools.agent_memory import (
 
 
 @pytest.fixture(autouse=True)
-async def reset_agent_memory_provider() -> None:
+async def reset_agent_memory_provider() -> AsyncGenerator[None, None]:
     """Keep the provider singleton isolated across tests."""
     await set_agent_memory_service(None)
     await set_agent_memory_store(None)
@@ -108,6 +109,80 @@ async def test_agent_memory_rewrite_creates_backup_and_preserves_frontmatter(
 
 
 @pytest.mark.asyncio
+async def test_agent_memory_rewrite_absorbs_embedded_frontmatter(
+    tmp_path: Path,
+) -> None:
+    """Rewrite should consume embedded Markdown frontmatter.
+
+    This prevents duplicated YAML blocks after a full-Markdown rewrite.
+    """
+    title_text = "\u5b66\u751f\u6863\u6848 - \u8f6f\u4ef6\u5de5\u7a0b\u5b66\u4e60\u8005"
+    initial_tags = [
+        "\u5b66\u751f",
+        "\u5927\u4e09",
+        "\u8f6f\u4ef6\u5de5\u7a0b",
+    ]
+    updated_tags = [
+        "\u5b66\u751f",
+        "\u5927\u56db",
+        "\u8f6f\u4ef6\u5de5\u7a0b",
+        "\u9762\u5411\u5bf9\u8c61",
+        "\u8bbe\u8ba1\u6a21\u5f0f",
+    ]
+    initial_summary = (
+        "\u8bb0\u5f55\u7528\u6237\u662f\u4e00\u540d\u5927\u4e09"
+        "\u8f6f\u4ef6\u5de5\u7a0b\u5b66\u751f"
+    )
+    updated_summary = (
+        "\u8bb0\u5f55\u7528\u6237\u662f\u4e00\u540d\u5927\u56db\u8f6f\u4ef6\u5de5"
+        "\u7a0b\u5b66\u751f\uff0c\u5bf9\u9762\u5411\u5bf9\u8c61\u548c\u8bbe\u8ba1"
+        "\u6a21\u5f0f\u611f\u5174\u8da3"
+    )
+    initial_body = (
+        "# \u5b66\u751f\u6863\u6848\n\n- **\u8eab\u4efd**: \u5927\u4e09\u5b66\u751f"
+    )
+    updated_body = (
+        "# \u5b66\u751f\u6863\u6848\n\n- **\u8eab\u4efd**: \u5927\u56db\u5b66\u751f"
+    )
+
+    service = AgentMemoryService(AgentMemoryStore(tmp_path))
+    await service.create_memory_file(
+        filename="student_profile",
+        title=title_text,
+        tags=initial_tags,
+        summary=initial_summary,
+        content=initial_body,
+    )
+
+    full_markdown = (
+        "---\n"
+        f"title: {title_text}\n"
+        "tags:\n"
+        f"- {updated_tags[0]}\n"
+        f"- {updated_tags[1]}\n"
+        f"- {updated_tags[2]}\n"
+        f"- {updated_tags[3]}\n"
+        f"- {updated_tags[4]}\n"
+        f"summary: {updated_summary}\n"
+        "last_updated: '2026-05-06'\n"
+        "---\n\n"
+        f"{updated_body}\n"
+    )
+    updated = await service.update_memory_file(
+        filename="student_profile",
+        mode=MemoryUpdateMode.REWRITE,
+        content=full_markdown,
+    )
+
+    rewritten_markdown = await service.read_memory_file("student_profile")
+    assert updated.tags == updated_tags
+    assert updated.summary == updated_summary
+    assert rewritten_markdown.count(f"title: {title_text}") == 1
+    assert rewritten_markdown.count("\n---\n") == 1
+    assert rewritten_markdown.endswith(f"{updated_body.splitlines()[-1]}\n")
+
+
+@pytest.mark.asyncio
 async def test_agent_memory_tools_return_stable_json_errors(tmp_path: Path) -> None:
     """Tool helpers should expose machine-readable success and error payloads."""
     await set_agent_memory_service(AgentMemoryService(AgentMemoryStore(tmp_path)))
@@ -144,9 +219,23 @@ async def test_agent_memory_tools_return_stable_json_errors(tmp_path: Path) -> N
     assert invalid_payload["error"]
 
     rewrite_payload = json.loads(
-        await update_memory_file("travel_notes", "rewrite", "- tickets")
+        await update_memory_file(
+            "travel_notes",
+            "rewrite",
+            "- tickets",
+            title="Travel Notes Updated",
+            tags=["travel", "updated"],
+            summary="Updated summary",
+        )
     )
     assert rewrite_payload["filename"] == "travel_notes.md"
+    assert rewrite_payload["title"] == "Travel Notes Updated"
+    assert rewrite_payload["tags"] == ["travel", "updated"]
+    assert rewrite_payload["summary"] == "Updated summary"
+
+    rewritten_payload = await read_memory_file("travel_notes")
+    assert "title: Travel Notes Updated" in rewritten_payload
+    assert "summary: Updated summary" in rewritten_payload
 
     invalid_mode_payload = json.loads(
         await update_memory_file("travel_notes", "bad-mode", "- ignored")

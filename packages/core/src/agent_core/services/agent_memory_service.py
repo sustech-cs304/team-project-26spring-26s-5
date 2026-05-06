@@ -59,13 +59,21 @@ class AgentMemoryService:
         filename: str,
         mode: MemoryUpdateMode,
         content: str,
+        title: str | None = None,
+        tags: list[str] | None = None,
+        summary: str | None = None,
     ) -> MemoryTopicSummary:
-        """Append to or rewrite one topic while preserving metadata."""
+        """Append to or rewrite one topic while optionally updating metadata."""
         document = await self._store.update_document(
             filename=filename,
             mode=mode,
             content=content,
             timestamp=self._timestamp(),
+            title=title.strip() if title is not None else None,
+            tags=[tag.strip() for tag in tags if tag.strip()]
+            if tags is not None
+            else None,
+            summary=summary.strip() if summary is not None else None,
         )
         return self._to_topic_summary(document)
 

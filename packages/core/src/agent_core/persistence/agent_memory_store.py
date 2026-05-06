@@ -97,6 +97,9 @@ class AgentMemoryStore:
         mode: MemoryUpdateMode,
         content: str,
         timestamp: str,
+        title: str | None = None,
+        tags: list[str] | None = None,
+        summary: str | None = None,
     ) -> MemoryDocument:
         """Append to or rewrite an existing Markdown memory topic."""
         normalized_filename = self.normalize_filename(filename)
@@ -110,20 +113,29 @@ class AgentMemoryStore:
 
             original_text = await asyncio.to_thread(path.read_text, encoding="utf-8")
             existing_document = self._parse_document(normalized_filename, original_text)
+            embedded_frontmatter: dict[str, object] = {}
 
             if mode == MemoryUpdateMode.APPEND:
                 updated_body = self._append_content(existing_document.content, content)
             else:
+                embedded_frontmatter, rewritten_body, has_frontmatter = (
+                    self._split_frontmatter(content)
+                )
                 await asyncio.to_thread(
                     self._backup_document_sync,
                     path,
                     normalized_filename,
                     timestamp,
                 )
-                updated_body = content.strip()
+                updated_body = (rewritten_body if has_frontmatter else content).strip()
 
-            updated_frontmatter = existing_document.frontmatter.model_copy(
-                update={"last_updated": timestamp}
+            updated_frontmatter = self._merge_frontmatter(
+                existing_document.frontmatter,
+                embedded_frontmatter=embedded_frontmatter,
+                title=title,
+                tags=tags,
+                summary=summary,
+                timestamp=timestamp,
             )
             updated_text = self._render_document(updated_frontmatter, updated_body)
             await asyncio.to_thread(path.write_text, updated_text, encoding="utf-8")
@@ -203,7 +215,7 @@ class AgentMemoryStore:
         )
 
     def _parse_document(self, filename: str, raw_text: str) -> MemoryDocument:
-        frontmatter, body = self._split_frontmatter(raw_text)
+        frontmatter, body, _ = self._split_frontmatter(raw_text)
         stem = Path(filename).stem
         document_frontmatter = MemoryFrontmatter(
             title=str(frontmatter.get("title") or stem),
@@ -217,10 +229,10 @@ class AgentMemoryStore:
             content=body.strip(),
         )
 
-    def _split_frontmatter(self, raw_text: str) -> tuple[dict[str, object], str]:
+    def _split_frontmatter(self, raw_text: str) -> tuple[dict[str, object], str, bool]:
         lines = raw_text.splitlines()
         if not lines or lines[0].strip() != FRONTMATTER_DELIMITER:
-            return {}, raw_text
+            return {}, raw_text, False
 
         closing_index = -1
         for index, line in enumerate(lines[1:], start=1):
@@ -229,7 +241,7 @@ class AgentMemoryStore:
                 break
 
         if closing_index < 0:
-            return {}, raw_text
+            return {}, raw_text, False
 
         frontmatter_text = "\n".join(lines[1:closing_index])
         body = "\n".join(lines[closing_index + 1 :])
@@ -239,7 +251,35 @@ class AgentMemoryStore:
             loaded = {}
         if not isinstance(loaded, dict):
             loaded = {}
-        return loaded, body
+        return loaded, body, True
+
+    def _merge_frontmatter(
+        self,
+        existing_frontmatter: MemoryFrontmatter,
+        *,
+        embedded_frontmatter: dict[str, object],
+        title: str | None,
+        tags: list[str] | None,
+        summary: str | None,
+        timestamp: str,
+    ) -> MemoryFrontmatter:
+        updates: dict[str, object] = {"last_updated": timestamp}
+
+        if "title" in embedded_frontmatter:
+            updates["title"] = str(embedded_frontmatter.get("title") or "").strip()
+        if "tags" in embedded_frontmatter:
+            updates["tags"] = self._normalize_tags(embedded_frontmatter.get("tags"))
+        if "summary" in embedded_frontmatter:
+            updates["summary"] = str(embedded_frontmatter.get("summary") or "").strip()
+
+        if title is not None:
+            updates["title"] = title.strip()
+        if tags is not None:
+            updates["tags"] = [tag.strip() for tag in tags if tag.strip()]
+        if summary is not None:
+            updates["summary"] = summary.strip()
+
+        return existing_frontmatter.model_copy(update=updates)
 
     def _normalize_tags(self, raw_tags: object) -> list[str]:
         if not isinstance(raw_tags, list):

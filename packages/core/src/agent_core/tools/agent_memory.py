@@ -58,7 +58,14 @@ async def create_memory_file(
     return json.dumps(topic.model_dump(), ensure_ascii=False, indent=2)
 
 
-async def update_memory_file(filename: str, mode: str, content: str) -> str:
+async def update_memory_file(
+    filename: str,
+    mode: str,
+    content: str,
+    title: str | None = None,
+    tags: list[str] | None = None,
+    summary: str | None = None,
+) -> str:
     """Append to or rewrite an existing memory topic."""
     service = await _service()
     try:
@@ -69,6 +76,9 @@ async def update_memory_file(filename: str, mode: str, content: str) -> str:
             filename=filename,
             mode=update_mode,
             content=content,
+            title=title,
+            tags=tags,
+            summary=summary,
         )
     except (FileNotFoundError, ValueError) as exc:
         return json.dumps({ERROR_KEY: str(exc)}, ensure_ascii=False)
@@ -121,10 +131,19 @@ def register_agent_memory_tools(registry: ToolRegistry) -> None:
         description=(
             "Update an existing memory topic. mode='append' adds content to the "
             "end of the body. mode='rewrite' replaces the body after creating a "
-            "backup of the previous file."
+            "backup of the previous file. Optional title, tags, and summary "
+            "fields can update YAML metadata; rewrite also accepts full Markdown "
+            "with embedded frontmatter."
         ),
         sensitivity=ToolSensitivity.SENSITIVE,
         name="update_memory_file",
     )
-    async def _update_memory_file(filename: str, mode: str, content: str) -> str:
-        return await update_memory_file(filename, mode, content)
+    async def _update_memory_file(
+        filename: str,
+        mode: str,
+        content: str,
+        title: str | None = None,
+        tags: list[str] | None = None,
+        summary: str | None = None,
+    ) -> str:
+        return await update_memory_file(filename, mode, content, title, tags, summary)
