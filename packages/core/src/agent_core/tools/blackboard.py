@@ -238,11 +238,49 @@ def decorate_cookies(session: requests.Session) -> requests.Session:
     return session
 
 
-MOCK_BB_DATA: dict[str, list[dict[str, str]]] = {
+MOCK_BB_DDL_DATA: dict[str, list[dict[str, str]]] = {
     "Mock Course": [
         {"title": "Mock Assignment 1", "dueDate": "2026-07-02T08:00:00.000Z"}
     ],
 }
+
+MOCK_BB_COURSE_DATA = [
+    {
+        "id": "_8012_1",
+        "courseId": "CS304-30018694-2026SP",
+        "name": "Software Engineering Spring 2026",
+        "organization": False,
+        "ultraStatus": "Classic",
+        "readOnly": False,
+        "termId": "_57_1",
+        "availability": {"available": "Yes", "duration": {"type": "Term"}},
+        "enrollment": {"type": "InstructorLed"},
+        "locale": {"id": "en_US", "force": True},
+        "externalAccessUrl": "https://bb.sustech.edu.cn/webapps/blackboard/execute/courseMain?course_id=_8012_1&sc=",
+        "guestAccessUrl": "https://bb.sustech.edu.cn/webapps/blackboard/execute/courseMain?course_id=_8012_1&sc=",
+    }
+]
+
+
+def _fetch_all_courses_sync(user_name: str, pass_word: str) -> list[dict[str, Any]]:
+    """Blocking helper that performs CAS login and fetches courses.
+
+    Runs synchronous ``requests`` calls.  Intended to be called inside
+    :func:`asyncio.to_thread` so the event loop is not blocked.
+
+    Raises:
+        RuntimeError: If CAS login fails.
+    """
+    session = cas_login(user_name, pass_word)
+    if not session:
+        raise RuntimeError(
+            f"CAS login failed ({user_name}, {'*' * len(pass_word)}). "
+            "Please verify your CAS account/password in Settings."
+        )
+
+    session = decorate_cookies(session)
+    courses = get_bb_courses(session)
+    return courses
 
 
 def _fetch_all_ddls_sync(
@@ -270,6 +308,43 @@ def _fetch_all_ddls_sync(
         all_ddls[course["name"]] = get_course_ddls(session, course["id"])
 
     return all_ddls
+
+
+async def get_all_courses(
+    profile_service: ProfileService | None = None,
+) -> list[dict[str, Any]]:
+    """Fetch all enrolled courses from Blackboard.
+
+    CAS credentials are loaded from profile settings.  If *profile_service*
+    is not supplied, the shared singleton is used.
+
+    Args:
+        profile_service: Optional explicit :class:`ProfileService` instance.
+
+    Returns:
+        List of course dictionaries (each has at least ``id`` and ``name``).
+
+    Raises:
+        RuntimeError: If CAS login fails or credentials are missing.
+    """
+    if profile_service is not None:
+        logger.info("Using provided ProfileService instance")
+    else:
+        try:
+            profile_service = get_profile_service()
+        except RuntimeError as exc:
+            raise RuntimeError(
+                "ProfileService is not initialised. "
+                "Ensure the application lifespan has started."
+            ) from exc
+
+    user_name, pass_word = await profile_service.get_decrypted_profile()
+
+    if user_name == "mock_user_name" and pass_word == "mock_pass_word":
+        logger.info("Using mock CAS credentials, returning empty list")
+        return MOCK_BB_COURSE_DATA
+
+    return await asyncio.to_thread(_fetch_all_courses_sync, user_name, pass_word)
 
 
 async def get_all_ddls(
@@ -304,7 +379,7 @@ async def get_all_ddls(
 
     if user_name == "mock_user_name" and pass_word == "mock_pass_word":
         logger.info("Using mock CAS credentials, returning mock data")
-        return MOCK_BB_DATA
+        return MOCK_BB_DDL_DATA
 
     # Run blocking HTTP I/O in a thread to avoid stalling the event loop
     return await asyncio.to_thread(_fetch_all_ddls_sync, user_name, pass_word)
