@@ -427,7 +427,8 @@ def download_bb_resources(
     """Download resources from a Blackboard page that start with bbcswebdav/pid- URL.
 
     Args:
-        url: The Blackboard page URL to parse for resources.
+        url: The Blackboard page URL to parse for resources. If URL itself starts
+            with /bbcswebdav/pid-, directly download that file.
         local_dir: Local directory to save downloaded files.
         session: An authenticated :class:`requests.Session`.
 
@@ -435,6 +436,42 @@ def download_bb_resources(
         List of downloaded file paths.
     """
     try:
+        if url.startswith("/bbcswebdav/pid-") or url.startswith(
+            f"{BB_BASE_URL}/bbcswebdav/pid-"
+        ):
+            if url.startswith("/bbcswebdav/pid-"):
+                full_url = f"{BB_BASE_URL}{url}"
+            else:
+                full_url = url
+                url = url.split(BB_BASE_URL)[1]
+            filename = os.path.basename(url)
+            local_path = os.path.join(local_dir, filename)
+            os.makedirs(local_dir, exist_ok=True)
+
+            resp = session.get(
+                full_url,
+                headers={**HEADERS_BB, "Referer": f"{BB_BASE_URL}/"},
+                timeout=_REQUEST_TIMEOUT,
+                stream=True,
+            )
+
+            if resp.status_code == 200:
+                with open(local_path, "wb") as f:
+                    for chunk in resp.iter_content(chunk_size=8192):
+                        f.write(chunk)
+                file_type = check_file_type(local_path)
+                if file_type and not local_path.endswith(f".{file_type}"):
+                    file_path = os.path.join(
+                        local_dir, f"{filename.split('.')[0]}.{file_type}"
+                    )
+                    os.rename(local_path, file_path)
+                    local_path = file_path
+                logger.info(f"Downloaded: {local_path}")
+                return [local_path]
+            else:
+                logger.error("Failed to download %s: %d", full_url, resp.status_code)
+                return []
+
         resp = session.get(
             url,
             headers={**HEADERS_BB, "Referer": f"{BB_BASE_URL}/"},
