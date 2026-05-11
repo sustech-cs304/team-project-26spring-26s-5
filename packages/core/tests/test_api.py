@@ -44,8 +44,8 @@ class TestToolsEndpoint:
         assert isinstance(tools, list)
         # 4 calculator + 1 weather + 4 widget + 9 deadline
         #   + 7 email + 5 course assistant + 4 course recommendation
-        #   + 5 campus news + 1 policy_search
-        assert len(tools) == 40
+        #   + 5 campus news + 1 policy_search + 4 agent_memory
+        assert len(tools) == 44
         names = {t["name"] for t in tools}
         assert "add" in names
         assert "subtract" in names
@@ -64,6 +64,10 @@ class TestToolsEndpoint:
         assert "search_news" in names
         assert "get_news_detail" in names
         assert "create_news_digest" in names
+        assert "list_memory_topics" in names
+        assert "read_memory_file" in names
+        assert "create_memory_file" in names
+        assert "update_memory_file" in names
 
 
 class TestChatEndpointErrors:
