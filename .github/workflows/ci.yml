@@ -101,7 +101,7 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Install dependencies
+      - name:  dependencies
         run: |
           cd packages/core && uv sync --all-extras
           cd ../cli && uv sync --all-extras
@@ -148,13 +148,13 @@ jobs:
         with:
           node-version: "20"
 
-      - name: Install pnpm
+      - name:  pnpm
         uses: pnpm/action-setup@v6
         with:
           version: latest
 
-      - name: Install dependencies
-        run: cd packages/gui && pnpm install
+      - name:  dependencies
+        run: pnpm approve-builds && cd packages/gui && pnpm install
 
       - name: Check formatting
         run: cd packages/gui && pnpm prettier --check --experimental-cli src/
