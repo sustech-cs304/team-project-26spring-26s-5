@@ -480,21 +480,38 @@ def download_bb_resources(
         )
 
         if resp.status_code != 200:
-            logger.error("Failed to fetch page: %d - %s", resp.status_code, resp.text[:500])
+            logger.error(
+                "Failed to fetch page: %d - %s",
+                resp.status_code,
+                resp.text[:500],
+            )
             return []
 
-        logger.info("Page fetched successfully, status: %d, content length: %d", resp.status_code, len(resp.text))
+        logger.info(
+            "Page fetched successfully, status: %d, content length: %d",
+            resp.status_code,
+            len(resp.text),
+        )
 
         resource_urls = re.findall(r'/bbcswebdav/pid-[^\s"\']+', resp.text)
 
         if not resource_urls:
-            logger.warning("No bbcswebdav resources found on page. Page content (first 2000 chars): %s", resp.text[:2000])
+            logger.warning(
+                "No bbcswebdav resources found on page. "
+                "Page content (first 2000 chars): %s",
+                resp.text[:2000],
+            )
             # Additional debug: look for any resource-related patterns
             bb_patterns = re.findall(r'bbcswebdav[^\s"\'<>]*', resp.text)
             if bb_patterns:
-                logger.info("Found bbcswebdav patterns (different format): %s", bb_patterns[:10])
+                logger.info(
+                    "Found bbcswebdav patterns (different format): %s",
+                    bb_patterns[:10],
+                )
             # Also look for iframe src which might contain the actual content
-            iframe_patterns = re.findall(r'<iframe[^>]+src=["\']([^"\']+)["\']', resp.text)
+            iframe_patterns = re.findall(
+                r'<iframe[^>]+src=["\']([^"\']+)["\']', resp.text
+            )
             if iframe_patterns:
                 logger.info("Found iframe sources: %s", iframe_patterns[:5])
             return []
@@ -689,26 +706,30 @@ async def download_bb_resources_to_db(
 
         if user_name == "mock_user_name" and pass_word == "mock_pass_word":
             logger.info("Using mock CAS credentials, skipping download")
-            return json.dumps({
-                "success": False,
-                "course_id": resolved_course_id,
-                "course_name": "",
-                "materials": [],
-                "downloaded": 0,
-                "errors": ["Mock credentials - download skipped"],
-            })
+            return json.dumps(
+                {
+                    "success": False,
+                    "course_id": resolved_course_id,
+                    "course_name": "",
+                    "materials": [],
+                    "downloaded": 0,
+                    "errors": ["Mock credentials - download skipped"],
+                }
+            )
 
         # 3. CAS login
         session = cas_login(user_name, pass_word)
         if not session:
-            return json.dumps({
-                "success": False,
-                "course_id": resolved_course_id,
-                "course_name": "",
-                "materials": [],
-                "downloaded": 0,
-                "errors": ["CAS login failed. Please verify your credentials."],
-            })
+            return json.dumps(
+                {
+                    "success": False,
+                    "course_id": resolved_course_id,
+                    "course_name": "",
+                    "materials": [],
+                    "downloaded": 0,
+                    "errors": ["CAS login failed. Please verify your credentials."],
+                }
+            )
 
         session = decorate_cookies(session)
 
@@ -748,14 +769,16 @@ async def download_bb_resources_to_db(
         )
 
         if not downloaded_files:
-            return json.dumps({
-                "success": False,
-                "course_id": resolved_course_id,
-                "course_name": course_name,
-                "materials": [],
-                "downloaded": 0,
-                "errors": ["No resources found or download failed."],
-            })
+            return json.dumps(
+                {
+                    "success": False,
+                    "course_id": resolved_course_id,
+                    "course_name": course_name,
+                    "materials": [],
+                    "downloaded": 0,
+                    "errors": ["No resources found or download failed."],
+                }
+            )
 
         # 6. Save files to database
         material_store = await get_course_material_store()
@@ -766,9 +789,14 @@ async def download_bb_resources_to_db(
                 file_name = os.path.basename(file_path)
 
                 # Check if material with same course_id and filename already exists
-                existing_materials = await material_service.list(course_id=resolved_course_id)
+                existing_materials = await material_service.list(
+                    course_id=resolved_course_id,
+                )
                 if any(m.filename == file_name for m in existing_materials):
-                    logger.info("Skipping duplicate file: %s (already exists)", file_name)
+                    logger.info(
+                        "Skipping duplicate file: %s (already exists)",
+                        file_name,
+                    )
                     continue
 
                 with open(file_path, "rb") as f:
@@ -783,14 +811,16 @@ async def download_bb_resources_to_db(
                     tags=tags,
                 )
 
-                materials.append({
-                    "id": record.id,
-                    "filename": record.filename,
-                    "course_id": record.course_id,
-                    "file_type": record.file_type,
-                    "file_size": str(record.file_size),
-                    "stored_path": record.stored_path,
-                })
+                materials.append(
+                    {
+                        "id": record.id,
+                        "filename": record.filename,
+                        "course_id": record.course_id,
+                        "file_type": record.file_type,
+                        "file_size": str(record.file_size),
+                        "stored_path": record.stored_path,
+                    }
+                )
                 logger.info("Saved material to DB: %s", record.filename)
 
             except Exception as e:
@@ -801,29 +831,34 @@ async def download_bb_resources_to_db(
         # 7. Clean up temp files
         try:
             import shutil
+
             shutil.rmtree(temp_dir)
         except Exception:
             pass  # Ignore cleanup errors
 
-        return json.dumps({
-            "success": len(materials) > 0,
-            "course_id": resolved_course_id,
-            "course_name": course_name,
-            "materials": materials,
-            "downloaded": len(materials),
-            "errors": errors,
-        })
+        return json.dumps(
+            {
+                "success": len(materials) > 0,
+                "course_id": resolved_course_id,
+                "course_name": course_name,
+                "materials": materials,
+                "downloaded": len(materials),
+                "errors": errors,
+            }
+        )
 
     except Exception as e:
         logger.error("Exception in download_bb_resources_to_db: %s", e)
-        return json.dumps({
-            "success": False,
-            "course_id": resolved_course_id,
-            "course_name": "",
-            "materials": [],
-            "downloaded": 0,
-            "errors": [f"Unexpected error: {str(e)}"],
-        })
+        return json.dumps(
+            {
+                "success": False,
+                "course_id": resolved_course_id,
+                "course_name": "",
+                "materials": [],
+                "downloaded": 0,
+                "errors": [f"Unexpected error: {str(e)}"],
+            }
+        )
 
 
 def register_blackboard_tools(registry: ToolRegistry) -> None:
@@ -831,17 +866,18 @@ def register_blackboard_tools(registry: ToolRegistry) -> None:
 
     Called automatically by :func:`agent_core.tools.auto_discover_and_register`.
     """
+    download_bb_desc = (
+        "Download course materials from a Blackboard page and save them to the db. "
+        "Fetches files from the given URL and stores them in the materials folder. "
+        "If course_id is not provided, extracts it from the URL's course_id parameter. "
+        "If the course doesn't exist, automatically creates it. "
+        "Returns a JSON with: success (bool), course_id, course_name, materials (list "
+        "of saved files), downloaded (count), and errors (list of any failures). "
+        "Duplicate filenames are renamed with a counter."
+    )
 
     @registry.register(
-        description=(
-            "Download course materials from a Blackboard page and save them to the database. "
-            "Fetches files linked from the given URL and stores them in the course materials database. "
-            "If course_id is not provided, attempts to extract it from the URL's course_id parameter. "
-            "If the course doesn't exist in the database, automatically creates it. "
-            "Returns a JSON with: success (bool), course_id, course_name, materials (list of saved files), "
-            "downloaded (count), and errors (list of any failures). "
-            "Duplicate filenames are automatically renamed with a counter (e.g., file (1).pdf)."
-        ),
+        description=download_bb_desc,
         name="download_bb_resources_to_db",
     )
     async def _download_bb_resources_to_db(
