@@ -48,7 +48,7 @@ jobs:
           cd ../cli && uv sync --all-extras
 
       - name: Install Vue dependencies
-        run: cd packages/gui && pnpm install --ignore-scripts=false
+        run: cd packages/gui && pnpm approve-builds && pnpm install
 
       - name: Check Python formatting
         run: |
@@ -154,7 +154,7 @@ jobs:
           version: latest
 
       - name:  dependencies
-        run: cd packages/gui && pnpm install --ignore-scripts=false
+        run: cd packages/gui && pnpm approve-builds && pnpm install
 
       - name: Check formatting
         run: cd packages/gui && pnpm prettier --check --experimental-cli src/
