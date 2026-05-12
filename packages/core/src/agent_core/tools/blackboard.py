@@ -764,6 +764,13 @@ async def download_bb_resources_to_db(
         for file_path in downloaded_files:
             try:
                 file_name = os.path.basename(file_path)
+
+                # Check if material with same course_id and filename already exists
+                existing_materials = await material_service.list(course_id=resolved_course_id)
+                if any(m.filename == file_name for m in existing_materials):
+                    logger.info("Skipping duplicate file: %s (already exists)", file_name)
+                    continue
+
                 with open(file_path, "rb") as f:
                     file_bytes = f.read()
 
