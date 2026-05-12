@@ -565,11 +565,8 @@ def download_bb_resources(
                             local_dir, f"{filename.split('.')[0]}.{file_type}"
                         )
                         os.rename(local_path, file_path)
-                        downloaded_files.append(file_path)
-                        logger.info(f"Downloaded: {file_path}")
-                    else:
-                        downloaded_files.append(local_path)
-                        logger.info(f"Downloaded: {local_path}")
+                    downloaded_files.append(file_path)
+                    logger.info(f"Downloaded: {file_path}")
                 else:
                     logger.warning(
                         "Failed to download %s: %d", resource_full_url, resp.status_code
@@ -586,17 +583,21 @@ def download_bb_resources(
 
 
 async def download_bb_resources_with_login(
-    url: str,
     local_dir: str,
+    url: str | None = None,
+    course_id: str | None = None,
+    content_id: str | None = None,
     profile_service: ProfileService | None = None,
 ) -> list[str]:
-    """Download Blackboard page resources using CAS login.
+    """Download Blackboard course content using CAS login.
 
     CAS credentials are loaded from profile settings. If *profile_service*
     is not supplied, the shared singleton is used.
 
     Args:
         url: The Blackboard page URL to parse for resources.
+        course_id: The Blackboard course ID, e.g., "_8012_1".
+        content_id: The Blackboard content ID, e.g., "_588340_1".
         local_dir: Local directory to save downloaded files.
         profile_service: Optional explicit :class:`ProfileService` instance.
 
@@ -606,6 +607,10 @@ async def download_bb_resources_with_login(
     Raises:
         RuntimeError: If CAS login fails or credentials are missing.
     """
+    if not url:
+        assert course_id and content_id, "url, course_id, and content_id must be provided"
+        url = f"{BB_BASE_URL}/webapps/blackboard/content/listContent.jsp?course_id={course_id}&content_id={content_id}"
+
     if profile_service is not None:
         logger.info("Using provided ProfileService instance")
     else:
