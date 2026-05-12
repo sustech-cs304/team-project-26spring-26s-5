@@ -219,6 +219,54 @@ def get_course_ddls(session: requests.Session, course_id: str) -> list[dict[str,
         return []
 
 
+def get_course_contents(
+    session: requests.Session, course_id: str
+) -> list[dict[str, Any]]:
+    """Retrieve the list of courses from the Blackboard calendar API.
+
+    Args:
+        session: An authenticated :class:`requests.Session`.
+        course_id: Blackboard course ID, e.g., "_8012_1".
+
+    Returns:
+        List of course dictionaries (each has at least ``id`` and ``name``).
+    """
+    try:
+        url = f"{BB_API_ENDPOINT_V2}/courses/{course_id}/contents"
+        resp = session.get(
+            url,
+            headers={**HEADERS_BB, "Referer": f"{BB_BASE_URL}/"},
+            timeout=_REQUEST_TIMEOUT,
+        )
+
+        if resp.status_code != 200:
+            logger.error(
+                "Failed to get course contents: %d - %s", resp.status_code, resp.text
+            )
+            return []
+
+        data: dict[str, Any] = resp.json()
+        if not data.get("results"):
+            return []
+
+        contents: list[dict[str, Any]] = []
+        for raw_content in data["results"]:
+            if isinstance(raw_content, dict):
+                contents.append(
+                    {
+                        "course_id": course_id,  # e.g., "_8012_1"
+                        "content_id": raw_content["id"],  # e.g., "_588338_1"
+                        "title": raw_content["title"],  # e.g., "Lectures"
+                    }
+                )
+
+        logger.info("Retrieved %d contents", len(contents))
+        return contents
+    except Exception as ex:
+        logger.error("Exception when getting course contents: %s", ex)
+        return []
+
+
 def decorate_cookies(session: requests.Session) -> requests.Session:
     """Set additional cookies required by Blackboard.
 
@@ -259,6 +307,14 @@ MOCK_BB_COURSE_DATA = [
         "locale": {"id": "en_US", "force": True},
         "externalAccessUrl": "https://bb.sustech.edu.cn/webapps/blackboard/execute/courseMain?course_id=_8012_1&sc=",
         "guestAccessUrl": "https://bb.sustech.edu.cn/webapps/blackboard/execute/courseMain?course_id=_8012_1&sc=",
+    }
+]
+
+MOCK_BB_CONTENT_DATA = [
+    {
+        "course_id": "_8012_1",
+        "content_id": "_588340_1",
+        "title": "Lectures",
     }
 ]
 
@@ -311,6 +367,29 @@ def _fetch_all_ddls_sync(
     return all_ddls
 
 
+def _fetch_course_contents_sync(
+    user_name: str, pass_word: str, course_id: str
+) -> dict[str, list[dict[str, str]]]:
+    """Blocking helper that performs CAS login and fetches contents.
+
+    Runs synchronous ``requests`` calls.  Intended to be called inside
+    :func:`asyncio.to_thread` so the event loop is not blocked.
+
+    Raises:
+        RuntimeError: If CAS login fails.
+    """
+    session = cas_login(user_name, pass_word)
+    if not session:
+        raise RuntimeError(
+            f"CAS login failed ({user_name}, {'*' * len(pass_word)}). "
+            "Please verify your CAS account/password in Settings."
+        )
+
+    session = decorate_cookies(session)
+    contents = get_course_contents(session, course_id)
+    return contents
+
+
 async def get_all_courses(
     profile_service: ProfileService | None = None,
 ) -> list[dict[str, Any]]:
@@ -346,6 +425,47 @@ async def get_all_courses(
         return MOCK_BB_COURSE_DATA
 
     return await asyncio.to_thread(_fetch_all_courses_sync, user_name, pass_word)
+
+
+async def get_all_contents_of_course(
+    course_id: str,
+    profile_service: ProfileService | None = None,
+) -> list[dict[str, Any]]:
+    """Fetch all contents of a specific course from Blackboard.
+
+    CAS credentials are loaded from profile settings.  If *profile_service*
+    is not supplied, the shared singleton is used.
+
+    Args:
+        course_id: Blackboard course ID, e.g., "_8012_1".
+        profile_service: Optional explicit :class:`ProfileService` instance.
+
+    Returns:
+        List of course dictionaries (each has at least ``id`` and ``name``).
+
+    Raises:
+        RuntimeError: If CAS login fails or credentials are missing.
+    """
+    if profile_service is not None:
+        logger.info("Using provided ProfileService instance")
+    else:
+        try:
+            profile_service = get_profile_service()
+        except RuntimeError as exc:
+            raise RuntimeError(
+                "ProfileService is not initialised. "
+                "Ensure the application lifespan has started."
+            ) from exc
+
+    user_name, pass_word = await profile_service.get_decrypted_profile()
+
+    if user_name == "mock_user_name" and pass_word == "mock_pass_word":
+        logger.info("Using mock CAS credentials, returning empty list")
+        return MOCK_BB_CONTENT_DATA
+
+    return await asyncio.to_thread(
+        _fetch_course_contents_sync, user_name, pass_word, course_id
+    )
 
 
 async def get_all_ddls(
