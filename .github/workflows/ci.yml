@@ -48,7 +48,7 @@ jobs:
           cd ../cli && uv sync --all-extras
 
       - name: Install Vue dependencies
-        run: cd packages/gui && pnpm install
+        run: pnpm approve-builds && cd packages/gui && pnpm install
 
       - name: Check Python formatting
         run: |
