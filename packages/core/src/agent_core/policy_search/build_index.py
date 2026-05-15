@@ -133,7 +133,7 @@ def main() -> None:
 
     print(f"Produced {result.chunk_count} chunks from PDFs")
     print(f"Index built: {result.vector_count} vectors")
-    print(f"Saving index to: {result.output_dir}")
+    print(f"Index saved to: {result.output_dir}")
     print("Done! Index saved successfully.")
 
 
