@@ -8,6 +8,8 @@ export default mergeConfig(
     test: {
       environment: 'jsdom',
       exclude: [...configDefaults.exclude, 'e2e/**'],
+      fileParallelism: false,
+      pool: 'forks',
       root: fileURLToPath(new URL('./', import.meta.url)),
     },
   }),
