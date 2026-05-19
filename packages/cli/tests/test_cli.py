@@ -5,8 +5,17 @@ from pathlib import Path
 from unittest.mock import patch
 
 import pytest
+from agent_core.runtime_paths import ENV_FILE_ENV_KEY
 
 from agent_cli.main import main
+
+
+@pytest.fixture(autouse=True)
+def clear_runtime_env_file(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Keep CLI tests isolated from explicit env-file state."""
+    monkeypatch.delenv(ENV_FILE_ENV_KEY, raising=False)
+    monkeypatch.delenv("APP_HOST", raising=False)
+    monkeypatch.delenv("APP_PORT", raising=False)
 
 
 class TestCliMain:
@@ -25,7 +34,10 @@ class TestCliMain:
             with patch("agent_cli.main.run_server") as mock_serve:
                 main()
                 mock_serve.assert_called_once_with(
-                    host="127.0.0.1", port=8000, env_file=None
+                    host="127.0.0.1",
+                    port=8000,
+                    env_file=None,
+                    static_dir=None,
                 )
 
     def test_serve_with_custom_port(self) -> None:
@@ -34,7 +46,10 @@ class TestCliMain:
             with patch("agent_cli.main.run_server") as mock_serve:
                 main()
                 mock_serve.assert_called_once_with(
-                    host="127.0.0.1", port=9000, env_file=None
+                    host="127.0.0.1",
+                    port=9000,
+                    env_file=None,
+                    static_dir=None,
                 )
 
     def test_serve_uses_env_file_defaults(self, tmp_path: Path) -> None:
@@ -45,7 +60,26 @@ class TestCliMain:
             with patch("agent_cli.main.run_server") as mock_serve:
                 main()
                 mock_serve.assert_called_once_with(
-                    host="127.0.0.2", port=9010, env_file=str(env_file)
+                    host="127.0.0.2",
+                    port=9010,
+                    env_file=str(env_file),
+                    static_dir=None,
+                )
+
+    def test_serve_accepts_static_dir(self, tmp_path: Path) -> None:
+        """Test serve accepts a static directory for packaged mode."""
+        static_dir = tmp_path / "dist"
+        with patch(
+            "sys.argv",
+            ["agent-cli", "serve", "--static-dir", str(static_dir)],
+        ):
+            with patch("agent_cli.main.run_server") as mock_serve:
+                main()
+                mock_serve.assert_called_once_with(
+                    host="127.0.0.1",
+                    port=8000,
+                    env_file=None,
+                    static_dir=str(static_dir),
                 )
 
     def test_chat_command_parsed(self) -> None:

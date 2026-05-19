@@ -119,7 +119,7 @@ class AgentConfig:
         """
         if env_file:
             set_runtime_env_file(env_file)
-            load_dotenv(env_file)
+            load_dotenv(env_file, override=True)
             base_dir = Path(env_file).expanduser().resolve().parent
         else:
             load_dotenv()

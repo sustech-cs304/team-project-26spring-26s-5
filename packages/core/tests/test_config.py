@@ -143,6 +143,47 @@ providers:
         assert config.app_host == "127.0.0.2"
         assert config.app_port == 9010
 
+    def test_explicit_env_file_overrides_ambient_path_variables(
+        self, tmp_path: Path
+    ) -> None:
+        """Packaged env files should win over inherited shell path variables."""
+        env_file = tmp_path / "config" / ".env"
+        env_file.parent.mkdir()
+        env_file.write_text(
+            "\n".join(
+                [
+                    "DATA_PATH=../output",
+                    "DB_PATH=",
+                    "LOG_FILE=",
+                    "LLM_SETTINGS_PATH=",
+                    "APP_PORT=8123",
+                ]
+            ),
+            encoding="utf-8",
+        )
+        ambient_data = tmp_path / "ambient-data"
+        ambient_db = tmp_path / "ambient-db"
+
+        with patch.dict(
+            os.environ,
+            {
+                "DATA_PATH": str(ambient_data),
+                "DB_PATH": str(ambient_db),
+                "LOG_FILE": str(tmp_path / "ambient.log"),
+                "LLM_SETTINGS_PATH": str(tmp_path / "ambient.yaml"),
+                "APP_PORT": "9000",
+            },
+            clear=False,
+        ):
+            config = AgentConfig.from_env(env_file)
+
+        data_path = env_file.parent / ".." / "output"
+        assert config.data_path == str(data_path)
+        assert config.db_path == str(data_path)
+        assert config.log_file == str(data_path / "logs" / "agent.log")
+        assert config.llm_settings_path == str(data_path / "llm_settings.yaml")
+        assert config.app_port == 8123
+
     def test_database_file_uses_db_directory(self, tmp_path: Path) -> None:
         """Database filenames should be fixed under the configured DB directory."""
         db_dir = tmp_path / "db"

@@ -81,6 +81,7 @@ def run_server(
     host: str = "0.0.0.0",
     port: int = 8000,
     env_file: str | None = None,
+    static_dir: str | None = None,
 ) -> None:
     """Start the FastAPI server.
 
@@ -88,11 +89,19 @@ def run_server(
         host: Server host address.
         port: Server port number.
         env_file: Optional dotenv file to load runtime configuration from.
+        static_dir: Optional Vue dist directory for packaged same-origin serving.
     """
     import uvicorn
 
     config = AgentConfig.from_env(env_file)
-    app = create_app(config)
+    if static_dir:
+        from pathlib import Path
+
+        from agent_core.api.packaged import create_packaged_app
+
+        app = create_packaged_app(Path(static_dir), config)
+    else:
+        app = create_app(config)
     uvicorn.run(app, host=host, port=port)
 
 
@@ -125,6 +134,11 @@ def main() -> None:
         default=None,
         help="Path to a .env file for runtime configuration",
     )
+    server_parser.add_argument(
+        "--static-dir",
+        default=None,
+        help="Vue dist directory for packaged same-origin serving",
+    )
 
     policy_parser = subparsers.add_parser(
         "build-policy-index",
@@ -148,6 +162,7 @@ def main() -> None:
             host=args.host or config.app_host,
             port=args.port or config.app_port,
             env_file=args.env_file,
+            static_dir=args.static_dir,
         )
     elif args.command == "build-policy-index":
         if args.env_file:

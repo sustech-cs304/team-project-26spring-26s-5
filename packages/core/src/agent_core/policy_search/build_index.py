@@ -126,7 +126,7 @@ def main() -> None:
         from agent_core.runtime_paths import set_runtime_env_file
 
         set_runtime_env_file(args.env_file)
-        load_dotenv(args.env_file)
+        load_dotenv(args.env_file, override=True)
         config = PolicySearchConfig.from_env()
 
     build_config = config.with_overrides(

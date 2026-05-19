@@ -144,12 +144,92 @@ server {
 }
 ```
 
+## 桌面应用与本地 Web 打包
+
+当前桌面分发采用：
+
+- PyInstaller 打包 `agent-cli serve` 作为后端 sidecar。
+- Electron 启动后端 sidecar，并打开同一个本地 Web 应用。
+- Vite 构建后的 `packages/gui/dist` 由后端 packaged app 同源托管。
+
+打包后的路由结构：
+
+| 路径 | 用途 |
+|------|------|
+| `/api/*` | 后端业务 API |
+| `/files/*` | PDF 与文件访问，保持顶层路径 |
+| `/*` | Vue 静态资源与 history fallback |
+
+### 本地打包当前平台
+
+```bash
+bash scripts/package_all_local.sh
+```
+
+该脚本只构建当前运行环境对应的平台产物：
+
+| 本机环境 | 本地目标 |
+|----------|----------|
+| Linux | AppImage + tar.gz |
+| Windows | NSIS exe |
+| macOS | dmg + zip |
+
+不支持在单个本机环境中可靠地交叉打出三平台产物。原因是 PyInstaller 不是通用交叉编译器，且本项目包含 `faiss-cpu`、`PyMuPDF`、`cryptography` 等 native 依赖。正式三平台产物由 GitHub Actions release matrix 分别在 `ubuntu-20.04`、`windows-latest`、`macos-latest` 上构建。
+
+### 后端 staging 调试
+
+可单独生成并调试后端 staging：
+
+```bash
+pnpm --dir packages/gui build
+python scripts/package_backend.py --skip-gui-build
+bash scripts/debug_packaged_app.sh --staging-dir .nonpublic/build/package/backend-staging
+```
+
+调试脚本默认复制 staging 到临时目录运行，因此健康检查产生的数据库和日志不会污染待上传的 staging 产物。只有需要保留现场时才使用 `--in-place`。
+
+staging 结构：
+
+```text
+backend-staging/
+├── bin/
+│   └── react-agent-backend(.exe)
+├── gui/
+│   ├── index.html
+│   └── assets/
+├── config/
+│   └── .env
+├── output/
+│   └── pdfs/
+└── package-manifest.json
+```
+
+`config/.env` 是用户可编辑配置文件。打包脚本会把发行包内默认值写为 `DATA_PATH=../output`，因此在 `config/.env` 旁边的上级发行目录中使用 `output/` 作为默认数据目录。仓库根目录 `pdfs/` 下的文件会复制到默认 `output/pdfs/`，未配置 `POLICY_PDF_DIR` 时可直接通过 `/files/pdfs/<filename>` 访问。
+
+### Policy Index 预构建
+
+Release workflow 会在存在 `EMBEDDING_API_KEY` secret 时执行：
+
+```bash
+agent-cli build-policy-index --env-file config/.env
+```
+
+如果缺少该 secret，release 不会失败，只会打包默认 PDF，并在 workflow 日志与 summary 中输出 warning。用户后续配置 embedding key 后，可以在发行包目录中手动执行同一命令生成 `${DATA_PATH}/policy_index`。
+
+### Linux AppImage 说明
+
+Linux 主产物为 AppImage，同时提供 tar.gz fallback。部分 Linux 环境缺少 FUSE 时可能无法直接运行 AppImage；这种情况下优先使用 tar.gz fallback，或按系统要求安装 `libfuse2`。
+
 ## 发布脚本
 
 项目 `scripts/` 目录下规划了以下发布相关脚本：
 
 | 脚本 | 用途 | 状态 |
 |------|------|------|
+| `scripts/package_backend.py` | 构建 PyInstaller 后端 sidecar 与 backend staging | 已实现 |
+| `scripts/debug_packaged_app.sh` | 调试 backend staging 的配置、静态资源、健康检查和 PDF 访问 | 已实现 |
+| `scripts/package_desktop.sh` | 调用 Electron Builder 构建当前平台桌面产物 | 已实现 |
+| `scripts/package_all_local.sh` | 本地一键检查并打包当前平台 | 已实现 |
 | `scripts/test_release.sh` | 测试发布流程（发布到 TestPyPI） | 计划中 |
 | `scripts/final_release.sh` | 正式发布流程（发布到 PyPI） | 计划中 |
 
