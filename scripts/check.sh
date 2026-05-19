@@ -161,10 +161,10 @@ STEP_NUM=$((NEXT_STEP))/$(echo "$TOTAL_STEPS")
 print_header "Step $STEP_NUM: Language Check (Semgrep)"
 
 echo "Checking for CJK characters in source code via Semgrep..."
-# if ! command -v semgrep &>/dev/null; then
-#     print_error "semgrep not found. Install with: pip install semgrep"
-#     exit 1
-# fi
+if ! command -v semgrep &>/dev/null; then
+    print_error "semgrep not found. Install with: pip install semgrep"
+    exit 1
+fi
 if semgrep --config "$PROJECT_ROOT/semgrep-rules.yaml" \
            --no-git-ignore \
            --error \
