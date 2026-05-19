@@ -232,7 +232,8 @@ def get_course_contents(
         List of course dictionaries (each has at least ``id`` and ``name``).
     """
     try:
-        url = f"{BB_API_ENDPOINT_V2}/courses/{course_id}/contents"
+        # Try v1 first, fallback to v2 if needed
+        url = f"{BB_API_ENDPOINT}/courses/{course_id}/contents"
         resp = session.get(
             url,
             headers={**HEADERS_BB, "Referer": f"{BB_BASE_URL}/"},
@@ -240,10 +241,20 @@ def get_course_contents(
         )
 
         if resp.status_code != 200:
-            logger.error(
-                "Failed to get course contents: %d - %s", resp.status_code, resp.text
+            url = f"{BB_API_ENDPOINT_V2}/courses/{course_id}/contents"
+            resp = session.get(
+                url,
+                headers={**HEADERS_BB, "Referer": f"{BB_BASE_URL}/"},
+                timeout=_REQUEST_TIMEOUT,
             )
-            return []
+
+            if resp.status_code != 200:
+                logger.error(
+                    "Failed to get course contents: %d - %s",
+                    resp.status_code,
+                    resp.text,
+                )
+                return []
 
         data: dict[str, Any] = resp.json()
         if not data.get("results"):
@@ -784,20 +795,22 @@ def _extract_course_id_from_url(url: str) -> str | None:
 
 
 async def download_bb_resources_to_db(
-    url: str,
     course_id: str | None = None,
+    content_id: str | None = None,
+    url: str | None = None,
     tags: str = "",
     description: str = "",
 ) -> str:
     """Download resources from a Blackboard page and save them to the database.
 
-    Downloads files from the given Blackboard URL and stores them using the
-    CourseMaterialStore, creating course records as needed.
+    Downloads files from the given course_id + content_id or from a URL and stores
+    them using the CourseMaterialStore, creating course records as needed.
 
     Args:
-        url: The Blackboard page URL to parse for resources.
-        course_id: Optional course ID. If not provided, attempts to extract
-            from the URL's course_id parameter.
+        course_id: Blackboard course ID, e.g., "_8012_1".
+        content_id: Blackboard content ID, e.g., "_588340_1".
+        url: The Blackboard page URL to parse for resources (fallback if
+            course_id and content_id are not provided).
         tags: Optional tags for the downloaded materials.
         description: Optional description for the downloaded materials.
 
@@ -826,11 +839,20 @@ async def download_bb_resources_to_db(
     errors: list[str] = []
     materials: list[dict[str, str]] = []
 
-    # 1. Determine course_id
+    # 1. Resolve course_id and generate URL
     resolved_course_id = course_id or _extract_course_id_from_url(url)
     if not resolved_course_id:
         resolved_course_id = "blackboard"
         logger.info("No course_id found, using default: %s", resolved_course_id)
+
+    # Generate URL from course_id + content_id if not provided
+    resolved_url = url
+    if not resolved_url and course_id and content_id:
+        resolved_url = (
+            f"{BB_BASE_URL}/webapps/blackboard/content/listContent.jsp?"
+            f"course_id={course_id}&content_id={content_id}"
+        )
+        logger.info("Generated URL from course_id and content_id: %s", resolved_url)
 
     try:
         # 2. Get services
@@ -891,14 +913,14 @@ async def download_bb_resources_to_db(
                 name=course_name,
                 description="Auto-created course for Blackboard materials",
             )
-            created_course = await course_service.create(new_course)
+            created_course = await course_store.add(new_course)
             course_name = created_course.name
             logger.info("Created new course: %s (%s)", course_name, resolved_course_id)
 
         # 5. Download files to temp directory
         temp_dir = tempfile.mkdtemp(prefix="bb_download_")
         downloaded_files = await asyncio.to_thread(
-            download_bb_resources, url, temp_dir, session
+            download_bb_resources, resolved_url, temp_dir, session
         )
 
         if not downloaded_files:
@@ -999,14 +1021,45 @@ def register_blackboard_tools(registry: ToolRegistry) -> None:
 
     Called automatically by :func:`agent_core.tools.auto_discover_and_register`.
     """
+    get_course_contents_desc = (
+        "Get all content items (folders/files) of a specific Blackboard course. "
+        "Returns a JSON list where each item has: course_id, content_id, and title. "
+        "Use the course_id (e.g., '_8012_1') to identify the course. "
+        "The returned content_id can be used with download_bb_resources_to_db."
+    )
+
+    @registry.register(
+        description=get_course_contents_desc,
+        name="get_bb_course_contents",
+    )
+    async def _get_bb_course_contents(course_id: str) -> str:
+        import json
+
+        contents = await get_all_contents_of_course(course_id)
+        return json.dumps(contents, ensure_ascii=False)
+
+    get_all_courses_desc = (
+        "Get all enrolled Blackboard courses for the current user. "
+        "Returns a JSON list where each course has: id and name. "
+        "Use the course id to get its contents or download materials."
+    )
+
+    @registry.register(description=get_all_courses_desc, name="get_bb_courses")
+    async def _get_bb_courses() -> str:
+        import json
+
+        courses = await get_all_courses()
+        return json.dumps(courses, ensure_ascii=False)
+
     download_bb_desc = (
         "Download course materials from a Blackboard page and save them to the db. "
-        "Fetches files from the given URL and stores them in the materials folder. "
-        "If course_id is not provided, extracts it from the URL's course_id parameter. "
+        "Fetches files from the given course_id and content_id, or from a URL. "
+        "Use course_id and content_id to specify the target, or provide a URL. "
+        "If course_id and content_id are provided, they take precedence. "
+        "If only url is provided, extracts course_id from its course_id parameter. "
         "If the course doesn't exist, automatically creates it. "
-        "Returns a JSON with: success (bool), course_id, course_name, materials (list "
-        "of saved files), downloaded (count), and errors (list of any failures). "
-        "Duplicate filenames are renamed with a counter."
+        "Returns JSON with: success, course_id, course_name, materials, "
+        "downloaded (count), and errors. Duplicate filenames are renamed."
     )
 
     @registry.register(
@@ -1014,14 +1067,16 @@ def register_blackboard_tools(registry: ToolRegistry) -> None:
         name="download_bb_resources_to_db",
     )
     async def _download_bb_resources_to_db(
-        url: str,
         course_id: str | None = None,
+        content_id: str | None = None,
+        url: str | None = None,
         tags: str = "",
         description: str = "",
     ) -> str:
         return await download_bb_resources_to_db(
             url=url,
             course_id=course_id,
+            content_id=content_id,
             tags=tags,
             description=description,
         )
