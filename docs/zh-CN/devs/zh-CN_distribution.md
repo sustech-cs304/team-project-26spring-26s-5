@@ -50,6 +50,7 @@ agent-cli = "agent_cli.main:main"
 ```bash
 agent-cli chat     # 交互式聊天
 agent-cli serve    # 启动 API 服务器
+agent-cli serve --env-file /path/to/.env  # 使用指定运行时配置
 ```
 
 ## PyPI 发布
@@ -124,6 +125,8 @@ packages/gui/dist/
 - 前端通过 `/api` 前缀访问后端 API，部署时需要配置反向代理
 - 开发环境下 Vite 代理 `/api` → `localhost:8000`
 - 生产环境需要 Nginx 或类似工具配置相同的代理规则
+
+运行时数据默认由 `DATA_PATH` 控制。`DB_PATH` 留空时等于 `DATA_PATH`，运行时数据库会以固定文件名写入该目录，例如 `sessions.db`、`courses.db`、`course_materials.db`、`email.db`、`deadlines.db`。`LOG_FILE`、`LLM_SETTINGS_PATH`、`POLICY_PDF_DIR`、`POLICY_INDEX_DIR` 留空时会分别派生到 `DATA_PATH` 下的日志、LLM 设置、PDF 与索引目录。
 
 ```nginx
 # Nginx 配置示例

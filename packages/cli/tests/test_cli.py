@@ -1,6 +1,7 @@
 """Tests for the CLI module."""
 
 import asyncio
+from pathlib import Path
 from unittest.mock import patch
 
 import pytest
@@ -23,14 +24,29 @@ class TestCliMain:
         with patch("sys.argv", ["agent-cli", "serve"]):
             with patch("agent_cli.main.run_server") as mock_serve:
                 main()
-                mock_serve.assert_called_once_with(host="0.0.0.0", port=8000)
+                mock_serve.assert_called_once_with(
+                    host="127.0.0.1", port=8000, env_file=None
+                )
 
     def test_serve_with_custom_port(self) -> None:
         """Test serve with custom port."""
         with patch("sys.argv", ["agent-cli", "serve", "--port", "9000"]):
             with patch("agent_cli.main.run_server") as mock_serve:
                 main()
-                mock_serve.assert_called_once_with(host="0.0.0.0", port=9000)
+                mock_serve.assert_called_once_with(
+                    host="127.0.0.1", port=9000, env_file=None
+                )
+
+    def test_serve_uses_env_file_defaults(self, tmp_path: Path) -> None:
+        """Test serve can read host and port from an explicit env file."""
+        env_file = tmp_path / ".env"
+        env_file.write_text("APP_HOST=127.0.0.2\nAPP_PORT=9010\n", encoding="utf-8")
+        with patch("sys.argv", ["agent-cli", "serve", "--env-file", str(env_file)]):
+            with patch("agent_cli.main.run_server") as mock_serve:
+                main()
+                mock_serve.assert_called_once_with(
+                    host="127.0.0.2", port=9010, env_file=str(env_file)
+                )
 
     def test_chat_command_parsed(self) -> None:
         """Test that chat command triggers async loop."""
@@ -47,4 +63,16 @@ class TestCliMain:
         with patch("sys.argv", ["agent-cli", "build-policy-index"]):
             with patch("agent_cli.main.build_policy_index") as mock_build:
                 main()
-                mock_build.assert_called_once_with()
+                mock_build.assert_called_once_with(env_file=None)
+
+    def test_build_policy_index_accepts_env_file(self, tmp_path: Path) -> None:
+        """Test build-policy-index accepts an explicit env file."""
+        env_file = tmp_path / ".env"
+        env_file.write_text("DATA_PATH=runtime\n", encoding="utf-8")
+        with patch(
+            "sys.argv",
+            ["agent-cli", "build-policy-index", "--env-file", str(env_file)],
+        ):
+            with patch("agent_cli.main.build_policy_index") as mock_build:
+                main()
+                mock_build.assert_called_once_with(env_file=str(env_file))

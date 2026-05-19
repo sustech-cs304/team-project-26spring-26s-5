@@ -54,13 +54,28 @@ class TestPolicySearchConfig:
         },
     )
     def test_config_from_env(self) -> None:
-        from agent_core.policy_search.config import DEFAULT_PDF_DIR, PolicySearchConfig
+        from agent_core.policy_search.config import PolicySearchConfig
 
         config = PolicySearchConfig.from_env()
-        assert config.pdf_dir == DEFAULT_PDF_DIR.parent / "custom-pdfs"
-        assert config.index_dir == DEFAULT_PDF_DIR.parent / "custom-index"
+        assert config.pdf_dir == Path("custom-pdfs")
+        assert config.index_dir == Path("custom-index")
         assert config.chunk_size == 700
         assert config.chunk_overlap == 90
+
+    @patch.dict(
+        "os.environ",
+        {
+            "DATA_PATH": "runtime-data",
+            "POLICY_PDF_DIR": "",
+            "POLICY_INDEX_DIR": "",
+        },
+    )
+    def test_config_derives_paths_from_data_path(self) -> None:
+        from agent_core.policy_search.config import PolicySearchConfig
+
+        config = PolicySearchConfig.from_env()
+        assert config.pdf_dir == Path("runtime-data") / "pdfs"
+        assert config.index_dir == Path("runtime-data") / "policy_index"
 
     def test_config_with_overrides(self) -> None:
         from agent_core.policy_search.config import PolicySearchConfig
