@@ -24,6 +24,8 @@ from agent_core.persistence.email_store import EmailStore
 from agent_core.persistence.profile_store import ProfileStore
 from agent_core.persistence.session_store import SessionStore
 from agent_core.persistence.wrong_question_store import WrongQuestionStore
+from agent_core.policy_search.config import PolicySearchConfig
+from agent_core.policy_search.retriever import set_index_dir
 from agent_core.security.encryption import reset_fernet
 from agent_core.services.alarm_scheduler import AlarmScheduler
 from agent_core.services.alarm_service import AlarmService
@@ -220,6 +222,7 @@ async def init_dependencies(config: AgentConfig | None = None) -> None:
     global _alarm_scheduler, _config, _course_store, _course_material_store
     global _wrong_question_store, _wrong_question_service
     _config = config or AgentConfig.from_env()
+    set_index_dir(PolicySearchConfig.from_env().index_dir)
 
     # Configure encryption key if provided
     if _config.encryption_key:
@@ -383,6 +386,13 @@ async def shutdown_dependencies() -> None:
 
     await set_email_store(None)
     await set_email_service(None)
+    from agent_core.persistence.agent_memory_provider import (
+        set_agent_memory_service,
+        set_agent_memory_store,
+    )
+
+    await set_agent_memory_store(None)
+    await set_agent_memory_service(None)
     from agent_core.persistence.course_material_provider import (
         set_course_material_store,
     )
