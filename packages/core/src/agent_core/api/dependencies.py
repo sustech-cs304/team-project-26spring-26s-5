@@ -11,7 +11,7 @@ from fastapi import HTTPException
 from langchain_openai import ChatOpenAI
 
 from agent_core.api.approval import make_api_approval_handler
-from agent_core.config import AgentConfig, load_llm_settings
+from agent_core.config import AgentConfig, database_file, load_llm_settings
 from agent_core.engine.agent import ReactAgent
 from agent_core.logging_utils import get_logger
 from agent_core.models.llm_settings import DEFAULT_MODEL_NAME
@@ -54,44 +54,6 @@ _config: AgentConfig | None = None
 _llm: ChatOpenAI | None = None
 _course_store: CourseStore | None = None
 _course_material_store: CourseMaterialStore | None = None
-
-
-def _resolve_runtime_config(
-    config: AgentConfig,
-    provider_id: str | None = None,
-) -> AgentConfig:
-    """Resolve the concrete LLM runtime config for the requested provider."""
-    llm_settings = load_llm_settings(config.llm_settings_path)
-    provider = None
-    normalized_provider_id = provider_id.strip() if provider_id else None
-
-    if normalized_provider_id:
-        selected_provider = llm_settings.provider_by_id(normalized_provider_id)
-        if selected_provider is None:
-            raise ValueError(f"Unknown provider_id: {provider_id}")
-        if not selected_provider.enabled:
-            raise ValueError(f"Provider is disabled: {provider_id}")
-        provider = selected_provider
-    elif llm_settings.providers:
-        provider = llm_settings.default_provider()
-
-    if provider is not None:
-        if not provider.api_key.strip():
-            raise ValueError(f"Provider '{provider.id}' is enabled but has no API key")
-        return replace(
-            config,
-            openai_api_key=provider.api_key,
-            openai_base_url=provider.base_url,
-            model_name=provider.model or DEFAULT_MODEL_NAME,
-            temperature=llm_settings.temperature,
-            max_iterations=llm_settings.max_iterations,
-            system_prompt=llm_settings.system_prompt,
-        )
-
-    if config.openai_api_key:
-        return config
-
-    raise ValueError("No enabled LLM provider configured")
 
 
 def _resolve_runtime_config(
@@ -223,10 +185,10 @@ async def init_dependencies(config: AgentConfig | None = None) -> None:
     if _config.encryption_key:
         reset_fernet(_config.encryption_key)
 
-    _store = SessionStore(_config.db_path)
+    _store = SessionStore(database_file(_config.db_path, "sessions.db"))
     await _store.initialize()
     _conversation_tree_store = ConversationTreeStore(
-        _config.db_path,
+        database_file(_config.db_path, "sessions.db"),
         engine=_store.db,
     )
     await _conversation_tree_store.initialize()
@@ -236,13 +198,11 @@ async def init_dependencies(config: AgentConfig | None = None) -> None:
     )
 
     # Course subsystem
-    from pathlib import Path
-
-    course_db = str(Path(_config.db_path).with_name("courses.db"))
+    course_db = database_file(_config.db_path, "courses.db")
     _course_store = CourseStore(course_db)
     await _course_store.initialize()
 
-    material_db = str(Path(_config.db_path).with_name("course_materials.db"))
+    material_db = database_file(_config.db_path, "course_materials.db")
     _course_material_store = CourseMaterialStore(
         material_db,
         max_size_bytes=_config.course_material_max_size_mb * 1024 * 1024,
@@ -263,20 +223,19 @@ async def init_dependencies(config: AgentConfig | None = None) -> None:
     await set_course_store(_course_store)
     await set_course_material_store(_course_material_store)
 
-    _profile_store = ProfileStore(_config.db_path)
+    _profile_store = ProfileStore(database_file(_config.db_path, "sessions.db"))
     await _profile_store.initialize()
     _profile_service = ProfileService(_profile_store)
 
     # Email subsystem
     import tempfile
-    from pathlib import Path
 
     if _config.db_path == ":memory:":
         email_db = ":memory:"
         data_root = tempfile.mkdtemp()
     else:
-        email_db = str(Path(_config.db_path).with_name("email.db"))
-        data_root = str(Path(_config.db_path).parent)
+        email_db = database_file(_config.db_path, "email.db")
+        data_root = _config.db_path
     _email_store = EmailStore(email_db)
     await _email_store.initialize()
     _email_service = EmailService(
@@ -295,7 +254,7 @@ async def init_dependencies(config: AgentConfig | None = None) -> None:
     await set_email_service(_email_service)
 
     # Alarm subsystem
-    _alarm_store = AlarmStore(_config.db_path)
+    _alarm_store = AlarmStore(database_file(_config.db_path, "sessions.db"))
     await _alarm_store.initialize()
 
     # Adapter: bridge AlarmService's (subject, body) → EmailService.send_email()
@@ -565,14 +524,9 @@ async def _init_deadline_store_for_alarm(db_path: str) -> DeadlineStore:
     routes and services — avoiding a mismatch between the deadline tool
     layer and the alarm service.
     """
-    from pathlib import Path
-
     from agent_core.persistence.deadline_provider import set_deadline_store
 
-    if db_path == ":memory:":
-        deadline_db = ":memory:"
-    else:
-        deadline_db = str(Path(db_path).with_name("deadlines.db"))
+    deadline_db = database_file(db_path, "deadlines.db")
     store = DeadlineStore(deadline_db)
     await store.initialize()
     await set_deadline_store(store)
