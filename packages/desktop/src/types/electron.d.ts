@@ -1,6 +1,9 @@
 declare module 'electron' {
   export const app: {
     isPackaged: boolean
+    commandLine: {
+      appendSwitch(name: string, value?: string): void
+    }
     getPath(name: string): string
     quit(): void
     whenReady(): Promise<void>

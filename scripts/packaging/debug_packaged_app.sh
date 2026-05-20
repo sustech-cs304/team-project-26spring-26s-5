@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# 功能：使用 backend staging 临时启动打包后的后端并检查健康接口、SPA 页面和默认 PDF 访问。 # nosemgrep
+# Purpose: Start the packaged backend from staging temporarily and smoke-test health, SPA, and default PDF access.
 set -euo pipefail
 
 STAGING_DIR=""
@@ -32,7 +34,7 @@ while [[ $# -gt 0 ]]; do
 done
 
 if [[ -z "$STAGING_DIR" ]]; then
-  echo "Usage: scripts/debug_packaged_app.sh --staging-dir <path> [--port <port>] [--keep-running] [--in-place]" >&2
+  echo "Usage: scripts/packaging/debug_packaged_app.sh --staging-dir <path> [--port <port>] [--keep-running] [--in-place]" >&2
   exit 2
 fi
 

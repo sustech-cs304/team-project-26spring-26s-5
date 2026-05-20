@@ -7,6 +7,10 @@ import { ensureEditableRuntime, getDesktopPaths } from './paths'
 
 let backend: BackendHandle | null = null
 
+if (process.platform === 'linux' && app.isPackaged) {
+  app.commandLine.appendSwitch('no-sandbox')
+}
+
 async function createWindow(): Promise<void> {
   const paths = ensureEditableRuntime(getDesktopPaths())
   const runtimeEnv = readRuntimeEnv(paths.editableEnvFile)

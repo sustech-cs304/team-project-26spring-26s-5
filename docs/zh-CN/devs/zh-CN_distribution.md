@@ -163,7 +163,7 @@ server {
 ### 本地打包当前平台
 
 ```bash
-bash scripts/package_all_local.sh
+bash scripts/packaging/package_all_local.sh
 ```
 
 该脚本只构建当前运行环境对应的平台产物：
@@ -182,8 +182,8 @@ bash scripts/package_all_local.sh
 
 ```bash
 pnpm --dir packages/gui build
-python scripts/package_backend.py --skip-gui-build
-bash scripts/debug_packaged_app.sh --staging-dir .nonpublic/build/package/backend-staging
+python scripts/packaging/package_backend.py --skip-gui-build
+bash scripts/packaging/debug_packaged_app.sh --staging-dir build/package/backend-staging
 ```
 
 调试脚本默认复制 staging 到临时目录运行，因此健康检查产生的数据库和日志不会污染待上传的 staging 产物。只有需要保留现场时才使用 `--in-place`。
@@ -206,6 +206,23 @@ backend-staging/
 
 `config/.env` 是用户可编辑配置文件。打包脚本会把发行包内默认值写为 `DATA_PATH=../output`，因此在 `config/.env` 旁边的上级发行目录中使用 `output/` 作为默认数据目录。仓库根目录 `pdfs/` 下的文件会复制到默认 `output/pdfs/`，未配置 `POLICY_PDF_DIR` 时可直接通过 `/files/pdfs/<filename>` 访问。
 
+桌面发行包内的初始化模板使用 `resources/env-template/env.template`，首次启动时复制为用户可编辑的 `config/.env`。Linux AppImage 运行时会为 Electron 自动追加 Chromium `--no-sandbox` 参数，以避免部分 Ubuntu/AppImageLauncher 环境中 `chrome-sandbox` 不能以 root/setuid 权限挂载导致启动前崩溃。
+
+### 清理打包缓存
+
+清理本地打包产物和打包缓存：
+
+```bash
+bash scripts/packaging/clear_package_build.sh
+```
+
+默认清理 `build/package`、历史遗留的 `.nonpublic/build/package`、以及 `packages/desktop/dist`。如果需要同时清理桌面端依赖或用户运行时配置，可显式执行：
+
+```bash
+bash scripts/packaging/clear_package_build.sh --desktop-deps
+bash scripts/packaging/clear_package_build.sh --runtime-config
+```
+
 ### Policy Index 预构建
 
 Release workflow 会在存在 `EMBEDDING_API_KEY` secret 时执行：
@@ -226,10 +243,10 @@ Linux 主产物为 AppImage，同时提供 tar.gz fallback。部分 Linux 环境
 
 | 脚本 | 用途 | 状态 |
 |------|------|------|
-| `scripts/package_backend.py` | 构建 PyInstaller 后端 sidecar 与 backend staging | 已实现 |
-| `scripts/debug_packaged_app.sh` | 调试 backend staging 的配置、静态资源、健康检查和 PDF 访问 | 已实现 |
-| `scripts/package_desktop.sh` | 调用 Electron Builder 构建当前平台桌面产物 | 已实现 |
-| `scripts/package_all_local.sh` | 本地一键检查并打包当前平台 | 已实现 |
+| `scripts/packaging/package_backend.py` | 构建 PyInstaller 后端 sidecar 与 backend staging | 已实现 |
+| `scripts/packaging/debug_packaged_app.sh` | 调试 backend staging 的配置、静态资源、健康检查和 PDF 访问 | 已实现 |
+| `scripts/packaging/package_desktop.sh` | 调用 Electron Builder 构建当前平台桌面产物 | 已实现 |
+| `scripts/packaging/package_all_local.sh` | 本地一键检查并打包当前平台 | 已实现 |
 | `scripts/test_release.sh` | 测试发布流程（发布到 TestPyPI） | 计划中 |
 | `scripts/final_release.sh` | 正式发布流程（发布到 PyPI） | 计划中 |
 

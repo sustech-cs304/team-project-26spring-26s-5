@@ -12,8 +12,8 @@ import sys
 from pathlib import Path
 
 
-ROOT = Path(__file__).resolve().parents[1]
-DEFAULT_BUILD_ROOT = ROOT / ".nonpublic" / "build" / "package"
+ROOT = Path(__file__).resolve().parents[2]
+DEFAULT_BUILD_ROOT = ROOT / "build" / "package"
 DEFAULT_STAGING_DIR = DEFAULT_BUILD_ROOT / "backend-staging"
 DEFAULT_PYINSTALLER_WORK = DEFAULT_BUILD_ROOT / "pyinstaller-work"
 DEFAULT_PYINSTALLER_DIST = DEFAULT_BUILD_ROOT / "pyinstaller-dist"
@@ -114,6 +114,7 @@ def build_backend(args: argparse.Namespace) -> Path:
     staged_backend.chmod(staged_backend.stat().st_mode | 0o111)
     _copy_tree(gui_dist, staging_dir / "gui")
     _write_packaged_env(env_example, config_dir / ".env")
+    shutil.copy2(config_dir / ".env", config_dir / "env.template")
     _copy_tree(ROOT / "pdfs", output_dir / "pdfs")
     (output_dir / "pdfs").mkdir(parents=True, exist_ok=True)
 

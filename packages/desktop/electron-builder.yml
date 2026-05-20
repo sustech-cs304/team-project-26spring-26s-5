@@ -5,13 +5,13 @@ files:
   - dist/main/**
   - package.json
 extraResources:
-  - from: ../../.nonpublic/build/package/backend-staging/bin
+  - from: ../../build/package/backend-staging/bin
     to: backend/bin
-  - from: ../../.nonpublic/build/package/backend-staging/gui
+  - from: ../../build/package/backend-staging/gui
     to: backend/gui
-  - from: ../../.nonpublic/build/package/backend-staging/config/.env
-    to: env-template/.env
-  - from: ../../.nonpublic/build/package/backend-staging/output/pdfs
+  - from: ../../build/package/backend-staging/config/env.template
+    to: env-template/env.template
+  - from: ../../build/package/backend-staging/output/pdfs
     to: default-data/pdfs
 linux:
   target:

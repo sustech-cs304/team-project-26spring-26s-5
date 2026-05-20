@@ -71,7 +71,7 @@ jobs:
 
       - name: Build backend staging
         shell: bash
-        run: python scripts/package_backend.py --skip-gui-build
+        run: python scripts/packaging/package_backend.py --skip-gui-build
 
       - name: Prebuild policy index when embedding secret is available
         if: env.HAS_EMBEDDING_API_KEY == 'true'
@@ -80,7 +80,7 @@ jobs:
           EMBEDDING_API_KEY: ${{ secrets.EMBEDDING_API_KEY }}
         run: |
           cd packages/cli
-          uv run agent-cli build-policy-index --env-file ../../.nonpublic/build/package/backend-staging/config/.env
+          uv run agent-cli build-policy-index --env-file ../../build/package/backend-staging/config/.env
 
       - name: Warn when policy index is not bundled
         if: env.HAS_EMBEDDING_API_KEY != 'true'
@@ -94,18 +94,18 @@ jobs:
 
       - name: Smoke test backend staging
         shell: bash
-        run: bash scripts/debug_packaged_app.sh --staging-dir .nonpublic/build/package/backend-staging
+        run: bash scripts/packaging/debug_packaged_app.sh --staging-dir build/package/backend-staging
 
       - name: Build desktop package
         shell: bash
-        run: bash scripts/package_desktop.sh
+        run: bash scripts/packaging/package_desktop.sh
 
       - name: Upload artifacts
         uses: actions/upload-artifact@v7
         with:
           name: react-agent-${{ matrix.name }}
           path: |
-            .nonpublic/build/package/backend-staging
+            build/package/backend-staging
             build/package/artifacts/desktop
 
       - name: Publish GitHub Release

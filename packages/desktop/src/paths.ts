@@ -28,7 +28,7 @@ export function getDesktopPaths(): DesktopPaths {
       process.env.REACT_AGENT_ENV_FILE ?? path.join(releaseRoot, 'config', '.env'),
     envTemplate:
       process.env.REACT_AGENT_ENV_TEMPLATE ??
-      path.join(resourcesPath, 'env-template', '.env'),
+      path.join(resourcesPath, 'env-template', 'env.template'),
     defaultPdfDir:
       process.env.REACT_AGENT_DEFAULT_PDF_DIR ??
       path.join(resourcesPath, 'default-data', 'pdfs'),
