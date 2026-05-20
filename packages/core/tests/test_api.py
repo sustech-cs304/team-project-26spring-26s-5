@@ -52,18 +52,19 @@ class TestToolsEndpoint:
         assert response.status_code == 200
         tools = response.json()
         assert isinstance(tools, list)
-        # 4 calculator + 1 weather + 4 widget + 9 deadline
-        #   + 7 email + 6 course + 1 policy_search + 4 agent_memory
-        #   + 3 blackboard tools (get_bb_courses, get_bb_course_contents,
-        #     download_bb_resources_to_db)
-        assert len(tools) == 38
+        # 4 calculator + 1 weather + 2 widget (show_courses, show_sources)
+        #   + 9 deadline + 7 email + 6 course + 1 policy_search
+        #   + 4 agent_memory + 3 blackboard (get_bb_courses,
+        #     get_bb_course_contents, download_bb_resources_to_db)
+        assert len(tools) == 36
         names = {t["name"] for t in tools}
         assert "add" in names
         assert "subtract" in names
         assert "multiply" in names
         assert "divide" in names
         assert "get_weather" in names
-        assert "show_document" in names
+        assert "show_courses" in names
+        assert "show_sources" in names
         assert "analyze_document" in names
         assert "read_file" in names
         assert "list_memory_topics" in names
