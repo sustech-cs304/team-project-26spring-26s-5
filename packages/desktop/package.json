@@ -1,6 +1,6 @@
 {
   "name": "sustech-campus-assistant",
-  "version": "0.1.0",
+  "version": "0.0.0-internal",
   "private": true,
   "description": "SUSTech campus academic assistant for deadlines, course support, policy search, course recommendation, and campus news",
   "author": "Huang, Zhu, Dong, Zhou, Wang",

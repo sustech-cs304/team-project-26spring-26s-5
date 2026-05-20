@@ -1,7 +1,6 @@
 name: Release
 
 on:
-  workflow_dispatch:
   push:
     tags:
       - "v*"
@@ -32,6 +31,19 @@ jobs:
 
     steps:
       - uses: actions/checkout@v6
+
+      - name: Resolve release version
+        shell: bash
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+([-.][0-9A-Za-z.-]+)?$ ]]; then
+            echo "Invalid release tag: $GITHUB_REF_NAME" >&2
+            echo "Expected tags like v1.2.3 or v1.2.3-beta.1" >&2
+            exit 1
+          fi
+          echo "RELEASE_VERSION=$VERSION" >> "$GITHUB_ENV"
+          echo "PACKAGE_VERSION=$VERSION" >> "$GITHUB_ENV"
+          echo "DESKTOP_APP_VERSION=$VERSION" >> "$GITHUB_ENV"
 
       - name: Install uv
         uses: astral-sh/setup-uv@v7
@@ -71,7 +83,7 @@ jobs:
 
       - name: Build backend staging
         shell: bash
-        run: python scripts/packaging/package_backend.py --skip-gui-build
+        run: python scripts/packaging/package_backend.py --skip-gui-build --version "$RELEASE_VERSION"
 
       - name: Prebuild policy index when embedding secret is available
         if: env.HAS_EMBEDDING_API_KEY == 'true'

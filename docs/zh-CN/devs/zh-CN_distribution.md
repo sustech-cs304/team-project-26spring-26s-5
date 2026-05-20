@@ -176,6 +176,14 @@ bash scripts/packaging/package_all_local.sh
 
 不支持在单个本机环境中可靠地交叉打出三平台产物。原因是 PyInstaller 不是通用交叉编译器，且本项目包含 `faiss-cpu`、`PyMuPDF`、`cryptography` 等 native 依赖。正式三平台产物由 GitHub Actions release matrix 分别在 `ubuntu-20.04`、`windows-latest`、`macos-latest` 上构建。
 
+本地打包默认使用内部版本号 `internal`，桌面包内部的 Electron semver 会临时写为 `0.0.0-internal`，产物文件名使用 `internal`。如果需要本地指定显示版本，可执行：
+
+```bash
+PACKAGE_VERSION=demo DESKTOP_APP_VERSION=0.0.0-demo bash scripts/packaging/package_desktop.sh
+```
+
+Release workflow 只在 `v*` tag 上运行，并校验 tag 形如 `v1.2.3` 或 `v1.2.3-beta.1`。CI 会从 tag 自动提取版本，传给 backend manifest、桌面 `package.json.version` 和桌面产物文件名。
+
 ### 后端 staging 调试
 
 可单独生成并调试后端 staging：
@@ -281,12 +289,14 @@ MAJOR.MINOR.PATCH
 | `agent-cli` | 0.1.0 |
 | `agent-poc-frontend` | 0.1.0 |
 | `gui` | 0.0.0 |
+| `desktop` | 0.0.0-internal |
 
 ### 版本同步策略
 
 - 各包版本独立管理，不强制同步
 - `agent-core` 的 MAJOR/MINOR 版本变更需要同步更新依赖包
-- 使用 Git Tag 标记发布版本：`core-v0.1.0`、`cli-v0.1.0`
+- 桌面 release 使用 Git Tag 标记发布版本：`v1.2.3` 或 `v1.2.3-beta.1`
+- release CI 会从 tag 自动推导版本；本地打包默认使用 `internal`
 
 ### CHANGELOG
 

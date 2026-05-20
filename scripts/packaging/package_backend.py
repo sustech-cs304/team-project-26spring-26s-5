@@ -143,7 +143,7 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     parser.add_argument("--env-example", type=Path, default=ROOT / ".env.example")
     parser.add_argument("--pyinstaller-work", type=Path, default=DEFAULT_PYINSTALLER_WORK)
     parser.add_argument("--pyinstaller-dist", type=Path, default=DEFAULT_PYINSTALLER_DIST)
-    parser.add_argument("--version", default="0.1.0")
+    parser.add_argument("--version", default="internal")
     parser.add_argument("--skip-gui-build", action="store_true")
     return parser.parse_args(argv)
 

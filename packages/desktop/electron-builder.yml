@@ -1,8 +1,10 @@
 appId: app.frosty.campus-assistant
 productName: SUSTech Campus Assistant
-artifactName: sustech-campus-assistant-${version}-${arch}.${ext}
+artifactName: sustech-campus-assistant-${env.PACKAGE_VERSION}-${arch}.${ext}
 copyright: Copyright © 2026 SUSTech SE Team 26S-5
 asar: true
+npmRebuild: false
+nodeGypRebuild: false
 files:
   - dist/main/**
   - package.json

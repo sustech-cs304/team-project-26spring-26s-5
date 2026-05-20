@@ -8,7 +8,7 @@ cd "$ROOT"
 
 bash scripts/check.sh
 pnpm --dir packages/gui build
-python scripts/packaging/package_backend.py --skip-gui-build
+python scripts/packaging/package_backend.py --skip-gui-build --version "${PACKAGE_VERSION:-internal}"
 bash scripts/packaging/debug_packaged_app.sh --staging-dir build/package/backend-staging
 bash scripts/packaging/package_desktop.sh
 

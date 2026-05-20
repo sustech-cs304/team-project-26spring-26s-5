@@ -6,6 +6,31 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$ROOT/packages/desktop"
 
+export PACKAGE_VERSION="${PACKAGE_VERSION:-internal}"
+DESKTOP_APP_VERSION="${DESKTOP_APP_VERSION:-0.0.0-internal}"
+ORIGINAL_PACKAGE_JSON="$(mktemp)"
+cp package.json "$ORIGINAL_PACKAGE_JSON"
+cleanup() {
+  cp "$ORIGINAL_PACKAGE_JSON" package.json
+  rm -f "$ORIGINAL_PACKAGE_JSON"
+}
+trap cleanup EXIT
+
+DESKTOP_APP_VERSION="$DESKTOP_APP_VERSION" node - <<'NODE'
+const fs = require('node:fs')
+const version = process.env.DESKTOP_APP_VERSION
+if (!version) {
+  throw new Error('DESKTOP_APP_VERSION is required')
+}
+if (!/^\d+\.\d+\.\d+([-.][0-9A-Za-z.-]+)?$/.test(version)) {
+  throw new Error(`Invalid DESKTOP_APP_VERSION: ${version}`)
+}
+const packagePath = 'package.json'
+const pkg = JSON.parse(fs.readFileSync(packagePath, 'utf8'))
+pkg.version = version
+fs.writeFileSync(packagePath, `${JSON.stringify(pkg, null, 2)}\n`)
+NODE
+
 pnpm install --no-frozen-lockfile
 
 pnpm run dist
