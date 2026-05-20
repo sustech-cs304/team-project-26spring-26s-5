@@ -48,6 +48,7 @@ build-backend = "hatchling.build"
 packages = ["src/agent_core"]
 include = [
     "src/agent_core/prompts/**",
+    "src/agent_core/resources/**",
     "src/agent_core/skills/**/*.json",
     "src/agent_core/policy_search/**/*.json",
 ]
@@ -55,6 +56,7 @@ include = [
 [tool.hatch.build.targets.sdist]
 include = [
     "src/agent_core/prompts/**",
+    "src/agent_core/resources/**",
     "src/agent_core/skills/**/*.json",
     "src/agent_core/policy_search/**/*.json",
 ]

@@ -23,6 +23,7 @@ from agent_core.api.routes.email import router as email_router
 from agent_core.api.routes.evaluate import router as evaluate_router
 from agent_core.api.routes.files import router as files_router
 from agent_core.api.routes.health import router as health_router
+from agent_core.api.routes.news import router as news_router
 from agent_core.api.routes.notifications import router as notifications_router
 from agent_core.api.routes.sessions import router as sessions_router
 from agent_core.api.routes.settings import router as settings_router
@@ -45,6 +46,7 @@ API_ROUTERS: tuple[APIRouter, ...] = (
     evaluate_router,
     settings_router,
     email_router,
+    news_router,
     alarm_settings_router,
     notifications_router,
 )
