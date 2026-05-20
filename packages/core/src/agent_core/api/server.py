@@ -28,6 +28,7 @@ from agent_core.api.routes.sessions import router as sessions_router
 from agent_core.api.routes.settings import router as settings_router
 from agent_core.api.routes.skills import router as skills_router
 from agent_core.api.routes.tools import router as tools_router
+from agent_core.api.routes.wrong_questions import router as wrong_questions_router
 from agent_core.config import AgentConfig
 from agent_core.logging_utils import setup_logger
 
@@ -80,5 +81,6 @@ def create_app(config: AgentConfig | None = None) -> FastAPI:
     app.include_router(alarm_settings_router)
     app.include_router(notifications_router)
     app.include_router(files_router, prefix="/files", tags=["files"])
+    app.include_router(wrong_questions_router)
 
     return app
