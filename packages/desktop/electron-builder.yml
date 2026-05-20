@@ -5,6 +5,7 @@ copyright: Copyright © 2026 SUSTech SE Team 26S-5
 asar: true
 npmRebuild: false
 nodeGypRebuild: false
+afterPack: scripts/after-pack.cjs
 files:
   - dist/main/**
   - package.json

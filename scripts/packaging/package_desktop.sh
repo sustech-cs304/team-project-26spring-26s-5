@@ -16,6 +16,10 @@ cleanup() {
 }
 trap cleanup EXIT
 
+pnpm install --no-frozen-lockfile
+
+pnpm run build:main
+
 DESKTOP_APP_VERSION="$DESKTOP_APP_VERSION" node - <<'NODE'
 const fs = require('node:fs')
 const version = process.env.DESKTOP_APP_VERSION
@@ -28,11 +32,10 @@ if (!/^\d+\.\d+\.\d+([-.][0-9A-Za-z.-]+)?$/.test(version)) {
 const packagePath = 'package.json'
 const pkg = JSON.parse(fs.readFileSync(packagePath, 'utf8'))
 pkg.version = version
+pkg.packageManager = process.env.DESKTOP_PACKAGE_MANAGER || 'traversal'
 fs.writeFileSync(packagePath, `${JSON.stringify(pkg, null, 2)}\n`)
 NODE
 
-pnpm install --no-frozen-lockfile
-
-pnpm run dist
+./node_modules/.bin/electron-builder --publish never
 
 echo "Desktop artifacts: $ROOT/build/package/artifacts/desktop"
