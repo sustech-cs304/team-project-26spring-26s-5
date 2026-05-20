@@ -18,7 +18,7 @@ assert.deepEqual(parseEnv('QUOTED="hello world"\nSINGLE=\'ok\''), {
   SINGLE: 'ok',
 })
 
-const tmp = mkdtempSync(path.join(tmpdir(), 'react-agent-desktop-env-'))
+const tmp = mkdtempSync(path.join(tmpdir(), 'sustech-campus-assistant-env-'))
 try {
   const envFile = path.join(tmp, '.env')
   writeFileSync(envFile, 'APP_HOST=127.0.0.2\nAPP_PORT=9234\nDATA_PATH=../output\n')

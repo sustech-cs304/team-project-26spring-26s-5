@@ -18,4 +18,8 @@ declare module 'electron' {
   export const dialog: {
     showMessageBox(options: Record<string, unknown>): Promise<unknown>
   }
+
+  export const Menu: {
+    setApplicationMenu(menu: unknown): void
+  }
 }

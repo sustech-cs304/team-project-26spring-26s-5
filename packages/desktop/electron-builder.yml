@@ -1,5 +1,7 @@
-appId: dev.reactagent.app
-productName: ReAct Agent
+appId: app.frosty.campus-assistant
+productName: SUSTech Campus Assistant
+artifactName: sustech-campus-assistant-${version}-${arch}.${ext}
+copyright: Copyright © 2026 SUSTech SE Team 26S-5
 asar: true
 files:
   - dist/main/**
@@ -17,7 +19,9 @@ linux:
   target:
     - AppImage
     - tar.gz
-  category: Utility
+  category: Education
+  executableArgs:
+    - --no-sandbox
 win:
   target:
     - nsis

@@ -103,7 +103,7 @@ jobs:
       - name: Upload artifacts
         uses: actions/upload-artifact@v7
         with:
-          name: react-agent-${{ matrix.name }}
+          name: sustech-campus-assistant-${{ matrix.name }}
           path: |
             build/package/backend-staging
             build/package/artifacts/desktop

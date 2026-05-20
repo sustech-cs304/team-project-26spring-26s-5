@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog } from 'electron'
+import { app, BrowserWindow, dialog, Menu } from 'electron'
 import path from 'node:path'
 
 import { startBackend, stopBackend, waitForHealth, type BackendHandle } from './backend'
@@ -36,7 +36,7 @@ async function createWindow(): Promise<void> {
     const message = error instanceof Error ? error.message : String(error)
     await dialog.showMessageBox({
       type: 'error',
-      title: 'ReAct Agent failed to start',
+      title: 'SUSTech Campus Assistant failed to start',
       message,
       detail: `Check ${paths.editableEnvFile}. If the port is occupied, edit APP_PORT and restart.`,
     })
@@ -58,6 +58,7 @@ async function createWindow(): Promise<void> {
 }
 
 app.whenReady().then(() => {
+  Menu.setApplicationMenu(null)
   void createWindow()
 })
 
