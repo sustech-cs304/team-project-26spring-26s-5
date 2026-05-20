@@ -32,9 +32,7 @@ export interface WrongQuestionListResponse {
   questions: WrongQuestion[]
 }
 
-export async function addWrongQuestion(
-  data: WrongQuestionCreate
-): Promise<WrongQuestion> {
+export async function addWrongQuestion(data: WrongQuestionCreate): Promise<WrongQuestion> {
   const response = await fetch(`${API_BASE}/wrong-questions`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -46,9 +44,7 @@ export async function addWrongQuestion(
   return response.json()
 }
 
-export async function getWrongQuestions(
-  type?: string
-): Promise<WrongQuestionListResponse> {
+export async function getWrongQuestions(type?: string): Promise<WrongQuestionListResponse> {
   const url = new URL(`${API_BASE}/wrong-questions`, window.location.origin)
   if (type) {
     url.searchParams.set('type', type)

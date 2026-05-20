@@ -24,7 +24,7 @@ export const WIDGET_COMPONENTS: Record<WidgetType, Component> = {
   [WIDGET_TYPES.EMPTY]: defineAsyncComponent(() => import('./EmptyWidget.vue')),
   [WIDGET_TYPES.POLICY_SEARCH]: defineAsyncComponent(() => import('./PolicySearchWidget.vue')),
   [WIDGET_TYPES.WRONG_QUESTION_BOOK]: defineAsyncComponent(
-    () => import('./sections/WrongQuestionBookWidget.vue')
+    () => import('./sections/WrongQuestionBookWidget.vue'),
   ),
 }
 

@@ -119,13 +119,13 @@ class WrongQuestionStore:
             result = await session.exec(statement)
             return result.first()
 
-    async def list_all(
-        self, question_type: str | None = None
-    ) -> list[WrongQuestion]:
+    async def list_all(self, question_type: str | None = None) -> list[WrongQuestion]:
         """List all wrong questions, optionally filtered by type."""
         statement = select(WrongQuestionTable)
         if question_type:
-            statement = statement.where(WrongQuestionTable.question_type == question_type)
+            statement = statement.where(
+                WrongQuestionTable.question_type == question_type
+            )
         statement = statement.order_by(WrongQuestionTable.created_at.desc())
         async with self._session() as session:
             results = await session.exec(statement)

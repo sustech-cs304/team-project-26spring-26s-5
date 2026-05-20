@@ -11,7 +11,9 @@ class WrongQuestion(BaseModel):
 
     id: int | None = None
     question_id: int
-    question_type: Literal["multiple_choice", "true_false", "fill_blank", "short_answer"]
+    question_type: Literal[
+        "multiple_choice", "true_false", "fill_blank", "short_answer"
+    ]
     question: str
     options: list[str] | None = None
     correct_answer: str
@@ -24,7 +26,9 @@ class WrongQuestionCreate(BaseModel):
     """Request model for creating a wrong question."""
 
     question_id: int
-    question_type: Literal["multiple_choice", "true_false", "fill_blank", "short_answer"]
+    question_type: Literal[
+        "multiple_choice", "true_false", "fill_blank", "short_answer"
+    ]
     question: str
     options: list[str] | None = None
     correct_answer: str

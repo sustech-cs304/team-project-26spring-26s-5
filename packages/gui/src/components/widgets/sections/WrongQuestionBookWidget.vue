@@ -203,14 +203,13 @@ async function submitSingleAnswer() {
         questionsForApi,
         userAnswersForApi,
         useAiGrading.value,
-        locale.value
+        locale.value,
       )
       evaluationResult.value = result.evaluations[String(q.id)] ?? null
     } catch {
       // Fallback to exact match for fill_blank
       if (q.question_type === 'fill_blank') {
-        const correct =
-          userAnswer.value.trim() === q.correct_answer.trim()
+        const correct = userAnswer.value.trim() === q.correct_answer.trim()
         evaluationResult.value = {
           score: correct ? maxScore : 0,
           standard_answer: q.correct_answer,
@@ -302,7 +301,7 @@ async function submitBatch() {
   }
 
   const answeredQuestions = wrongQuestions.value.filter(
-    (q) => batchAnswers.value[q.id] !== undefined
+    (q) => batchAnswers.value[q.id] !== undefined,
   )
 
   if (answeredQuestions.length > 0) {
@@ -328,7 +327,7 @@ async function submitBatch() {
         questionsForApi,
         userAnswersForApi,
         useAiGrading.value,
-        locale.value
+        locale.value,
       )
       Object.assign(batchEvaluationResults.value, result.evaluations)
     } catch {
@@ -591,10 +590,13 @@ async function executeDelete() {
                   <span
                     class="inline-block mt-1.5 px-2 py-0.5 text-xs rounded-full"
                     :class="{
-                      'bg-blue-50 text-blue-600': currentQuestion.question_type === 'multiple_choice',
+                      'bg-blue-50 text-blue-600':
+                        currentQuestion.question_type === 'multiple_choice',
                       'bg-green-50 text-green-600': currentQuestion.question_type === 'true_false',
-                      'bg-orange-50 text-orange-600': currentQuestion.question_type === 'fill_blank',
-                      'bg-purple-50 text-purple-600': currentQuestion.question_type === 'short_answer',
+                      'bg-orange-50 text-orange-600':
+                        currentQuestion.question_type === 'fill_blank',
+                      'bg-purple-50 text-purple-600':
+                        currentQuestion.question_type === 'short_answer',
                     }"
                   >
                     {{ getTypeLabel(currentQuestion.question_type) }}
@@ -624,15 +626,12 @@ async function executeDelete() {
                 :key="optIndex"
                 class="w-full flex items-center gap-3 p-3 rounded-lg border text-left transition-all duration-150"
                 :class="{
-                  'border-green-300 bg-green-100':
-                    showAnswer && isCorrectAnswer(option),
+                  'border-green-300 bg-green-100': showAnswer && isCorrectAnswer(option),
                   'border-red-300 bg-red-100': showAnswer && isWrongAnswer(option),
-                  'border-blue-300 bg-blue-50':
-                    !showAnswer && userAnswer === option,
+                  'border-blue-300 bg-blue-50': !showAnswer && userAnswer === option,
                   'border-gray-200 hover:border-purple-300 hover:bg-purple-50':
                     !showAnswer && userAnswer !== option,
-                  'border-gray-200 cursor-default':
-                    submitted && userAnswer !== option,
+                  'border-gray-200 cursor-default': submitted && userAnswer !== option,
                 }"
                 :disabled="submitted"
                 @click="selectOption(option)"
@@ -642,11 +641,9 @@ async function executeDelete() {
                   :class="{
                     'border-green-500 bg-green-500': showAnswer && isCorrectAnswer(option),
                     'border-red-500 bg-red-500': showAnswer && isWrongAnswer(option),
-                    'border-blue-500 bg-blue-500':
-                      !showAnswer && userAnswer === option,
+                    'border-blue-500 bg-blue-500': !showAnswer && userAnswer === option,
                     'border-gray-300': !showAnswer && userAnswer !== option,
-                    'border-gray-300 bg-gray-100':
-                      submitted && userAnswer !== option,
+                    'border-gray-300 bg-gray-100': submitted && userAnswer !== option,
                   }"
                 >
                   <span
@@ -663,7 +660,8 @@ async function executeDelete() {
                   :class="{
                     'text-green-700 font-medium': showAnswer && isCorrectAnswer(option),
                     'text-red-700': showAnswer && isWrongAnswer(option),
-                    'text-gray-700': !showAnswer || (!isCorrectAnswer(option) && !isWrongAnswer(option)),
+                    'text-gray-700':
+                      !showAnswer || (!isCorrectAnswer(option) && !isWrongAnswer(option)),
                   }"
                 >
                   {{ option }}
@@ -694,7 +692,10 @@ async function executeDelete() {
                     {{ userAnswer || t('quiz.notAnswered') }}
                   </div>
                 </div>
-                <div v-if="isEvaluating" class="flex items-center justify-center py-4 text-gray-400">
+                <div
+                  v-if="isEvaluating"
+                  class="flex items-center justify-center py-4 text-gray-400"
+                >
                   <Loader2 class="w-5 h-5 animate-spin mr-2" />
                   <span class="text-sm">{{ t('quiz.aiGrading') }}</span>
                 </div>
@@ -748,7 +749,11 @@ async function executeDelete() {
             <button
               v-if="!submitted"
               class="flex-1 py-2.5 rounded-lg font-medium text-white transition-colors flex items-center justify-center gap-2 bg-purple-600 hover:bg-purple-700 disabled:opacity-50"
-              :disabled="!userAnswer && (currentQuestion.question_type === 'fill_blank' || currentQuestion.question_type === 'short_answer')"
+              :disabled="
+                !userAnswer &&
+                (currentQuestion.question_type === 'fill_blank' ||
+                  currentQuestion.question_type === 'short_answer')
+              "
               @click="submitSingleAnswer"
             >
               <Loader2 v-if="isEvaluating" class="w-4 h-4 animate-spin" />
@@ -759,7 +764,11 @@ async function executeDelete() {
               class="flex-1 py-2.5 rounded-lg font-medium text-white transition-colors flex items-center justify-center gap-2 bg-purple-600 hover:bg-purple-700"
               @click="nextQuestion"
             >
-              {{ currentQuestionIndex < wrongQuestions.length - 1 ? t('wrongQuestionBook.next') : t('wrongQuestionBook.finish') }}
+              {{
+                currentQuestionIndex < wrongQuestions.length - 1
+                  ? t('wrongQuestionBook.next')
+                  : t('wrongQuestionBook.finish')
+              }}
             </button>
             <button
               class="px-4 py-2.5 rounded-lg border border-gray-200 text-gray-600 hover:bg-gray-50 transition-colors"
@@ -826,7 +835,9 @@ async function executeDelete() {
                       {{ idx + 1 }}
                     </span>
                     <div class="flex-1 min-w-0">
-                      <p class="text-sm text-gray-800 font-medium leading-relaxed whitespace-pre-wrap">
+                      <p
+                        class="text-sm text-gray-800 font-medium leading-relaxed whitespace-pre-wrap"
+                      >
                         {{ q.question }}
                       </p>
                       <span
@@ -1033,18 +1044,15 @@ async function executeDelete() {
                 :key="optIndex"
                 class="w-full flex items-center gap-3 p-3 rounded-lg border text-left transition-all duration-150"
                 :class="{
-                  'border-green-300 bg-green-100':
-                    batchShowAnswers && option === q.correct_answer,
+                  'border-green-300 bg-green-100': batchShowAnswers && option === q.correct_answer,
                   'border-red-300 bg-red-100':
                     batchShowAnswers &&
                     batchAnswers[q.id] === option &&
                     option !== q.correct_answer,
-                  'border-blue-300 bg-blue-50':
-                    !batchShowAnswers && batchAnswers[q.id] === option,
+                  'border-blue-300 bg-blue-50': !batchShowAnswers && batchAnswers[q.id] === option,
                   'border-gray-200 hover:border-purple-300 hover:bg-purple-50':
                     !batchShowAnswers && batchAnswers[q.id] !== option,
-                  'border-gray-200 cursor-default':
-                    batchSubmitted && batchAnswers[q.id] !== option,
+                  'border-gray-200 cursor-default': batchSubmitted && batchAnswers[q.id] !== option,
                 }"
                 :disabled="batchSubmitted"
                 @click="batchAnswers[q.id] = option"
@@ -1061,8 +1069,7 @@ async function executeDelete() {
                     'border-blue-500 bg-blue-500':
                       !batchShowAnswers && batchAnswers[q.id] === option,
                     'border-gray-300': !batchShowAnswers && batchAnswers[q.id] !== option,
-                    'border-gray-300 bg-gray-100':
-                      batchSubmitted && batchAnswers[q.id] !== option,
+                    'border-gray-300 bg-gray-100': batchSubmitted && batchAnswers[q.id] !== option,
                   }"
                 >
                   <span
@@ -1073,8 +1080,7 @@ async function executeDelete() {
                 <span
                   class="text-sm"
                   :class="{
-                    'text-green-700 font-medium':
-                      batchShowAnswers && option === q.correct_answer,
+                    'text-green-700 font-medium': batchShowAnswers && option === q.correct_answer,
                     'text-red-700':
                       batchShowAnswers &&
                       batchAnswers[q.id] === option &&

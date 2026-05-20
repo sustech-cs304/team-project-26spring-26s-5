@@ -45,7 +45,8 @@ async def list_wrong_questions(
     """List all wrong questions.
 
     Query params:
-        type: Filter by question type (multiple_choice, true_false, fill_blank, short_answer)
+        type: Filter by question type
+            (multiple_choice, true_false, fill_blank, short_answer)
     """
     return await service.list_wrong_questions(type)
 

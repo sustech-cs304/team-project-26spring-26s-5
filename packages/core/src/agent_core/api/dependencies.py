@@ -25,13 +25,13 @@ from agent_core.persistence.profile_store import ProfileStore
 from agent_core.persistence.session_store import SessionStore
 from agent_core.persistence.wrong_question_store import WrongQuestionStore
 from agent_core.security.encryption import reset_fernet
-from agent_core.services.wrong_question_service import WrongQuestionService
 from agent_core.services.alarm_scheduler import AlarmScheduler
 from agent_core.services.alarm_service import AlarmService
 from agent_core.services.conversation_tree_service import ConversationTreeService
 from agent_core.services.email_client import EmailClient
 from agent_core.services.email_service import EmailService
 from agent_core.services.profile_service import ProfileService
+from agent_core.services.wrong_question_service import WrongQuestionService
 from agent_core.skills import get_system_prompt_for_skill
 from agent_core.tools import auto_discover_and_register
 from agent_core.tools.registry import ToolRegistry

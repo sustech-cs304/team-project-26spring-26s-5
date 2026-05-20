@@ -1,6 +1,15 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { HelpCircle, CheckCircle2, XCircle, RotateCcw, Eye, EyeOff, Loader2, BookOpen } from 'lucide-vue-next'
+import {
+  HelpCircle,
+  CheckCircle2,
+  XCircle,
+  RotateCcw,
+  Eye,
+  EyeOff,
+  Loader2,
+  BookOpen,
+} from 'lucide-vue-next'
 import { useI18n } from 'vue-i18n'
 import {
   evaluateQuiz,
