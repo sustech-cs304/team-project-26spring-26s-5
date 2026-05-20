@@ -23,13 +23,15 @@ async def list_news(
     source: str = "all",
     limit: int = 10,
 ) -> NewsListResponse:
-    """List campus news by date or keyword.
+    """List campus news using optional date and keyword filters.
 
     Args:
-        target_date: ISO date string. Empty means today.
-        query: Keyword search. When provided, query takes precedence over date.
+        target_date: Optional ISO date string filter. Empty or omitted means no
+            date filter.
+        query: Optional keyword search filter. When provided together with
+            target_date, both filters are applied.
         source: Source filter (all, mock, email, wechat, official_site, etc.).
-        limit: Maximum number of articles for keyword/latest queries.
+        limit: Maximum number of articles to return.
     """
     service = await get_default_news_service()
     return await service.list_articles(

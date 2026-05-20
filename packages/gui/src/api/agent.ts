@@ -531,7 +531,7 @@ export interface CampusNewsListResponse {
   articles: CampusNewsArticle[]
 }
 
-/** Fetch campus news by date or keyword. Keyword takes precedence over date. */
+/** Fetch campus news. Date and keyword filters are combined when both are provided. */
 export async function fetchCampusNews(
   options: {
     targetDate?: string

@@ -154,6 +154,16 @@ function formatSourceLabel(item: NewsHighlight | NewsSource | CampusNewsArticle)
   return sourceName ? `${sourceType} · ${sourceName}` : sourceType
 }
 
+function isSafeExternalUrl(url?: string): boolean {
+  if (!url) return false
+  try {
+    const parsedUrl = new URL(url)
+    return parsedUrl.protocol === 'http:' || parsedUrl.protocol === 'https:'
+  } catch {
+    return false
+  }
+}
+
 async function loadNews(): Promise<void> {
   loading.value = true
   errorMsg.value = ''
@@ -526,9 +536,10 @@ onMounted(loadNews)
           </p>
 
           <a
+            v-if="isSafeExternalUrl(selectedArticle.url)"
             :href="selectedArticle.url"
             target="_blank"
-            rel="noreferrer"
+            rel="noopener noreferrer"
             class="mt-5 flex items-start gap-3 rounded-lg border border-gray-100 bg-gray-50 px-3 py-3 text-sm transition-colors hover:border-blue-200 hover:bg-blue-50/50"
           >
             <ExternalLink class="mt-0.5 h-4 w-4 flex-shrink-0 text-blue-500" />
@@ -663,24 +674,42 @@ onMounted(loadNews)
         Sources
       </div>
       <div class="space-y-2">
-        <a
+        <template
           v-for="(source, index) in sourceItems"
           :key="`${source.title || 'source'}-${index}`"
-          :href="source.url || '#'"
-          target="_blank"
-          rel="noreferrer"
-          class="flex items-start gap-3 rounded-lg border border-gray-100 bg-gray-50 px-3 py-3 text-sm transition-colors hover:border-blue-200 hover:bg-blue-50/50"
         >
-          <ExternalLink class="mt-0.5 h-4 w-4 flex-shrink-0 text-blue-500" />
-          <span class="min-w-0 flex-1">
-            <span class="block truncate font-medium text-gray-700">
-              {{ source.title || 'Campus news source' }}
+          <a
+            v-if="isSafeExternalUrl(source.url)"
+            :href="source.url"
+            target="_blank"
+            rel="noopener noreferrer"
+            class="flex items-start gap-3 rounded-lg border border-gray-100 bg-gray-50 px-3 py-3 text-sm transition-colors hover:border-blue-200 hover:bg-blue-50/50"
+          >
+            <ExternalLink class="mt-0.5 h-4 w-4 flex-shrink-0 text-blue-500" />
+            <span class="min-w-0 flex-1">
+              <span class="block truncate font-medium text-gray-700">
+                {{ source.title || 'Campus news source' }}
+              </span>
+              <span v-if="source.source" class="mt-0.5 block truncate text-xs text-gray-400">
+                {{ formatSourceLabel(source) }}
+              </span>
             </span>
-            <span v-if="source.source" class="mt-0.5 block truncate text-xs text-gray-400">
-              {{ formatSourceLabel(source) }}
+          </a>
+          <div
+            v-else
+            class="flex items-start gap-3 rounded-lg border border-gray-100 bg-gray-50 px-3 py-3 text-sm"
+          >
+            <FileText class="mt-0.5 h-4 w-4 flex-shrink-0 text-gray-400" />
+            <span class="min-w-0 flex-1">
+              <span class="block truncate font-medium text-gray-700">
+                {{ source.title || 'Campus news source' }}
+              </span>
+              <span v-if="source.source" class="mt-0.5 block truncate text-xs text-gray-400">
+                {{ formatSourceLabel(source) }}
+              </span>
             </span>
-          </span>
-        </a>
+          </div>
+        </template>
       </div>
     </div>
   </div>
