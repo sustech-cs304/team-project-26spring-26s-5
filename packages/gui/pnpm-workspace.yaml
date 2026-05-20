@@ -1,9 +1,6 @@
+packages:
+  - .
+
 allowBuilds:
+  es5-ext: true
   esbuild: true
-  es5-ext: false
-
-onlyBuiltDependencies:
-  - esbuild
-
-ignoredBuiltDependencies:
-  - es5-ext

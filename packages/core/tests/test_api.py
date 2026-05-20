@@ -23,6 +23,16 @@ def client() -> TestClient:
         yield c
 
 
+def test_startup_checks_policy_index() -> None:
+    """Test server startup runs the non-blocking policy index check."""
+    config = AgentConfig(openai_api_key="test-key")
+    with patch("agent_core.api.server.log_index_startup_check") as mock_check:
+        app = create_app(config)
+        with TestClient(app):
+            pass
+    mock_check.assert_called_once()
+
+
 class TestHealthEndpoint:
     """Test the health check endpoint."""
 
@@ -45,7 +55,9 @@ class TestToolsEndpoint:
         # 4 calculator + 1 weather + 4 widget + 9 deadline
         #   + 7 email + 5 course assistant + 4 course recommendation
         #   + 5 campus news + 1 policy_search + 4 agent_memory
-        assert len(tools) == 44
+        #   + 3 blackboard tools (get_bb_courses, get_bb_course_contents,
+        #     download_bb_resources_to_db)
+        assert len(tools) == 47
         names = {t["name"] for t in tools}
         assert "add" in names
         assert "subtract" in names
@@ -68,6 +80,9 @@ class TestToolsEndpoint:
         assert "read_memory_file" in names
         assert "create_memory_file" in names
         assert "update_memory_file" in names
+        assert "get_bb_courses" in names
+        assert "get_bb_course_contents" in names
+        assert "download_bb_resources_to_db" in names
 
 
 class TestChatEndpointErrors:
