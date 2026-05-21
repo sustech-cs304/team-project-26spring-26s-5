@@ -19,6 +19,7 @@ datas = collect_data_files(
         "policy_search/**/*.json",
     ],
 )
+datas += collect_data_files("certifi")
 hiddenimports = (
     collect_submodules("agent_core")
     + collect_submodules("agent_cli")

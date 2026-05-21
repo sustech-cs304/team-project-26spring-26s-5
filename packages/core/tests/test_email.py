@@ -32,6 +32,7 @@ from agent_core.models.email import (
 from agent_core.persistence.email_store import EmailStore
 from agent_core.services.email_client import (
     EmailClient,
+    _create_ssl_context,
     _decode_header,
     _mask_account_for_log,
     _parse_address,
@@ -430,6 +431,21 @@ class TestEmailClientHelpers:
         assert _mask_account_for_log("alice@example.com") == "a***e@example.com"
         assert _mask_account_for_log("ab@example.com") == "**@example.com"
         assert _mask_account_for_log("not-an-email") == "<redacted>"
+
+    def test_create_ssl_context_uses_certifi_bundle(self) -> None:
+        with (
+            patch(
+                "agent_core.services.email_client.certifi.where",
+                return_value="/tmp/cacert.pem",
+            ),
+            patch(
+                "agent_core.services.email_client.ssl.create_default_context",
+                return_value="context",
+            ) as create_context,
+        ):
+            assert _create_ssl_context() == "context"
+
+        create_context.assert_called_once_with(cafile="/tmp/cacert.pem")
 
     def test_parse_uid_from_meta(self) -> None:
         client = EmailClient()
