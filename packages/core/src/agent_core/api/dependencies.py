@@ -262,7 +262,7 @@ async def init_dependencies(config: AgentConfig | None = None) -> None:
     if _config.db_path == ":memory:":
         wrong_question_db = ":memory:"
     else:
-        wrong_question_db = str(Path(_config.db_path).with_name("wrong_questions.db"))
+        wrong_question_db = database_file(_config.db_path, "wrong_questions.db")
     _wrong_question_store = WrongQuestionStore(wrong_question_db)
     await _wrong_question_store.initialize()
     _wrong_question_service = WrongQuestionService(_wrong_question_store)
