@@ -13,16 +13,21 @@ import { WIDGET_TYPES, type WidgetType } from '@/stores/chatConstants'
 /** Lazy-loaded Vue component per widget type. */
 export const WIDGET_COMPONENTS: Record<WidgetType, Component> = {
   [WIDGET_TYPES.CALENDAR]: defineAsyncComponent(() => import('./DeadlinePanelWidget.vue')),
-  [WIDGET_TYPES.DOCUMENT]: defineAsyncComponent(() => import('./DocumentWidget.vue')),
+  [WIDGET_TYPES.DOCUMENT]: defineAsyncComponent(() => import('./EmptyWidget.vue')), // Disabled: show_document not registered in backend
   [WIDGET_TYPES.COURSE_CARDS]: defineAsyncComponent(() => import('./CourseCardsWidget.vue')),
   [WIDGET_TYPES.SOURCES]: defineAsyncComponent(() => import('./SourcesWidget.vue')),
-  [WIDGET_TYPES.WEB_PREVIEW]: defineAsyncComponent(() => import('./WebPreviewWidget.vue')),
+  [WIDGET_TYPES.WEB_PREVIEW]: defineAsyncComponent(() => import('./EmptyWidget.vue')), // Disabled: show_web_preview not registered in backend
+  // [WIDGET_TYPES.NEWS_DIGEST]: defineAsyncComponent(() => import('./EmptyWidget.vue')),
+  // [WIDGET_TYPES.WEB_PREVIEW]: defineAsyncComponent(() => import('./WebPreviewWidget.vue')),
   [WIDGET_TYPES.NEWS_DIGEST]: defineAsyncComponent(() => import('./NewsDigestWidget.vue')),
   [WIDGET_TYPES.QUIZ]: defineAsyncComponent(() => import('./CourseCardsWidget.vue')),
   [WIDGET_TYPES.DOCUMENT_ANALYSIS]: defineAsyncComponent(() => import('./CourseCardsWidget.vue')),
   [WIDGET_TYPES.INBOX]: defineAsyncComponent(() => import('./InboxWidget.vue')),
   [WIDGET_TYPES.EMPTY]: defineAsyncComponent(() => import('./EmptyWidget.vue')),
   [WIDGET_TYPES.POLICY_SEARCH]: defineAsyncComponent(() => import('./PolicySearchWidget.vue')),
+  [WIDGET_TYPES.WRONG_QUESTION_BOOK]: defineAsyncComponent(
+    () => import('./sections/WrongQuestionBookWidget.vue'),
+  ),
 }
 
 /** i18n key for each widget title, resolved at runtime via t(). */
@@ -38,6 +43,7 @@ export const WIDGET_TITLE_I18N_KEYS: Record<WidgetType, string> = {
   [WIDGET_TYPES.QUIZ]: 'widgets.quiz',
   [WIDGET_TYPES.DOCUMENT_ANALYSIS]: 'widgets.documentAnalysis',
   [WIDGET_TYPES.POLICY_SEARCH]: 'widgets.policySearch',
+  [WIDGET_TYPES.WRONG_QUESTION_BOOK]: 'widgets.wrongQuestionBook',
 }
 
 /**
@@ -48,6 +54,9 @@ const HIDDEN_WIDGET_TYPES: ReadonlySet<WidgetType> = new Set([
   WIDGET_TYPES.EMPTY,
   WIDGET_TYPES.QUIZ,
   WIDGET_TYPES.DOCUMENT_ANALYSIS,
+  // Backend widget tools are disabled (still registered here but point to EmptyWidget)
+  WIDGET_TYPES.DOCUMENT,
+  WIDGET_TYPES.WEB_PREVIEW,
 ])
 
 /** A selectable widget entry for the dropdown. */
