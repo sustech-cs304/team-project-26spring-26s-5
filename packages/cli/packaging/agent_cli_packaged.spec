@@ -14,6 +14,7 @@ datas = collect_data_files(
     "agent_core",
     includes=[
         "prompts/**",
+        "resources/**",
         "skills/**/*.json",
         "policy_search/**/*.json",
     ],

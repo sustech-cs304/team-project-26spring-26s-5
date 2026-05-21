@@ -106,6 +106,18 @@ def _imap_quote(folder: str) -> str:
     return folder
 
 
+def _mask_account_for_log(account: str) -> str:
+    """Return an email account safe enough for diagnostic logs."""
+    local, separator, domain = account.partition("@")
+    if not separator:
+        return "<redacted>"
+    if len(local) <= 2:
+        masked_local = "*" * max(len(local), 1)
+    else:
+        masked_local = f"{local[0]}***{local[-1]}"
+    return f"{masked_local}@{domain}"
+
+
 # ---------------------------------------------------------------------------
 # EmailClient class
 # ---------------------------------------------------------------------------
@@ -1073,6 +1085,16 @@ class EmailClient:
             imap_ok = True
             messages.append("IMAP connection successful")
         except Exception as e:
+            logger.warning(
+                "IMAP connection test failed: host=%s port=%s account=%s "
+                "error_type=%s error=%s",
+                ImapDefaults.IMAP_HOST,
+                ImapDefaults.IMAP_PORT,
+                _mask_account_for_log(account),
+                type(e).__name__,
+                e,
+                exc_info=True,
+            )
             messages.append(f"IMAP failed: {str(e)}")
 
         # Test SMTP
@@ -1087,6 +1109,16 @@ class EmailClient:
             smtp_ok = True
             messages.append("SMTP connection successful")
         except Exception as e:
+            logger.warning(
+                "SMTP connection test failed: host=%s port=%s account=%s "
+                "error_type=%s error=%s",
+                ImapDefaults.SMTP_HOST,
+                ImapDefaults.SMTP_PORT,
+                _mask_account_for_log(account),
+                type(e).__name__,
+                e,
+                exc_info=True,
+            )
             messages.append(f"SMTP failed: {str(e)}")
 
         success = imap_ok and smtp_ok
