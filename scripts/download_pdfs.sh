@@ -1,0 +1,83 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+PDF_DIR="$(cd "$(dirname "$0")/.." && pwd)/pdfs"
+BASE="https://tao.sustech.edu.cn/uploads"
+mkdir -p "$PDF_DIR"
+
+download() {
+  local url="$1"
+  local filename="$2"
+  local dest="$PDF_DIR/$filename"
+  if [[ -f "$dest" ]]; then
+    echo "[SKIP] $filename (already exists)"
+    return
+  fi
+  echo "[DOWN] $filename"
+  if curl -fSL --max-time 60 -o "$dest" "$url"; then
+    echo "[  OK] $filename ($(du -h "$dest" | cut -f1))"
+  else
+    echo "[FAIL] $filename"
+    rm -f "$dest"
+  fi
+}
+
+echo "=== A. 培养方案合集 ==="
+download "$BASE/2025%E7%BA%A7%E6%9C%AC%E7%A7%91%E5%9F%B9%E5%85%BB%E6%96%B9%E6%A1%88-%E7%BB%88%E7%89%88-%E6%8C%82%E5%AE%98%E7%BD%91_1756369201.pdf" \
+  "2025级本科培养方案.pdf"
+download "$BASE/2024%E7%BA%A7%E6%9C%AC%E7%A7%91%E4%BA%BA%E6%89%8D%E5%9F%B9%E5%85%BB%E6%96%B9%E6%A1%88_1725499339.pdf" \
+  "2024级本科人才培养方案.pdf"
+
+echo ""
+echo "=== B. 学籍管理制度 ==="
+download "$BASE/%E5%85%B3%E4%BA%8E%E5%8D%B0%E5%8F%91%E3%80%8A%E5%8D%97%E6%96%B9%E7%A7%91%E6%8A%80%E5%A4%A7%E5%AD%A6%E6%9C%AC%E7%A7%91%E7%94%9F%E5%AD%A6%E7%B1%8D%E7%AE%A1%E7%90%86%E8%A7%84%E5%AE%9A2017%E7%89%88%E3%80%8B%E7%9A%84%E9%80%9A%E7%9F%A5_1719365396.pdf" \
+  "本科生学籍管理规定(2017版).pdf"
+download "$BASE/%E5%85%B3%E4%BA%8E%E4%BF%AE%E8%AE%A2%E3%80%8A%E5%8D%97%E6%96%B9%E7%A7%91%E6%8A%80%E5%A4%A7%E5%AD%A6%E6%9C%AC%E7%A7%91%E7%94%9F%E5%AD%A6%E7%B1%8D%E7%AE%A1%E7%90%86%E8%A7%84%E5%AE%9A2017%E7%89%88%E3%80%8B%E7%9B%B8%E5%85%B3%E6%9D%A1%E6%AC%BE%E7%9A%84%E9%80%9A%E7%9F%A5_1719365366.pdf" \
+  "学籍管理规定修订条款通知.pdf"
+download "$BASE/%E5%8D%97%E6%96%B9%E7%A7%91%E6%8A%80%E5%A4%A7%E5%AD%A6%E6%9C%AC%E7%A7%91%E7%94%9F%E9%80%89%E6%8B%A9%E8%BD%AC%E4%B8%93%E4%B8%9A%E5%AE%9E%E6%96%BD%E5%8A%9E%E6%B3%952017%E4%BF%AE%E8%AE%A2%E7%89%88_1719365380.pdf" \
+  "本科生转专业实施办法(2017修订版).pdf"
+download "$BASE/%E5%8D%97%E6%96%B9%E7%A7%91%E6%8A%80%E5%A4%A7%E5%AD%A6%E5%85%B3%E4%BA%8E%E6%8E%A8%E8%8D%90%E4%BC%98%E7%A7%80%E5%BA%94%E5%B1%8A%E6%9C%AC%E7%A7%91%E6%AF%95%E4%B8%9A%E7%94%9F%E5%85%8D%E8%AF%95%E6%94%BB%E8%AF%BB%E7%A0%94%E7%A9%B6%E7%94%9F%E5%B7%A5%E4%BD%9C%E7%AE%A1%E7%90%86%E5%8A%9E%E6%B3%95_1719365450.pdf" \
+  "推免研究生工作管理办法.pdf"
+
+echo ""
+echo "=== C. 学位与考试制度 ==="
+download "$BASE/%E5%8D%97%E6%96%B9%E7%A7%91%E6%8A%80%E5%A4%A7%E5%AD%A6%E5%AD%A6%E5%A3%AB%E5%AD%A6%E4%BD%8D%E6%8E%88%E4%BA%88%E5%AE%9E%E6%96%BD%E7%BB%86%E5%88%99_1726738584.pdf" \
+  "学士学位授予实施细则.pdf"
+download "$BASE/%E5%8D%97%E6%96%B9%E7%A7%91%E6%8A%80%E5%A4%A7%E5%AD%A6%E8%80%83%E8%AF%95%E5%B7%A5%E4%BD%9C%E5%8F%8A%E6%88%90%E7%BB%A9%E7%AE%A1%E7%90%86%E6%9D%A1%E4%BE%8B%E3%80%902017%E3%80%9162%E5%8F%B7_1712884355.pdf" \
+  "考试工作及成绩管理条例.pdf"
+
+echo ""
+echo "=== D. 毕业论文 ==="
+download "$BASE/%E5%8D%97%E7%A7%91%E5%A4%A7%E6%95%99%E3%80%902017%E3%80%9135%E5%8F%B7-%E5%8D%97%E6%96%B9%E7%A7%91%E6%8A%80%E5%A4%A7%E5%AD%A6%E6%9C%AC%E7%A7%91%E7%94%9F%E6%AF%95%E4%B8%9A%E8%AE%BE%E8%AE%A1%E8%AE%BA%E6%96%87%E5%B7%A5%E4%BD%9C%E7%9A%84%E8%8B%A5%E5%B9%B2%E8%A7%84%E5%AE%9A2017%E5%B9%B4%E4%BF%AE%E8%AE%A2_1745719676.pdf" \
+  "毕业论文工作若干规定(2017修订).pdf"
+
+echo ""
+echo "=== E. 国际交流与学分认定 ==="
+download "$BASE/%E5%8D%97%E6%96%B9%E7%A7%91%E6%8A%80%E5%A4%A7%E5%AD%A6%E6%9C%AC%E7%A7%91%E7%94%9F%E6%A0%A1%E5%A4%96%E4%BF%AE%E8%AF%BB%E8%AF%BE%E7%A8%8B%E5%AD%A6%E5%88%86%E8%AE%A4%E5%AE%9A%E5%8A%9E%E6%B3%95_1718866802.pdf" \
+  "校外修读课程学分认定办法.pdf"
+download "$BASE/%E5%8D%97%E6%96%B9%E7%A7%91%E6%8A%80%E5%A4%A7%E5%AD%A6%E6%A0%A1%E5%A4%96%E5%AD%A6%E5%88%86%E8%AE%A4%E5%AE%9A%E6%95%99%E5%8A%A1%E7%B3%BB%E7%BB%9F%E6%93%8D%E4%BD%9C%E6%8C%87%E5%8D%97_1711963834.pdf" \
+  "校外学分认定教务系统操作指南.pdf"
+
+echo ""
+echo "=== F. 实践教学与竞赛 ==="
+download "$BASE/%E3%80%8A%E5%8D%97%E6%96%B9%E7%A7%91%E6%8A%80%E5%A4%A7%E5%AD%A6%E6%9C%AC%E7%A7%91%E6%95%99%E5%AD%A6%E5%AE%9E%E4%B9%A0%E7%AE%A1%E7%90%86%E5%8A%9E%E6%B3%95%E3%80%8B-%E6%96%B0_1739344007.pdf" \
+  "本科教学实习管理办法.pdf"
+download "$BASE/%E5%8D%97%E6%96%B9%E7%A7%91%E6%8A%80%E5%A4%A7%E5%AD%A6%E5%85%B3%E4%BA%8E%E6%9C%AC%E7%A7%91%E7%94%9F%E6%A0%A1%E5%A4%96%E5%AE%9E%E4%B9%A0%E5%AE%89%E5%85%A8%E5%B7%A5%E4%BD%9C%E7%9A%84%E8%8B%A5%E5%B9%B2%E8%A7%84%E5%AE%9A_1665650876.PDF" \
+  "校外实习安全工作若干规定.pdf"
+download "$BASE/%E5%8D%97%E6%96%B9%E7%A7%91%E6%8A%80%E5%A4%A7%E5%AD%A6%E6%9C%AC%E7%A7%91%E7%94%9F%E6%A0%A1%E5%A4%96%E5%AE%9E%E4%B9%A0%E5%9F%BA%E5%9C%B0%E5%BB%BA%E8%AE%BE%E8%8B%A5%E5%B9%B2%E6%84%8F%E8%A7%81_1665650888.PDF" \
+  "校外实习基地建设若干意见.pdf"
+download "$BASE/%E5%8D%97%E6%96%B9%E7%A7%91%E6%8A%80%E5%A4%A7%E5%AD%A6%E6%9C%AC%E7%A7%91%E5%AE%9E%E4%B9%A0%E6%95%99%E5%AD%A6%E7%BB%8F%E8%B4%B9%E7%AE%A1%E7%90%86%E5%AE%9E%E6%96%BD%E7%BB%86%E5%88%99_1776049627.pdf" \
+  "实习教学经费管理实施细则.pdf"
+download "$BASE/%E5%8D%97%E6%96%B9%E7%A7%91%E6%8A%80%E5%A4%A7%E5%AD%A6%E6%9C%AC%E7%A7%91%E7%94%9F%E5%AD%A6%E7%A7%91%E7%AB%9E%E8%B5%9B%E8%B5%84%E5%8A%A9%E5%AE%9E%E6%96%BD%E7%BB%86%E5%88%99_1665651009.pdf" \
+  "学科竞赛资助实施细则.pdf"
+download "$BASE/%E5%8D%97%E6%96%B9%E7%A7%91%E6%8A%80%E5%A4%A7%E5%AD%A6%E6%9C%AC%E7%A7%91%E7%94%9F%E5%AD%A6%E7%A7%91%E7%AB%9E%E8%B5%9B%E5%A5%96%E5%8A%B1%E5%AE%9E%E6%96%BD%E7%BB%86%E5%88%99_1665651022.pdf" \
+  "学科竞赛奖励实施细则.pdf"
+download "$BASE/%E5%8D%97%E6%96%B9%E7%A7%91%E6%8A%80%E5%A4%A7%E5%AD%A6%E5%A4%A7%E5%AD%A6%E7%94%9F%E5%88%9B%E6%96%B0%E5%88%9B%E4%B8%9A%E8%AE%AD%E7%BB%83%E8%AE%A1%E5%88%92%E9%A1%B9%E7%9B%AE%E7%AE%A1%E7%90%86%E5%AE%9E%E6%96%BD%E5%8A%9E%E6%B3%95_1665651197.pdf" \
+  "大创项目管理实施办法.pdf"
+
+echo ""
+echo "=== 下载完成 ==="
+echo "PDF 目录内容："
+ls -1 "$PDF_DIR"
+echo ""
+echo "总计: $(ls -1 "$PDF_DIR" | wc -l) 份文件"
