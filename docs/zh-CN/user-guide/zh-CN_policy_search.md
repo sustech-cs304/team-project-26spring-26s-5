@@ -89,12 +89,14 @@ Policy Search 基于 RAG（检索增强生成）架构，将南科大教务处�
 
 ### 3.2 API 调用
 
-```json
+```http
 POST /chat/stream
+Content-Type: application/json
+
 {
   "session_id": "<session-id>",
   "message": "转专业需要什么条件？",
-  "skill_id": "policy_search"
+  "skill": "policy_search"
 }
 ```
 
@@ -143,7 +145,7 @@ POST /chat/stream
 1. 将 PDF 文件放入 `pdfs/` 目录
 2. 如果是扫描件（图片型 PDF），先用 OCR 添加文字层：
    ```bash
-   ocrmypdf -l chi_sim --skip-text --optimize 0 pdfs/新文件.pdf pdfs/新文件.pdf
+   ocrmypdf -l chi_sim --skip-text --optimize 0 pdfs/新文件.pdf pdfs/新文件_ocr.pdf
    ```
 3. 重建索引：
    ```bash
