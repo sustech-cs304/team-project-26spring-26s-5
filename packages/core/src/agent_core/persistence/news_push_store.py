@@ -206,9 +206,7 @@ class NewsPushStore:
     # Prepared (pre-generated) reports
     # ------------------------------------------------------------------
 
-    async def get_prepared_report(
-        self, target_date: str
-    ) -> NewsReportResponse | None:
+    async def get_prepared_report(self, target_date: str) -> NewsReportResponse | None:
         """Return today's pre-generated report if it exists, else None."""
         async with self.db.execute(
             "SELECT report_json FROM news_push_prepared WHERE target_date = ?",
@@ -220,9 +218,7 @@ class NewsPushStore:
         try:
             return NewsReportResponse.model_validate_json(row["report_json"])
         except Exception:
-            logger.warning(
-                "Corrupt prepared report row for %s; ignoring.", target_date
-            )
+            logger.warning("Corrupt prepared report row for %s; ignoring.", target_date)
             return None
 
     async def save_prepared_report(

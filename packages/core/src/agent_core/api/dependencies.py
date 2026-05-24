@@ -319,9 +319,7 @@ async def init_dependencies(config: AgentConfig | None = None) -> None:
             )
         logger.info("Sending news push email to %s", profile.email_account)
         await _email_service.send_email(
-            SendEmailRequest(
-                to=profile.email_account, subject=subject, plain_body=body
-            )
+            SendEmailRequest(to=profile.email_account, subject=subject, plain_body=body)
         )
         logger.info("News push email sent to %s", profile.email_account)
 

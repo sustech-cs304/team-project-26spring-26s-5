@@ -61,9 +61,7 @@ class FakeNewsPushStore:
         if status == NewsPushStatus.SUCCESS:
             self.successful.add(target_date)
 
-    async def get_prepared_report(
-        self, target_date: str
-    ) -> NewsReportResponse | None:
+    async def get_prepared_report(self, target_date: str) -> NewsReportResponse | None:
         return self.prepared.get(target_date)
 
     async def save_prepared_report(

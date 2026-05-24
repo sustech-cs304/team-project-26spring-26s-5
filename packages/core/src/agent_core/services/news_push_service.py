@@ -148,9 +148,7 @@ class NewsPushService:
             await self._deliver_email(report)
         except Exception as exc:
             logger.warning("News push email failed: %s", exc)
-            await self._record_send_safely(
-                target_date, NewsPushStatus.FAILED, str(exc)
-            )
+            await self._record_send_safely(target_date, NewsPushStatus.FAILED, str(exc))
             return
 
         await self._record_send_safely(target_date, NewsPushStatus.SUCCESS)
@@ -197,8 +195,7 @@ class NewsPushService:
         sections = [report.summary]
         if report.key_points:
             sections.append(
-                "Key points:\n"
-                + "\n".join(f"- {point}" for point in report.key_points)
+                "Key points:\n" + "\n".join(f"- {point}" for point in report.key_points)
             )
         if report.action_items:
             sections.append(
@@ -221,9 +218,7 @@ class NewsPushService:
         return now >= push_at
 
     @staticmethod
-    def _push_datetime_for_day(
-        now: datetime, settings: NewsPushSettings
-    ) -> datetime:
+    def _push_datetime_for_day(now: datetime, settings: NewsPushSettings) -> datetime:
         hour_text, minute_text = settings.push_time.split(":", 1)
         push_time = time(int(hour_text), int(minute_text))
         return datetime.combine(now.date(), push_time, tzinfo=now.tzinfo)
