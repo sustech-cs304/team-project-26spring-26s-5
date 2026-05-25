@@ -46,3 +46,4 @@ ReAct Agent 核心功能的架构和设计决策。
 - [SQLModel 陷阱](zh-CN_sqlmodel_pitfalls.md) — 常见问题与解决方案
 - [数据库存储说明](zh-CN_database_storage_explanation.md) — 存储架构与设计决策
 - [课程存储实现](zh-CN_course_storage_implementation.md) — 课程数据持久化
+- [CI/CD 实践指南](zh-CN_ci_cd_description.md) — GitHub Actions 工作流设计、测试覆盖率分析、自动化部署策略、常见问题和最佳实践
